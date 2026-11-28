@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import type { User } from '@supabase/supabase-js';
-import { LoaderCircle, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import { LoaderCircle, LogOut, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import AuthScreen from '@/components/nexus/auth-screen';
 import OnboardingWizard from '@/components/nexus/onboarding-wizard';
@@ -14,8 +14,16 @@ import { ensureWorkspace, saveWorkspaceProfile } from '@/lib/account/bootstrap';
 import { friendlyAccountError } from '@/lib/account/messages';
 import type { NexusData } from '@/lib/nexus/types';
 import { useNexus } from '@/lib/nexus/store';
+import { buildSeed } from '@/lib/nexus/seed';
 
 type GateStatus = 'checking' | 'auth' | 'onboarding' | 'ready';
+
+/**
+ * Demo mode is opt-in per machine: it only turns on when
+ * NEXT_PUBLIC_DEMO_MODE=1 is present at build time. Deployed builds never set
+ * it, so the entry point and the unauthenticated workspace stay local.
+ */
+const DEMO_ENABLED = process.env.NEXT_PUBLIC_DEMO_MODE === '1';
 type ProfileStatus = { exists: boolean; completed: boolean; plan: unknown };
 
 export default function AuthGate({ children }: { children: ReactNode }) {
@@ -26,6 +34,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const accountServiceReady = Boolean(getSupabaseClient());
   const [gate, setGate] = useState<GateStatus>(accountServiceReady ? 'checking' : 'auth');
   const [user, setUser] = useState<User | null>(null);
+  // Demo is deliberately separate from `gate` (the auth state machine): signing
+  // in or out must never stomp on it, and it must never be mistaken for a session.
+  const [demo, setDemo] = useState(false);
   const [syncState, setSyncState] = useState<CloudSyncState>(accountServiceReady ? 'connecting' : 'offline');
   const [notice, setNotice] = useState('');
   const [recovering, setRecovering] = useState(false);
@@ -47,7 +58,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (gate !== 'ready') {
+    if (gate !== 'ready' && !demo) {
       root.setAttribute('data-theme', 'dark');
       root.classList.add('dark');
       root.style.colorScheme = 'dark';
@@ -57,7 +68,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       root.classList.toggle('dark', ['dark', 'oled', 'cyberpunk'].includes(theme));
       root.style.colorScheme = ['dark', 'oled', 'cyberpunk'].includes(theme) ? 'dark' : 'light';
     }
-  }, [gate]);
+  }, [gate, demo]);
 
   useEffect(() => {
     if (!authError && !initialNotice) return;
@@ -254,6 +265,19 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     };
   }, [gate, nexusHydrated, user]);
 
+  const startDemo = useCallback(() => {
+    // Seed a realistic workspace and stay off Supabase entirely: every server
+    // read and write below is gated on a signed-in user and gate === 'ready'.
+    useNexus.setState({ ...buildSeed(), _hydrated: true });
+    setDemo(true);
+    setSyncState('offline');
+  }, []);
+
+  const exitDemo = useCallback(() => {
+    setDemo(false);
+    setSyncState('offline');
+  }, []);
+
   const finishOnboarding = useCallback(() => {
     const profile = useNexus.getState().profile;
     if (user) {
@@ -295,8 +319,23 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     return <div className="grid min-h-screen place-items-center bg-background text-foreground"><div className="flex items-center gap-3 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Checking your secure workspace…</div></div>;
   }
 
+  if (demo) {
+    return (
+      <CloudSyncContext.Provider value="offline">
+        {children}
+        <div className="fixed bottom-20 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-500/40 bg-background/85 px-3 py-1 text-[10px] font-medium text-amber-300 shadow-lg backdrop-blur-md lg:bottom-12">
+          <Sparkles className="h-3 w-3" aria-hidden="true" />
+          <span>Demo · nothing saved</span>
+          <Button type="button" variant="ghost" size="sm" onClick={exitDemo} className="-my-1 ml-1 h-6 rounded-full px-2 text-[10px] text-foreground/80">
+            Exit demo
+          </Button>
+        </div>
+      </CloudSyncContext.Provider>
+    );
+  }
+
   if (gate === 'auth') {
-    return <AuthScreen configured={accountServiceReady} initialNotice={displayNotice} recovering={recovering || recoveryFlow} onPasswordUpdated={() => { setRecovering(false); router.replace('/'); }} />;
+    return <AuthScreen configured={accountServiceReady} initialNotice={displayNotice} recovering={recovering || recoveryFlow} onPasswordUpdated={() => { setRecovering(false); router.replace('/'); }} demoAvailable={DEMO_ENABLED} onStartDemo={startDemo} />;
   }
 
   if (gate === 'onboarding') {

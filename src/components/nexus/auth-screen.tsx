@@ -13,11 +13,15 @@ export default function AuthScreen({
   initialNotice,
   recovering = false,
   onPasswordUpdated,
+  demoAvailable = false,
+  onStartDemo,
 }: {
   configured: boolean;
   initialNotice?: string;
   recovering?: boolean;
   onPasswordUpdated?: () => void;
+  demoAvailable?: boolean;
+  onStartDemo?: () => void;
 }) {
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
@@ -210,7 +214,20 @@ export default function AuthScreen({
                 <button type="button" onClick={() => resetForm('signin')} className="touch-expand inline-flex items-center gap-1.5 text-muted-foreground transition hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" /> Back to sign in</button>
               )}
             </div>
-          )}          <p className="mt-5 text-center text-[11px] leading-relaxed text-muted-foreground">
+          )}
+
+          {demoAvailable && onStartDemo && !recovering && (
+            <div className="mt-5 rounded-2xl border border-border/60 bg-background/35 p-3.5">
+              <Button type="button" variant="outline" onClick={onStartDemo} className="h-10 w-full rounded-xl">
+                <Sparkles className="h-4 w-4" /> Explore the demo workspace
+              </Button>
+              <p className="mt-2 text-center text-[11px] leading-relaxed text-muted-foreground">
+                Sample data, no account. Nothing leaves this browser.
+              </p>
+            </div>
+          )}
+
+          <p className="mt-5 text-center text-[11px] leading-relaxed text-muted-foreground">
             {mode === 'signup' && !recovering ? 'By creating an account you agree to our ' : 'By continuing you agree to our '}
             <a href="/terms" className="underline decoration-foreground/30 underline-offset-2 transition hover:text-foreground">Terms of Service</a>
             {' and '}

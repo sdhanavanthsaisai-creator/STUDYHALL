@@ -4,9 +4,14 @@ import { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Flame, Timer, Command, Database } from 'lucide-react';
 import { useNexus, useUI, useTimerTick } from '@/lib/nexus/store';
+import { useCloudSyncState } from './cloud-context';
 import { todayKey, dayTotalMinutes, minutesToHM, secondsToClock, computeStreak } from '@/lib/nexus/utils';
 
 export default function StatusBar() {
+  const syncState = useCloudSyncState();
+  // Anything other than an active cloud session (demo, signed out, offline) is
+  // stored in this browser only, so the footer must not claim otherwise.
+  const cloudLinked = syncState === 'synced' || syncState === 'syncing';
   const profile = useNexus((s) => s.profile);
   const dailyLogs = useNexus((s) => s.dailyLogs);
   const timer = useUI((s) => s.timer);
@@ -59,10 +64,17 @@ export default function StatusBar() {
         <span className="flex items-center gap-1"><span className="kbd">⌘K</span> palette</span>
         <span className="flex items-center gap-1"><span className="kbd">N</span> new task</span>
         <span className="flex items-center gap-1"><span className="kbd">S</span> timer</span>
-        <span className="flex items-center gap-1 text-foreground/80" title="Your workspace syncs to your own account">
-          <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-foreground" aria-hidden="true" />
-          cloud sync on
-        </span>
+        {cloudLinked ? (
+          <span className="flex items-center gap-1 text-foreground/80" title="Your workspace syncs to your own account">
+            <span className="h-1.5 w-1.5 animate-pulse-glow rounded-full bg-foreground" aria-hidden="true" />
+            cloud sync on
+          </span>
+        ) : (
+          <span className="flex items-center gap-1 text-foreground/80" title="Nothing is uploaded — this browser only">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+            local only
+          </span>
+        )}
         <Command className="h-3 w-3 opacity-40" aria-hidden="true" />
       </span>
     </footer>
