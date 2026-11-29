@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { toast } from 'sonner';
-import { Loader2, Sparkles, Trash2 } from 'lucide-react';
+import { Loader2, Mic, Sparkles, Trash2 } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -148,20 +148,31 @@ export default function AIDrawer() {
               <p className="truncate text-[11px] text-muted-foreground">{providerLabel}</p>
             </div>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 shrink-0"
-            onClick={() => {
-              if (!chat.length) return;
-              clearChat();
-              toast.success('Chat cleared');
-            }}
-            disabled={!chat.length}
-            aria-label="Clear chat"
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-          </Button>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => window.dispatchEvent(new CustomEvent('nexus:voice-open'))}
+              aria-label="Voice command — add to your schedule"
+            >
+              <Mic className="h-4 w-4" aria-hidden="true" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => {
+                if (!chat.length) return;
+                clearChat();
+                toast.success('Chat cleared');
+              }}
+              disabled={!chat.length}
+              aria-label="Clear chat"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
         </div>
 
         {/* Messages */}

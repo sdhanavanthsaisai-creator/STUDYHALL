@@ -15,6 +15,7 @@ import MobileTabBar from './mobile-tabbar';
 import CommandPalette from './command-palette';
 import AIDrawer from './ai-drawer';
 import HelpSheet from './help-sheet';
+import VoiceCommand from './voice-command';
 
 import DashboardModule from './modules/dashboard';
 import DailyTrackerModule from './modules/daily-tracker';
@@ -152,3 +153,4 @@ export function gotoModule(m: ModuleId) {
   useUI.getState().setActiveModule(m);
   document.getElementById('nexus-main')?.scrollTo({ top: 0 });
 }
+      <VoiceCommand />

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Search, Timer, Download, Braces, Moon, Sun, MonitorSmartphone, Palette,
-  Plus, FileText, Sparkles, ListChecks, CornerDownLeft, type LucideIcon,
+  Plus, FileText, Sparkles, ListChecks, Mic, CornerDownLeft, type LucideIcon,
 } from 'lucide-react';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import type { ThemeId } from '@/lib/nexus/types';
@@ -72,6 +72,10 @@ export default function CommandPalette() {
         downloadJSON(`nexusos-backup-${new Date().toISOString().slice(0, 10)}`, data);
         close();
       },
+    },
+    {
+      id: 'voice-command', label: 'Voice: add to schedule', icon: Mic, keywords: 'speak microphone timetable exam task dictation',
+      run: () => { window.dispatchEvent(new CustomEvent('nexus:voice-open')); close(); },
     },
     { id: 'toggle-dsa', label: 'Toggle DSA mode', icon: Braces, keywords: 'unlock data structures algorithms', run: () => { toggleDsa(); close(); } },
     ...THEMES.map((t) => ({
