@@ -443,9 +443,9 @@ export function canSpeak(): boolean {
 export function createRecognizer(handlers: {
   onPartial: (text: string) => void;
   onFinal: (text: string) => void;
-  onError: (error: string) => void;
+  onError: (failure: VoiceFailure) => void;
   onEnd: () => void;
-}): { start: () => void; stop: () => void } | null {
+}): { start: () => void; stop: () => void; abort: () => void } | null {
   const Ctor = recognizerCtor();
   if (!Ctor) return null;
   const rec = new Ctor();
@@ -465,14 +465,14 @@ export function createRecognizer(handlers: {
     if (interim) handlers.onPartial(interim);
   };
   rec.onerror = (event) => {
-    const known: Record<string, string> = {
-      'not-allowed': 'Microphone access was blocked. Allow it in the address bar, or type the command instead.',
-      'service-not-allowed': 'This browser blocked speech recognition. Type the command instead.',
-      'no-speech': 'I did not hear anything.',
-      network: 'Speech recognition needs a connection in this browser.',
-      'audio-capture': 'No microphone was found.',
-    };
-    handlers.onError(known[event.error] ?? 'Speech recognition failed.');
+    const failure = describeVoiceError(event.error);
+    // "not-allowed" is ambiguous: the origin can be blocked by policy, or the
+    // device denied. Probing the device tells us which one to explain.
+    if (failure.code === 'not-allowed') {
+      void probeMicrophone().then((probe) => handlers.onError(probe ?? failure));
+      return;
+    }
+    handlers.onError(failure);
   };
   rec.onend = () => {
     if (finalText.trim()) handlers.onFinal(finalText.trim());
@@ -483,8 +483,14 @@ export function createRecognizer(handlers: {
     start: () => {
       try {
         rec.start();
-      } catch {
-        handlers.onError('The microphone is already in use.');
+      } catch (error) {
+        // InvalidStateError means an utterance is already running.
+        const name = (error as { name?: string }).name;
+        handlers.onError(
+          name === 'InvalidStateError'
+            ? { code: 'busy', message: 'Already listening — finish that command first.' }
+            : { code: 'unknown', message: 'The recogniser could not start. Type the command instead.' },
+        );
       }
     },
     stop: () => {
@@ -493,6 +499,222 @@ export function createRecognizer(handlers: {
       } catch {
         /* already stopped */
       }
+    },
+    // Closing mid-sentence must release the microphone, not leave it hot.
+    abort: () => {
+      try {
+        rec.abort();
+      } catch {
+        /* already stopped */
+      }
+    },
+  };
+}
+
+// ─── Capability and permission checks ─────────────────────────────────────────
+// SpeechRecognition is not a baseline: Firefox ships without it, Brave's build
+// is partial, and a WebView only gets audio if its host grants the permission.
+// The UI therefore checks capabilities instead of assuming them, and every
+// failure maps to one sentence that says what to do next.
+
+export type VoiceErrorCode =
+  | 'unsupported'
+  | 'insecure'
+  | 'not-allowed'
+  | 'no-device'
+  | 'no-speech'
+  | 'network'
+  | 'service-not-allowed'
+  | 'aborted'
+  | 'busy'
+  | 'timeout'
+  | 'unknown';
+
+export interface VoiceFailure {
+  code: VoiceErrorCode;
+  message: string;
+}
+
+const VOICE_ERRORS: Record<string, VoiceFailure> = {
+  'not-allowed': {
+    code: 'not-allowed',
+    message: 'Microphone access is blocked. Allow it for this site, then try again — or type the command.',
+  },
+  'service-not-allowed': {
+    code: 'service-not-allowed',
+    message: 'This browser refused speech recognition. Type the command instead.',
+  },
+  'no-speech': { code: 'no-speech', message: 'I did not hear anything. Tap the mic and speak again.' },
+  network: {
+    code: 'network',
+    message: 'Speech recognition needs a connection in this browser. Type the command instead.',
+  },
+  'audio-capture': { code: 'no-device', message: 'No microphone was found on this device.' },
+  'language-not-supported': {
+    code: 'unsupported',
+    message: 'This browser cannot recognise English here. Type the command instead.',
+  },
+  'bad-grammar': {
+    code: 'unsupported',
+    message: 'This browser could not use its speech grammar. Type the command instead.',
+  },
+  aborted: { code: 'aborted', message: 'Listening stopped.' },
+};
+
+/** Map a SpeechRecognition `error` code to something a person can act on. */
+export function describeVoiceError(raw: string): VoiceFailure {
+  return VOICE_ERRORS[raw] ?? {
+    code: 'unknown',
+    message: 'Speech recognition failed. Type the command instead.',
+  };
+}
+
+/** Microphone capture needs a secure context; localhost counts as secure. */
+export function micContextSecure(): boolean {
+  if (typeof window === 'undefined') return false;
+  const { protocol, hostname } = window.location;
+  const loopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+  return window.isSecureContext !== false && (protocol === 'https:' || loopback);
+}
+
+export function micApiAvailable(): boolean {
+  return typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+}
+
+/**
+ * Ask for the microphone and hand it straight back. This is what actually
+ * triggers the permission prompt in browsers that do not prompt from
+ * SpeechRecognition alone; it also separates a blocked origin from a denied or
+ * missing device. Returns null when audio capture works.
+ */
+/**
+ * getUserMedia never settles when a prompt is shown and ignored (or when a
+ * WebView host grants nothing and answers nothing). Without a deadline the mic
+ * button looks broken, so the probe gives up and says so.
+ */
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout'> {
+  return Promise.race([
+    promise,
+    new Promise<'timeout'>((resolve) => {
+      setTimeout(() => resolve('timeout'), ms);
+    }),
+  ]);
+}
+
+const MIC_PROMPT_DEADLINE_MS = 8000;
+
+export async function probeMicrophone(): Promise<VoiceFailure | null> {
+  if (!micContextSecure()) {
+    return { code: 'insecure', message: 'The microphone only works over HTTPS or localhost.' };
+  }
+  if (!micApiAvailable()) {
+    return { code: 'unsupported', message: 'This browser has no audio capture. Type the command instead.' };
+  }
+  try {
+    const stream = await withDeadline(navigator.mediaDevices.getUserMedia({ audio: true }), MIC_PROMPT_DEADLINE_MS);
+    if (stream === 'timeout') {
+      return {
+        code: 'timeout',
+        message: 'The browser did not answer the microphone prompt. Allow the mic from the address-bar icon, then retry.',
+      };
+    }
+    stream.getTracks().forEach((track) => track.stop());
+    return null;
+  } catch (error) {
+    const name = (error as { name?: string }).name ?? '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return {
+        code: 'not-allowed',
+        message: 'Microphone access is blocked. Allow it for this site in your browser settings, then retry.',
+      };
+    }
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+      return { code: 'no-device', message: 'No microphone was found on this device.' };
+    }
+    if (name === 'NotReadableError' || name === 'AbortError') {
+      return { code: 'busy', message: 'Another app is using the microphone. Close it and retry.' };
+    }
+    return { code: 'unknown', message: 'The microphone could not be opened. Type the command instead.' };
+  }
+}
+
+// ─── Audio-capture fallback ──────────────────────────────────────────────────
+// Where there is no speech engine (Firefox, some WebViews, a blocked service)
+// there is often still a working mic. Recording proves the device works and
+// shows a live level, so a silent failure becomes a specific explanation. It
+// cannot transcribe without an engine — typing is the command path there.
+
+export interface MicCheck {
+  /** Stop capture, release the tracks, and resolve with seconds recorded. */
+  stop: () => Promise<number>;
+}
+
+export function micCheckSupported(): boolean {
+  return typeof window !== 'undefined' && 'MediaRecorder' in window && 'AudioContext' in window;
+}
+
+export async function startMicCheck(handlers: {
+  onLevel: (level: number) => void;
+  onError: (failure: VoiceFailure) => void;
+}): Promise<MicCheck | null> {
+  const blocked = await probeMicrophone();
+  if (blocked) {
+    handlers.onError(blocked);
+    return null;
+  }
+  if (!micCheckSupported()) {
+    handlers.onError({
+      code: 'unsupported',
+      message: 'This browser cannot record audio either. Type the command instead.',
+    });
+    return null;
+  }
+
+  let stream: MediaStream;
+  try {
+    const opened = await withDeadline(navigator.mediaDevices.getUserMedia({ audio: true }), MIC_PROMPT_DEADLINE_MS);
+    if (opened === 'timeout') {
+      handlers.onError({
+        code: 'timeout',
+        message: 'The browser did not answer the microphone prompt. Allow the mic from the address-bar icon, then retry.',
+      });
+      return null;
+    }
+    stream = opened;
+  } catch (error) {
+    const probe = await probeMicrophone();
+    handlers.onError(
+      probe ?? { code: 'unknown', message: (error as Error)?.message || 'The microphone could not be opened.' },
+    );
+    return null;
+  }
+
+  const context = new AudioContext();
+  const source = context.createMediaStreamSource(stream);
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 512;
+  source.connect(analyser);
+  const buffer = new Uint8Array(analyser.frequencyBinCount);
+  const startedAt = performance.now();
+
+  let frame = 0;
+  const tick = () => {
+    analyser.getByteFrequencyData(buffer);
+    let sum = 0;
+    for (const value of buffer) sum += value;
+    handlers.onLevel(Math.min(1, sum / buffer.length / 90));
+    frame = requestAnimationFrame(tick);
+  };
+  frame = requestAnimationFrame(tick);
+
+  return {
+    stop: async () => {
+      cancelAnimationFrame(frame);
+      handlers.onLevel(0);
+      stream.getTracks().forEach((track) => track.stop());
+      source.disconnect();
+      await context.close().catch(() => undefined);
+      return Math.round((performance.now() - startedAt) / 1000);
     },
   };
 }

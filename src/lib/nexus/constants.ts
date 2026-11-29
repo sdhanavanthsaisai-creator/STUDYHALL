@@ -268,9 +268,13 @@ export const POPUP_COOLDOWNS = [3, 5, 10, 20, 30];
 
 /**
  * Fallback UPI id for the optional Friends contribution card. Resolved after
- * `settings.gpayNumber`; both empty means the card asks the user to set one.
+ * `settings.gpayNumber`, so the env var and the settings field both override
+ * this without a code change.
  */
-export const GPAY_FALLBACK = (process.env.NEXT_PUBLIC_GPAY_NUMBER ?? '').trim();
+export const GPAY_FALLBACK = (process.env.NEXT_PUBLIC_GPAY_NUMBER ?? 'dhanavanthsai.s@okhdfcbank').trim();
+
+/** Static QR that encodes the same UPI id, for people who would rather scan. */
+export const GPAY_QR_SRC = '/support/upi-qr.webp';
 
 export const DEFAULT_PROFILE = {
   name: 'Aarav',

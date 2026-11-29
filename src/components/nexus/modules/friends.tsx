@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { EmptyState, ModuleHeader, Segmented } from '../ui-bits';
 import FriendDialog from './friends/friend-dialog';
+import UnderDevDonateBanner from '@/components/nexus/under-dev-donate-banner';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { usePopups } from '@/lib/nexus/popup-store';
 import { friendsContributionPopup, resolveGpayNumber } from '@/lib/nexus/popups';
@@ -121,6 +122,9 @@ export default function FriendsModule() {
           </>
         }
       />
+
+      {/* Build state + optional support, above the working stub UI */}
+      <UnderDevDonateBanner feature="friends" />
 
       {/* Your day vs theirs */}
       <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-3">

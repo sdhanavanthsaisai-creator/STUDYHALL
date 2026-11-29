@@ -13,11 +13,14 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { usePopups } from '@/lib/nexus/popup-store';
+import Link from 'next/link';
 import {
-  friendsContributionPopup, pickEntryMessage, pickMoodMessage, resolveGpayNumber,
-  sessionSummaryPopup, type PopupMessage,
+  ownerCookiePopup, pickEntryMessage, pickMoodMessage, resolveGpayNumber,
+  sessionSummaryPopup, underDevPopup, type PopupMessage,
 } from '@/lib/nexus/popups';
+import { ownerCookieDue } from '@/lib/nexus/owner-cookie';
 import { pickSmartNudge } from '@/lib/nexus/nudges';
+import { GPAY_QR_SRC } from '@/lib/nexus/constants';
 import {
   addDaysKey, computeStreak, dayTotalMinutes, eachDayKeys, startOfWeek, sum, todayKey,
 } from '@/lib/nexus/utils';
@@ -25,6 +28,8 @@ import type { PopupIntensity } from '@/lib/nexus/types';
 
 const ENTRY_KEY = 'nexusos:entry-prompted';
 const FRIENDS_KEY = 'nexusos:cookie-seen';
+const OWNER_KEY = 'nexusos:owner-cookie';
+const OWNER_AT_KEY = 'nexusos:owner-cookie-at';
 
 const INTENSITY_FACTOR: Record<PopupIntensity, number> = {
   chill: 2.4,
@@ -161,6 +166,41 @@ export default function PopupHost() {
       const today = todayKey();
       const activeHabits = s.habits.filter((h) => !h.archived);
       const minutesToday = dayTotalMinutes(s.dailyLogs[today]);
+      // A running block gets the in-session copy instead of the desk notes.
+      const focusRunning = useUI.getState().timer.running;
+
+      // Rare owner ask, ahead of the ordinary notes: after real study time, not
+      // mid-block, not over a dialog, once a session and no sooner than 45
+      // minutes apart. Storage failure fails closed — silence beats a nag.
+      let offeredThisSession = false;
+      let lastOfferedAt: number | null = null;
+      try {
+        offeredThisSession = sessionStorage.getItem(OWNER_KEY) === '1';
+        const raw = localStorage.getItem(OWNER_AT_KEY);
+        lastOfferedAt = raw ? Number(raw) || null : null;
+      } catch {
+        offeredThisSession = true;
+      }
+
+      const cookieReason = ownerCookieDue({
+        now: Date.now(),
+        minutesStudiedToday: minutesToday,
+        focusRunning,
+        modalOpen: false,
+        offeredThisSession,
+        lastOfferedAt,
+      });
+
+      if (cookieReason === 'due') {
+        try {
+          sessionStorage.setItem(OWNER_KEY, '1');
+          localStorage.setItem(OWNER_AT_KEY, String(Date.now()));
+        } catch {
+          /* in-memory only; the session flag above already failed closed */
+        }
+        usePopups.getState().push(ownerCookiePopup(resolveGpayNumber(cfg)), { auto: true });
+        return;
+      }
 
       const nudge = pickSmartNudge({
         now: new Date(),
@@ -169,7 +209,7 @@ export default function PopupHost() {
         overdueTasks: s.tasks.filter((t) => t.status !== 'done' && !!t.dueDate && t.dueDate < today).length,
         habitsLeft: activeHabits.filter((h) => !s.habitRecords[h.id]?.[today]).length,
         habitsTotal: activeHabits.length,
-        timerRunning: useUI.getState().timer.running,
+        timerRunning: focusRunning,
         timerPausedMs: pauseStartedRef.current ? Date.now() - pauseStartedRef.current : 0,
         examTomorrow: s.exams.find((e) => e.date === addDaysKey(today, 1))?.title ?? null,
         friendsCount: s.friends.length,
@@ -180,7 +220,10 @@ export default function PopupHost() {
         popups.push(nudge, { auto: true, markKey: nudge.id });
         return;
       }
-      popups.push(pickMoodMessage(cfg.popupMood, popups.recentIds), { auto: true });
+      popups.push(
+        pickMoodMessage(cfg.popupMood, popups.recentIds, focusRunning ? 'timer' : 'random'),
+        { auto: true },
+      );
     }, Math.min(Math.max(0, nextAt - Date.now()), 30 * 60_000));
 
     return () => window.clearTimeout(id);
@@ -210,16 +253,21 @@ export default function PopupHost() {
         return;
       }
       const upi = resolveGpayNumber(useNexus.getState().settings);
-      usePopups.getState().push(friendsContributionPopup(upi));
+      // Entering Friends announces the build state once per session; the
+      // "Buy a cookie" button still opens the plain contribution card.
+      usePopups.getState().push(underDevPopup('friends', upi));
     });
     return unsub;
   }, []);
 
   // ── Window events: settings preview and post-session summary ────────────
   useEffect(() => {
+    // The preview should show what you would actually get right now, including
+    // the in-session bank while the focus timer is running.
     const onTest = () => {
       const cfg = useNexus.getState().settings;
-      usePopups.getState().push(pickMoodMessage(cfg.popupMood, []));
+      const focusRunning = useUI.getState().timer.running;
+      usePopups.getState().push(pickMoodMessage(cfg.popupMood, [], focusRunning ? 'timer' : 'random'));
     };
     const onSession = (event: Event) => {
       const detail = (event as CustomEvent<{ minutes?: number; subject?: string }>).detail;
@@ -283,7 +331,11 @@ function PopupCard({
   onSnooze: () => void;
 }) {
   const upi = message.copyValue;
-  const isContribution = message.context === 'friends';
+  // Every card that asks for money renders the same UPI block and QR.
+  const isContribution =
+    message.context === 'friends' ||
+    message.context === 'owner_cookie' ||
+    message.context === 'under_dev';
 
   return (
     <div className="animate-sheet-up pointer-events-auto relative overflow-hidden rounded-[20px] border border-border/70 bg-background/85 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.85)] backdrop-blur-xl glass-strong">
@@ -312,19 +364,37 @@ function PopupCard({
           <div className="rounded-xl border border-border/60 bg-background/40 p-2.5">
             <p className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground">UPI / GPay</p>
             {upi ? (
-              <div className="mt-1 flex items-center gap-2">
-                <p className="min-w-0 flex-1 truncate font-mono text-[15px] tabular-nums tracking-tight">{upi}</p>
-                <button
-                  type="button"
-                  onClick={() => onCopy(upi)}
-                  aria-label="Copy UPI id"
-                  className={cn(
-                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-foreground/[0.06] transition-colors hover:bg-foreground/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
-                    copied && 'bg-foreground text-background hover:bg-foreground',
-                  )}
-                >
-                  {copied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-                </button>
+              <div className="mt-2 space-y-2">
+                <div className="flex items-center gap-2">
+                  <p
+                    className="min-w-0 flex-1 truncate font-mono text-[13px] tabular-nums tracking-tight"
+                    title={upi}
+                  >
+                    {upi}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onCopy(upi)}
+                    aria-label="Copy UPI id"
+                    className={cn(
+                      'flex shrink-0 items-center gap-1.5 rounded-lg border border-border/70 bg-foreground/[0.06] px-2 py-1 text-[10.5px] font-medium transition-colors hover:bg-foreground/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                      copied && 'bg-foreground text-background hover:bg-foreground',
+                    )}
+                  >
+                    {copied ? <Check className="h-3 w-3" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
+                    {copied ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                {/* The whole payment card is shown, uncropped: clipping a QR code
+                    is the one thing that makes it unscannable. */}
+                <img
+                  src={GPAY_QR_SRC}
+                  alt={`UPI QR code for ${upi}`}
+                  width={152}
+                  height={203}
+                  loading="lazy"
+                  className="mx-auto block h-auto w-[152px] rounded-lg border border-border/60 bg-white"
+                />
               </div>
             ) : (
               <button
@@ -336,25 +406,31 @@ function PopupCard({
                 <span className="font-mono text-[10px] text-muted-foreground">Settings →</span>
               </button>
             )}
-            <p className="mt-1.5 text-[10.5px] leading-snug text-muted-foreground">
-              Opens in any UPI app · no amount is set by us
+            <p className="mt-1.5 text-center text-[10.5px] leading-snug text-muted-foreground">
+              Scan with any UPI app, or copy the id · no amount is set by us
             </p>
           </div>
         )}
 
-        {message.detail && !isContribution && (
+        {message.detail && (!isContribution || message.context === 'under_dev') && (
           <p className="text-[11px] leading-snug text-muted-foreground">{message.detail}</p>
         )}
 
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          <Button
-            size="sm"
-            className="h-8 text-xs"
-            onClick={() => (isContribution && upi ? onCopy(upi) : onGo(message.target))}
-          >
-            {isContribution && upi && copied ? 'Copied' : message.cta}
-          </Button>
-          {isContribution ? (
+          {message.href ? (
+            <Button asChild size="sm" className="h-8 text-xs">
+              <Link href={message.href}>{message.cta}</Link>
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              className="h-8 text-xs"
+              onClick={() => (isContribution && upi ? onCopy(upi) : onGo(message.target))}
+            >
+              {isContribution && upi && copied ? 'Copied' : message.cta}
+            </Button>
+          )}
+          {isContribution && message.context !== 'under_dev' ? (
             <a
               href="/support"
               className="text-[11px] text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
