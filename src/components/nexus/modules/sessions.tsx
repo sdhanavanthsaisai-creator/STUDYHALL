@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Clock, ListChecks, Pause, Pencil, Play, Plus, Square, Star, Timer, Trash2,
+  ChevronRight, Clock, Copy, ListChecks, Pause, Pencil, Play, Plus, Square, Star,
+  Timer, Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -19,8 +20,10 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
-import { EmptyState, KpiCard, ModuleHeader, RingProgress, Segmented, StarRating } from '../ui-bits';
+import { EmptyState, KpiCard, ModuleHeader, Segmented, StarRating } from '../ui-bits';
+import FocusClock from '../focus-clock';
 import SessionDialog from './sessions/session-dialog';
+import { FOCUS_QUOTES, nextQuoteIndex } from '@/lib/nexus/quotes';
 import { useNexus, useUI, useTimerTick } from '@/lib/nexus/store';
 import { CATEGORY_META, moduleMeta } from '@/lib/nexus/constants';
 import type { StudySession, SubjectCategory } from '@/lib/nexus/types';
@@ -49,11 +52,44 @@ export default function SessionsModule() {
   const [filterCategory, setFilterCategory] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [period, setPeriod] = useState<PeriodKey>('7');
+  const [quoteIdx, setQuoteIdx] = useState(() => Math.floor(Math.random() * FOCUS_QUOTES.length));
+  const [intent, setIntent] = useState('');
+  const clockStyle = useNexus((s) => s.settings.clockStyle);
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
 
   const effectiveSubject = subjectId ?? timer.subjectId ?? subjects[0]?.id ?? null;
   const inProgress = timer.running || timer.accumulatedMs > 0;
   const elapsedSeconds =
     ((timer.running && timer.startedAt ? now - timer.startedAt : 0) + timer.accumulatedMs) / 1000;
+
+  // Rotate the quote every 20s while a session is in progress.
+  useEffect(() => {
+    if (!inProgress) return;
+    const id = window.setInterval(() => setQuoteIdx((i) => nextQuoteIndex(i)), 20_000);
+    return () => window.clearInterval(id);
+  }, [inProgress]);
+
+  // Keep the screen awake during a block on WebView/Chromebooks where allowed.
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  useEffect(() => {
+    type Sentinel = { release: () => Promise<void> };
+    const nav = navigator as Navigator & { wakeLock?: { request: (type: 'screen') => Promise<Sentinel> } };
+    if (!timer.running || !nav.wakeLock) return;
+    let cancelled = false;
+    void nav.wakeLock
+      .request('screen')
+      .then((sentinel) => {
+        if (cancelled) void sentinel.release();
+        else wakeLockRef.current = sentinel;
+      })
+      .catch(() => { /* wake lock not available in this webview */ });
+    return () => {
+      cancelled = true;
+      const held = wakeLockRef.current;
+      wakeLockRef.current = null;
+      if (held) void held.release().catch(() => { /* already released */ });
+    };
+  }, [timer.running]);
 
   // global hotkey / status-bar events
   const subjectRef = useRef<string | null>(null);
@@ -69,6 +105,10 @@ export default function SessionsModule() {
         if (sid) {
           const name = useNexus.getState().subjects.find((s) => s.id === sid)?.name;
           toast.success(`Logged ${mins} min${name ? ` to ${name}` : ''}`);
+          // Same summary as the Stop button — the hotkey must not skip it.
+          window.dispatchEvent(new CustomEvent('nexus:session-complete', {
+            detail: { minutes: mins, subject: name ?? 'your subject' },
+          }));
         }
       } else {
         const sid = subjectRef.current ?? useNexus.getState().subjects[0]?.id;
@@ -92,10 +132,21 @@ export default function SessionsModule() {
   const handleStop = () => {
     const ui = useUI.getState();
     const sid = ui.timer.subjectId;
-    const mins = ui.stopTimer();
+    const mins = ui.stopTimer(intent);
     if (sid) {
       const name = subjects.find((s) => s.id === sid)?.name ?? 'subject';
       toast.success(`Logged ${mins} min to ${name}`);
+      window.dispatchEvent(new CustomEvent('nexus:session-complete', { detail: { minutes: mins, subject: name } }));
+    }
+    setIntent('');
+  };
+
+  const copyQuote = async () => {
+    try {
+      await navigator.clipboard.writeText(FOCUS_QUOTES[quoteIdx % FOCUS_QUOTES.length]);
+      toast.success('Quote copied');
+    } catch {
+      toast.error('Could not copy the quote');
     }
   };
 
@@ -229,21 +280,63 @@ export default function SessionsModule() {
             )}
           </div>
 
-          <div className="flex flex-1 items-center justify-center py-2">
-            <RingProgress
-              value={(elapsedSeconds / (RING_MINUTES * 60)) * 100}
-              size={248}
-              stroke={11}
-              color={timer.running ? 'var(--ink-1)' : timer.accumulatedMs > 0 ? 'var(--ink-5)' : 'var(--primary)'}
-              label={`${Math.floor(elapsedSeconds / 60)} of ${RING_MINUTES} minutes`}
-            >
-              <span className="font-mono text-4xl font-semibold tabular-nums tracking-tight sm:text-5xl">
-                {secondsToClock(elapsedSeconds)}
-              </span>
-              <span className="mt-1 text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-                {timer.running ? 'focusing' : timer.accumulatedMs > 0 ? 'paused' : 'ready'}
-              </span>
-            </RingProgress>
+          <div className="relative flex flex-1 flex-col items-center justify-center gap-3 py-2">
+            <div className="relative flex h-[clamp(14.5rem,62vw,19.5rem)] w-[clamp(14.5rem,62vw,19.5rem)] items-center justify-center">
+              <div
+                className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                aria-hidden="true"
+              >
+                <FocusClock
+                  elapsedSeconds={elapsedSeconds}
+                  referenceMinutes={RING_MINUTES}
+                  running={timer.running}
+                  paused={!timer.running && timer.accumulatedMs > 0}
+                  style={reduce3d ? 'minimal' : clockStyle}
+                  className="text-foreground/70"
+                />
+              </div>
+              <div className="relative flex flex-col items-center">
+                <span className="font-mono text-4xl font-semibold tabular-nums tracking-tight sm:text-5xl">
+                  {secondsToClock(elapsedSeconds)}
+                </span>
+                <span className="mt-1 text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                  {timer.running ? 'focusing' : timer.accumulatedMs > 0 ? 'paused' : 'ready'}
+                  {' · '}
+                  {Math.floor(elapsedSeconds / 60)}/{RING_MINUTES} min
+                </span>
+              </div>
+            </div>
+
+            <div className="w-full max-w-sm border-t border-border/50 pt-2.5 text-center">
+              <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                &ldquo;{FOCUS_QUOTES[quoteIdx % FOCUS_QUOTES.length]}&rdquo;
+              </p>
+              <div className="mt-1.5 flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={copyQuote}
+                  className="inline-flex items-center gap-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  <Copy className="h-3 w-3" aria-hidden="true" /> Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuoteIdx((i) => nextQuoteIndex(i))}
+                  className="inline-flex items-center gap-1 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Next <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <Input
+              value={intent}
+              onChange={(e) => setIntent(e.target.value)}
+              placeholder="What are you working on? (optional)"
+              aria-label="Focus intent"
+              maxLength={80}
+              className="h-8 w-full max-w-sm rounded-lg text-xs"
+            />
           </div>
         </section>
       </div>

@@ -22,8 +22,9 @@ import {
 } from '@/lib/nexus/utils';
 import {
   CATEGORY_META, DASHBOARD_WIDGETS_DEFAULT, EXAM_TYPE_META, PRIORITY_META,
-  STREAK_MILESTONES, moduleMeta,
+  STREAK_MILESTONES, MODULE_NAV, moduleMeta,
 } from '@/lib/nexus/constants';
+import { NAV_ICONS } from '../nav-icons';
 import StartHere from '../start-here';
 import {
   baseTooltip, ChartCard, EmptyState, KpiCard, ModuleHeader, RingProgress,
@@ -62,6 +63,7 @@ const WIDGET_META: Record<string, { label: string }> = {
   hero: { label: '3D Hero' },
   starthere: { label: 'Start here guide' },
   kpis: { label: 'Key numbers' },
+  shortcuts: { label: 'Module shortcuts' },
   focus: { label: 'Focus today' },
   habits: { label: 'Habits today' },
   weekly: { label: 'Charts (last 7 days)' },
@@ -393,6 +395,8 @@ export default function DashboardModule() {
           sub={`${todayPct}% of ${profile.dailyTargetHours}h target`}
           tone="cyan"
           progress={todayPct}
+          onNavigate={() => setActiveModule('tracker')}
+          navigateLabel="Open Daily Tracker"
         />
         <KpiCard
           icon={CalendarDays}
@@ -401,6 +405,8 @@ export default function DashboardModule() {
           sub={`Avg ${minutesToHM(Math.round(weekMin / 7))}/day`}
           tone="violet"
           progress={pct(weekMin, targetMin * 7)}
+          onNavigate={() => setActiveModule('analytics')}
+          navigateLabel="Open Analytics"
         />
         <KpiCard
           icon={ListTodo}
@@ -409,6 +415,8 @@ export default function DashboardModule() {
           sub={`${tasksPending} pending`}
           tone="emerald"
           progress={pct(tasksDone, tasks.length)}
+          onNavigate={() => setActiveModule('tasks')}
+          navigateLabel="Open Tasks"
         />
         <KpiCard
           icon={Check}
@@ -417,6 +425,8 @@ export default function DashboardModule() {
           sub={`${habitsDone}/${activeHabits.length} habits today`}
           tone="pink"
           progress={habitScore}
+          onNavigate={() => setActiveModule('habits')}
+          navigateLabel="Open Habits"
         />
       </div>
 
@@ -444,6 +454,8 @@ export default function DashboardModule() {
             value={`${streak.current}d`}
             sub={`Best: ${streak.best}d`}
             tone="amber"
+            onNavigate={() => setActiveModule('analytics')}
+            navigateLabel="Open Analytics"
           />
           <KpiCard
             icon={Code2}
@@ -452,22 +464,52 @@ export default function DashboardModule() {
             sub={`Target ${profile.weeklyCodingTargetHours}h`}
             tone="rose"
             progress={pct(codingMinWeek, profile.weeklyCodingTargetHours * 60)}
+            onNavigate={() => setActiveModule('roadmap')}
+            navigateLabel="Open Roadmap"
           />
-          {!dsaActive ? (
-            <button
-              type="button"
-              onClick={() => setActiveModule('dsa')}
-              aria-label="DSA practice is off — open DSA Plan"
-              className="block w-full cursor-pointer rounded-2xl text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-            >
-              <KpiCard icon={Lock} label="DSA practice" value="Off" sub="Turn on in Settings → DSA tracking" tone="slate" />
-            </button>
-          ) : (
-            <KpiCard icon={Brain} label="DSA practice" value={`${dsaSolved}`} sub="Problems solved" tone="slate" />
-          )}
+          <KpiCard
+            icon={dsaActive ? Brain : Lock}
+            label="DSA practice"
+            value={dsaActive ? `${dsaSolved}` : 'Off'}
+            sub={dsaActive ? 'Problems solved' : 'Turn on in Settings → DSA tracking'}
+            tone="slate"
+            onNavigate={() => setActiveModule('dsa')}
+            navigateLabel="Open DSA Plan"
+          />
         </div>
       )}
     </div>
+  );
+
+  const renderShortcuts = () => (
+    <section className="glass rounded-2xl p-4" aria-labelledby="dash-shortcuts-title">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 id="dash-shortcuts-title" className="text-sm font-semibold tracking-tight">Jump to</h3>
+        <Badge variant="outline" className="text-[10px] text-muted-foreground">Every area</Badge>
+      </div>
+      <div className="grid grid-cols-3 gap-2 min-[420px]:grid-cols-4 sm:grid-cols-6 lg:grid-cols-7">
+        {MODULE_NAV.filter((m) => m.id !== 'dashboard').map((m) => {
+          const Icon = NAV_ICONS[m.id];
+          const locked = m.id === 'dsa' && !dsaActive;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setActiveModule(m.id)}
+              aria-label={`${m.label} — ${m.blurb}`}
+              className="group flex min-h-[64px] touch-manipulation flex-col items-center justify-center gap-1.5 rounded-xl border border-border/60 bg-background/40 px-2 py-2.5 transition-colors hover:border-foreground/25 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            >
+              {locked
+                ? <Lock className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                : <Icon className="h-4 w-4 text-foreground/80 transition-transform group-hover:scale-110" aria-hidden="true" />}
+              <span className="text-center text-[10.5px] font-medium leading-tight text-muted-foreground group-hover:text-foreground">
+                {m.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 
   const renderFocus = () => (
@@ -657,6 +699,7 @@ export default function DashboardModule() {
       case 'hero': return renderHero();
       case 'starthere': return <StartHere />;
       case 'kpis': return renderKpis();
+      case 'shortcuts': return renderShortcuts();
       case 'focus': return renderFocus();
       case 'habits': return renderHabits();
       case 'weekly': return renderCharts();

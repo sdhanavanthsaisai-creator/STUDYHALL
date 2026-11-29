@@ -1,7 +1,7 @@
 import type {
   Subject, SubjectCategory, TaskStatus, TaskPriority, TaskArea,
   ModuleId, Habit, DsaTopic, TimetableCategory, TimetableDay,
-  TimetableSettings, TimetableStatus,
+  TimetableSettings, TimetableStatus, Friend,
 } from './types';
 
 // ─── Roboto® RB/25 — monochrome ink system ──────────────────────
@@ -109,6 +109,8 @@ export const MODULE_NAV: ModuleNavEntry[] = [
     blurb: 'Everything you have to do, grouped by when it is due.' },
   { id: 'habits', label: 'Habits', shortLabel: 'Habits', group: 'today',
     blurb: 'The routines you want to repeat, and how many days in a row you kept them.' },
+  { id: 'friends', label: 'Friends', shortLabel: 'Friends', group: 'today',
+    blurb: 'Study buddies, their week next to yours, and a one-tap way to start a block together.' },
   { id: 'timetable', label: 'Timetable', shortLabel: 'Timetable', group: 'plan',
     blurb: 'Your weekly class schedule \u2014 tap any empty slot to add a class, tap a class to edit it.' },
   { id: 'calendar', label: 'Calendar', shortLabel: 'Calendar', group: 'plan',
@@ -230,8 +232,45 @@ export const TIMETABLE_STATUS_META: Record<TimetableStatus, { label: string; hin
 };
 
 export const DASHBOARD_WIDGETS_DEFAULT = [
-  'hero', 'starthere', 'kpis', 'focus', 'habits', 'weekly', 'exams',
+  'hero', 'starthere', 'kpis', 'shortcuts', 'focus', 'habits', 'weekly', 'exams',
 ];
+
+// ─── Pop-ups ──────────────────────────────────────────────────────────────────
+/** Defaults for the pop-up / mood engine. Shared by the empty state and seed. */
+export const POPUP_DEFAULTS = {
+  popupMood: 'friendly',
+  popupsEnabled: true,
+  popupCooldownMin: 10,
+  popupIntensity: 'normal',
+  quietHoursEnabled: true,
+  quietStart: '22:00',
+  quietEnd: '08:00',
+  clockStyle: 'bezel',
+  gpayNumber: '',
+} as const;
+
+export const MOOD_META: { id: import('./types').PopupMood; label: string; hint: string }[] = [
+  { id: 'friendly', label: 'Friendly', hint: 'Warm check-ins from a study buddy.' },
+  { id: 'motivational', label: 'Motivational', hint: 'Momentum, discipline, one more block.' },
+  { id: 'playful', label: 'Playful', hint: 'Light jokes, zero guilt trips.' },
+  { id: 'calm', label: 'Calm', hint: 'Quiet, grounded, low frequency.' },
+  { id: 'coach', label: 'Coach', hint: 'Direct accountability. No cushioning.' },
+];
+
+export const INTENSITY_META: { id: import('./types').PopupIntensity; label: string; hint: string }[] = [
+  { id: 'chill', label: 'Chill', hint: 'Rare — a note or two a day.' },
+  { id: 'normal', label: 'Normal', hint: 'A few notes when you have been away.' },
+  { id: 'coach', label: 'Coach', hint: 'Frequent, and it will call you out.' },
+];
+
+/** Cooldown presets, in minutes. */
+export const POPUP_COOLDOWNS = [3, 5, 10, 20, 30];
+
+/**
+ * Fallback UPI id for the optional Friends contribution card. Resolved after
+ * `settings.gpayNumber`; both empty means the card asks the user to set one.
+ */
+export const GPAY_FALLBACK = (process.env.NEXT_PUBLIC_GPAY_NUMBER ?? '').trim();
 
 export const DEFAULT_PROFILE = {
   name: 'Aarav',
@@ -243,3 +282,22 @@ export const DEFAULT_PROFILE = {
 };
 
 export const STREAK_MILESTONES = [7, 14, 30, 50, 100, 200];
+
+// ─── Friends seed ─────────────────────────────────────────────────────────────
+export const FRIEND_SEED: Friend[] = [
+  {
+    id: 'friend-ishaan', name: 'Ishaan', handle: '@ishaan.studies', status: 'focusing',
+    minutesToday: 135, streakDays: 12, weekMinutes: [90, 140, 0, 175, 120, 210, 135],
+    note: 'DSA grind — graphs this week.', addedAt: '2026-01-04T09:00:00.000Z',
+  },
+  {
+    id: 'friend-meera', name: 'Meera', handle: '@meera.codes', status: 'on-break',
+    minutesToday: 80, streakDays: 5, weekMinutes: [60, 75, 110, 0, 95, 130, 80],
+    note: 'Chem backlog, then React.', addedAt: '2026-01-06T18:30:00.000Z',
+  },
+  {
+    id: 'friend-arjun', name: 'Arjun', handle: '@arjun', status: 'offline',
+    minutesToday: 0, streakDays: 2, weekMinutes: [45, 0, 30, 60, 0, 25, 0],
+    note: 'Lab reports until Friday.', addedAt: '2026-01-09T07:15:00.000Z',
+  },
+];

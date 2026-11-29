@@ -48,7 +48,7 @@ const TONES: Record<string, { text: string; bg: string; ring: string }> = {
 };
 
 export function KpiCard({
-  icon: Icon, label, value, sub, tone = 'cyan', progress,
+  icon: Icon, label, value, sub, tone = 'cyan', progress, onNavigate, navigateLabel,
 }: {
   icon?: ComponentType<LucideProps>;
   label: string;
@@ -56,14 +56,23 @@ export function KpiCard({
   sub?: ReactNode;
   tone?: keyof typeof TONES;
   progress?: number; // 0-100
+  /** When set the whole card becomes a navigation control. */
+  onNavigate?: () => void;
+  navigateLabel?: string;
 }) {
   const t = TONES[tone] ?? TONES.cyan;
-  return (
-    <div className="glass group rounded-2xl p-4 transition-all duration-300 hover:-translate-y-0.5 hover:glow-soft">
+  const body = (
+    <>
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
         {Icon && (
-          <span className={cn('flex h-7 w-7 items-center justify-center rounded-lg', t.bg, t.text)}>
+          <span
+            className={cn(
+              'flex h-7 w-7 items-center justify-center rounded-lg transition-transform duration-200',
+              t.bg, t.text,
+              onNavigate && 'group-hover:scale-105 group-hover:ring-1 group-hover:ring-foreground/20',
+            )}
+          >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
         )}
@@ -78,6 +87,25 @@ export function KpiCard({
           />
         </div>
       )}
+    </>
+  );
+
+  if (onNavigate) {
+    return (
+      <button
+        type="button"
+        onClick={onNavigate}
+        aria-label={navigateLabel ?? `Open ${label}`}
+        className="glass group block w-full cursor-pointer rounded-2xl p-4 text-left transition-all duration-300 hover:-translate-y-0.5 hover:glow-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+      >
+        {body}
+      </button>
+    );
+  }
+
+  return (
+    <div className="glass group rounded-2xl p-4 transition-all duration-300 hover:-translate-y-0.5 hover:glow-soft">
+      {body}
     </div>
   );
 }

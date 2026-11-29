@@ -1,6 +1,7 @@
 import {
   LayoutDashboard, CalendarCheck2, Timer, ListChecks, Flame, BarChart3,
   Map, Braces, CalendarDays, CalendarRange, NotebookPen, FileBarChart2, Settings2,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import type { ModuleId } from '@/lib/nexus/types';
@@ -19,5 +20,6 @@ export const NAV_ICONS: Record<ModuleId, LucideIcon> = {
   timetable: CalendarRange,
   notes: NotebookPen,
   reports: FileBarChart2,
+  friends: Users,
   settings: Settings2,
 };

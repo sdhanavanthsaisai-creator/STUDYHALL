@@ -5,7 +5,7 @@ import type {
 } from './types';
 import {
   SUBJECT_SEED, HABIT_SEED, DSA_TOPICS_SEED, SKILL_SEED,
-  DEFAULT_PROFILE, DASHBOARD_WIDGETS_DEFAULT,
+  DEFAULT_PROFILE, DASHBOARD_WIDGETS_DEFAULT, POPUP_DEFAULTS, FRIEND_SEED,
   TIMETABLE_DAYS_SEED, TIMETABLE_CATEGORIES_SEED, TIMETABLE_SETTINGS_DEFAULT,
 } from './constants';
 import { addDays, dateKey, pad2, todayKey, uid } from './utils';
@@ -294,6 +294,7 @@ export function buildSeed(): NexusData {
       geminiModel: 'gemini-2.0-flash',
       dashboardWidgets: [...DASHBOARD_WIDGETS_DEFAULT],
       guideDismissed: false,
+      ...POPUP_DEFAULTS,
     },
     subjects: SUBJECT_SEED.map((s) => ({ ...s })),
     skills,
@@ -311,5 +312,6 @@ export function buildSeed(): NexusData {
     dsaTopics,
     chat: [],
     celebrated: [],
+    friends: FRIEND_SEED.map((f) => ({ ...f, weekMinutes: [...f.weekMinutes] })),
   };
 }

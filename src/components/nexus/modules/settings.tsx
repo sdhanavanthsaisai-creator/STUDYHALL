@@ -12,6 +12,7 @@ import { CATEGORY_META, INK_VARS, moduleMeta } from '@/lib/nexus/constants';
 import { buildAiStats } from '@/lib/nexus/ai-context';
 import { clamp } from '@/lib/nexus/utils';
 import { ModuleHeader } from '../ui-bits';
+import MoodCard from './settings-mood';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -644,6 +645,7 @@ export default function SettingsModule() {
         <ProfileCard />
         <AppearanceCard />
         <PreferencesCard />
+        <MoodCard />
         <AiCard />
         <DsaCard />
         <HelpCard />

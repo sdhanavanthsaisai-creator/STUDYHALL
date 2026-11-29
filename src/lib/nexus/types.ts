@@ -4,7 +4,8 @@ export type ID = string;
 export type ThemeId = 'dark' | 'light' | 'oled' | 'cyberpunk';
 export type ModuleId =
   | 'dashboard' | 'tracker' | 'sessions' | 'tasks' | 'habits' | 'analytics'
-  | 'roadmap' | 'dsa' | 'calendar' | 'timetable' | 'notes' | 'reports' | 'settings';
+  | 'roadmap' | 'dsa' | 'calendar' | 'timetable' | 'notes' | 'reports' | 'settings'
+  | 'friends';
 
 export type DayType = 'college' | 'weekend';
 export type SubjectCategory = 'college' | 'coding' | 'language' | 'music' | 'fitness' | 'dsa';
@@ -203,6 +204,30 @@ export interface ChatMessage {
   provider?: string;
 }
 
+// ─── Pop-ups, mood & friends ──────────────────────────────────────────────────
+/** Voice of the in-app pop-ups. Copy banks live in `popups.ts`. */
+export type PopupMood = 'friendly' | 'motivational' | 'playful' | 'calm' | 'coach';
+/** How often auto pop-ups fire. Applied on top of `popupCooldownMin`. */
+export type PopupIntensity = 'chill' | 'normal' | 'coach';
+/** Focus timer dial variant. */
+export type ClockStyle = 'bezel' | 'minimal';
+
+export type FriendStatus = 'focusing' | 'on-break' | 'offline';
+
+/** A study buddy. Local-first: the user maintains these by hand. */
+export interface Friend {
+  id: ID;
+  name: string;
+  handle: string;
+  status: FriendStatus;
+  minutesToday: number;
+  streakDays: number;
+  /** Last 7 days of focused minutes, oldest first — drives the presence rail. */
+  weekMinutes: number[];
+  note: string;
+  addedAt: string;
+}
+
 export interface Settings {
   theme: ThemeId;
   confettiEnabled: boolean;
@@ -212,6 +237,17 @@ export interface Settings {
   geminiModel: string;
   dashboardWidgets: string[]; // ordered widget ids, controls visibility+order on dashboard
   guideDismissed: boolean; // the "Start here" card was dismissed or completed
+  popupMood: PopupMood;
+  popupsEnabled: boolean;
+  /** Base minutes between automatic pop-ups (jitter is added at runtime). */
+  popupCooldownMin: number;
+  popupIntensity: PopupIntensity;
+  quietHoursEnabled: boolean;
+  quietStart: string; // HH:mm
+  quietEnd: string; // HH:mm
+  clockStyle: ClockStyle;
+  /** UPI id shown on the optional Friends contribution card. Empty = not set. */
+  gpayNumber: string;
 }
 
 /** The full persisted data shape. */
@@ -234,6 +270,7 @@ export interface NexusData {
   dsaTopics: DsaTopic[];
   chat: ChatMessage[];
   celebrated: number[]; // streak milestones already celebrated
+  friends: Friend[];
 }
 
 /** Compact stats snapshot sent to the AI coach. */

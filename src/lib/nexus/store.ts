@@ -4,13 +4,13 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useEffect, useState } from 'react';
 import type {
-  ChatMessage, DailyLog, ExamEvent, Habit, HabitRecords, ID, ModuleId, NexusData, Note,
+  ChatMessage, DailyLog, ExamEvent, Friend, Habit, HabitRecords, ID, ModuleId, NexusData, Note,
   Project, Recurrence, Settings, StudySession, Subject, SubjectCategory,
   Subtask, Task, TaskArea, TaskPriority, TaskStatus, TimetableCategory, TimetableDay,
   TimetableEvent, TimetableSettings, UserProfile,
 } from './types';
 import { buildSeed, buildTimetableSeed } from './seed';
-import { INK_VARS, DASHBOARD_WIDGETS_DEFAULT } from './constants';
+import { INK_VARS, DASHBOARD_WIDGETS_DEFAULT, POPUP_DEFAULTS } from './constants';
 import { parseTimetableImport } from './timetable';
 import { addDays, addDaysKey, dateKey, todayKey, uid } from './utils';
 
@@ -72,6 +72,9 @@ export interface NexusStore extends NexusData {
   deleteTimetableCategory: (id: ID) => void;
   importTimetable: (json: unknown) => { ok: boolean; error?: string };
   resetTimetable: () => void;
+  addFriend: (input: Partial<Friend> & { name: string }) => void;
+  updateFriend: (id: ID, patch: Partial<Friend>) => void;
+  deleteFriend: (id: ID) => void;
   addChat: (msg: Omit<ChatMessage, 'id' | 'ts'> & { ts?: number }) => void;
   clearChat: () => void;
   celebrate: (milestone: number) => void;
@@ -87,12 +90,13 @@ const emptyState: NexusData = {
     aiProvider: 'nexus', geminiKey: '', geminiModel: 'gemini-2.0-flash',
     dashboardWidgets: [...DASHBOARD_WIDGETS_DEFAULT],
     guideDismissed: false,
+    ...POPUP_DEFAULTS,
   },
   subjects: [], skills: [], dailyLogs: {}, sessions: [], tasks: [],
   habits: [], habitRecords: {}, projects: [], notes: [], resources: [],
   exams: [],
   timetable: { ...buildTimetableSeed(), events: [] },
-  dsaActive: false, dsaTopics: [], chat: [], celebrated: [],
+  dsaActive: false, dsaTopics: [], chat: [], celebrated: [], friends: [],
 };
 
 export const useNexus = create<NexusStore>()(
@@ -465,6 +469,28 @@ export const useNexus = create<NexusStore>()(
       },
       resetTimetable: () => set({ timetable: buildTimetableSeed() }),
 
+      // ── friends (local-first study buddies) ──
+      addFriend: (input) =>
+        set((s) => ({
+          friends: [
+            ...s.friends,
+            {
+              id: input.id ?? `friend-${uid()}`,
+              name: input.name.trim(),
+              handle: input.handle ?? '',
+              status: input.status ?? 'offline',
+              minutesToday: Math.max(0, Math.round(input.minutesToday ?? 0)),
+              streakDays: Math.max(0, Math.round(input.streakDays ?? 0)),
+              weekMinutes: input.weekMinutes ?? [0, 0, 0, 0, 0, 0, 0],
+              note: input.note ?? '',
+              addedAt: input.addedAt ?? new Date().toISOString(),
+            },
+          ],
+        })),
+      updateFriend: (id, patch) =>
+        set((s) => ({ friends: s.friends.map((f) => (f.id === id ? { ...f, ...patch } : f)) })),
+      deleteFriend: (id) => set((s) => ({ friends: s.friends.filter((f) => f.id !== id) })),
+
       // ── chat ──
       addChat: (msg) =>
         set((s) => ({
@@ -502,6 +528,7 @@ export const useNexus = create<NexusStore>()(
             timetable: parsedTimetable?.ok ? parsedTimetable.data : cur.timetable,
             chat: data.chat ?? cur.chat,
             celebrated: data.celebrated ?? cur.celebrated,
+            friends: Array.isArray(data.friends) ? data.friends : cur.friends,
           });
           return { ok: true };
         } catch (e) {
@@ -514,7 +541,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 4,
+      version: 5,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -538,6 +565,19 @@ export const useNexus = create<NexusStore>()(
             const next = [...widgets];
             const heroAt = next.indexOf('hero');
             next.splice(heroAt >= 0 ? heroAt + 1 : 0, 0, 'starthere');
+            s.settings.dashboardWidgets = next;
+          }
+        }
+        if (version < 5) {
+          // v5 — pop-ups, mood and study buddies. Merge defaults so an existing
+          // workspace gains the new preferences without losing any old ones.
+          s.settings = { ...POPUP_DEFAULTS, ...s.settings };
+          s.friends = Array.isArray(s.friends) ? s.friends : [];
+          const widgets = Array.isArray(s.settings.dashboardWidgets) ? s.settings.dashboardWidgets : [];
+          if (!widgets.includes('shortcuts')) {
+            const next = [...widgets];
+            const kpiAt = next.indexOf('kpis');
+            next.splice(kpiAt >= 0 ? kpiAt + 1 : 0, 0, 'shortcuts');
             s.settings.dashboardWidgets = next;
           }
         }
@@ -588,7 +628,7 @@ interface UIStore {
   startTimer: (subjectId: ID) => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
-  stopTimer: () => number; // returns total minutes logged
+  stopTimer: (notes?: string) => number; // returns total minutes logged
   resetTimer: () => void;
 }
 
@@ -624,7 +664,7 @@ export const useUI = create<UIStore>((set, get) => ({
     })),
   resumeTimer: () =>
     set((s) => ({ timer: { ...s.timer, running: true, startedAt: Date.now() } })),
-  stopTimer: () => {
+  stopTimer: (notes) => {
     const { timer } = get();
     const totalMs = timerElapsedMs(timer);
     const minutes = Math.max(1, Math.round(totalMs / 60000));
@@ -640,6 +680,7 @@ export const useUI = create<UIStore>((set, get) => ({
         concentration: 3,
         energy: 3,
         tags: ['focus-timer'],
+        notes: notes?.trim() ?? '',
       });
     }
     set({ timer: initialTimer });
