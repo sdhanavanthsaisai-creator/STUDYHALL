@@ -247,7 +247,14 @@ export const POPUP_DEFAULTS = {
   quietEnd: '08:00',
   clockStyle: 'bezel',
   gpayNumber: '',
+  featureTourSeen: '',
 } as const;
+
+/**
+ * Version of the one-time "what this app does" notice. Bump it to show the tour
+ * again to everyone after a meaningful release.
+ */
+export const FEATURE_TOUR_VERSION = '2026-11-29';
 
 export const MOOD_META: { id: import('./types').PopupMood; label: string; hint: string }[] = [
   { id: 'friendly', label: 'Friendly', hint: 'Warm check-ins from a study buddy.' },

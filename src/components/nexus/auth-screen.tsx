@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, KeyRound, LoaderCircle, Mail, ShieldCheck, Spark
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getSupabaseClient } from '@/lib/supabase';
+import { LEGAL_UPDATED } from '@/lib/legal/config';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
 
@@ -30,11 +31,16 @@ export default function AuthScreen({
   const [notice, setNotice] = useState(initialNotice ?? '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // A new account cannot be created without an explicit yes. The build number
+  // of the policy they accepted is stored with the sign-up so the acceptance is
+  // auditable rather than implied by a line of small print.
+  const [acceptedPolicy, setAcceptedPolicy] = useState(false);
 
   const resetForm = (nextMode: AuthMode) => {
     setMode(nextMode);
     setError('');
     setNotice('');
+    setAcceptedPolicy(false);
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -44,6 +50,10 @@ export default function AuthScreen({
 
     if (!configured) {
       setError('Add the Supabase project URL and anonymous key to .env.local, then restart Next.js.');
+      return;
+    }
+    if (mode === 'signup' && !recovering && !acceptedPolicy) {
+      setError('Please accept the Privacy Policy and Terms of Service to create your account.');
       return;
     }
     if (mode === 'signup' && password !== confirmPassword) {
@@ -76,7 +86,13 @@ export default function AuthScreen({
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { emailRedirectTo: `${window.location.origin}/` },
+          options: {
+            emailRedirectTo: `${window.location.origin}/`,
+            data: {
+              privacy_accepted_at: new Date().toISOString(),
+              privacy_version: LEGAL_UPDATED,
+            },
+          },
         });
         if (signUpError) throw signUpError;
 
@@ -194,7 +210,31 @@ export default function AuthScreen({
               </label>
             )}
 
-            <Button type="submit" disabled={busy || !configured} className="h-11 w-full rounded-xl font-semibold">
+            {mode === 'signup' && !recovering && (
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border/60 bg-background/35 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={acceptedPolicy}
+                  onChange={(event) => setAcceptedPolicy(event.target.checked)}
+                  required
+                  aria-describedby="policy-consent-note"
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-foreground"
+                />
+                <span id="policy-consent-note">
+                  I have read and agree to the{' '}
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline decoration-foreground/30 underline-offset-2">Privacy Policy</a>
+                  {' and '}
+                  <a href="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline decoration-foreground/30 underline-offset-2">Terms of Service</a>
+                  , including how my study data is stored and synced.
+                </span>
+              </label>
+            )}
+
+            <Button
+              type="submit"
+              disabled={busy || !configured || (mode === 'signup' && !recovering && !acceptedPolicy)}
+              className="h-11 w-full rounded-xl font-semibold"
+            >
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : recovering ? <KeyRound className="h-4 w-4" /> : mode === 'forgot' ? <Mail className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
               {busy ? 'Please wait…' : recovering ? 'Update password' : mode === 'signup' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
               {!busy && <ArrowRight className="ml-auto h-4 w-4 opacity-70" />}
@@ -228,11 +268,23 @@ export default function AuthScreen({
           )}
 
           <p className="mt-5 text-center text-[11px] leading-relaxed text-muted-foreground">
-            {mode === 'signup' && !recovering ? 'By creating an account you agree to our ' : 'By continuing you agree to our '}
-            <a href="/terms" className="underline decoration-foreground/30 underline-offset-2 transition hover:text-foreground">Terms of Service</a>
-            {' and '}
-            <a href="/privacy" className="underline decoration-foreground/30 underline-offset-2 transition hover:text-foreground">Privacy Policy</a>
-            .
+            {mode === 'signup' && !recovering ? (
+              <>
+                Your study data stays in your account. You can read the{' '}
+                <a href="/privacy" className="underline decoration-foreground/30 underline-offset-2 transition hover:text-foreground">Privacy Policy</a>
+                {' and '}
+                <a href="/terms" className="underline decoration-foreground/30 underline-offset-2 transition hover:text-foreground">Terms</a>
+                {' again any time.'}
+              </>
+            ) : (
+              <>
+                By continuing you agree to our{' '}
+                <a href="/terms" className="underline decoration-foreground/30 underline-offset-2 transition hover:text-foreground">Terms of Service</a>
+                {' and '}
+                <a href="/privacy" className="underline decoration-foreground/30 underline-offset-2 transition hover:text-foreground">Privacy Policy</a>
+                .
+              </>
+            )}
           </p>
 
           <div className="mt-4 flex items-center justify-center gap-1.5 border-t border-border/50 pt-4 text-[11px] text-muted-foreground">

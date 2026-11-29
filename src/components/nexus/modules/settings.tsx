@@ -625,6 +625,15 @@ function HelpCard() {
         How Study Hall works
         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
       </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="w-full justify-between"
+        onClick={() => useNexus.getState().setSetting({ featureTourSeen: '' })}
+      >
+        Show the feature tour again
+        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+      </Button>
       <p className="text-[11px] leading-relaxed text-muted-foreground">
         What each module is for, where to record different kinds of work, and what the jargon means.
       </p>

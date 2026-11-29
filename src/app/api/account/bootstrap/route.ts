@@ -153,23 +153,26 @@ export async function POST(request: Request) {
     ? body.onboarding
     : {};
 
-  const { error } = await admin.from('profiles').upsert(
-    {
-      id: auth.user.id,
-      email: auth.user.email,
-      full_name: text(body.fullName, 120),
-      university: text(body.university, 160),
-      degree: text(body.degree, 160),
-      semester: Math.round(numberIn(body.semester, 1, 8, 1)),
-      daily_target_hours: numberIn(body.dailyTargetHours, 0, 24, 4),
-      weekly_coding_target_hours: numberIn(body.weeklyCodingTargetHours, 0, 168, 15),
-      theme_preference: THEMES.has(theme) ? theme : 'dark',
-      dsa_active: body.dsaActive === true,
-      onboarding_completed: true,
-      onboarding,
-    },
-    { onConflict: 'id' },
-  );
+  const row: Record<string, unknown> = {
+    id: auth.user.id,
+    email: auth.user.email,
+    full_name: text(body.fullName, 120),
+    university: text(body.university, 160),
+    degree: text(body.degree, 160),
+    semester: Math.round(numberIn(body.semester, 1, 8, 1)),
+    daily_target_hours: numberIn(body.dailyTargetHours, 0, 24, 4),
+    weekly_coding_target_hours: numberIn(body.weeklyCodingTargetHours, 0, 168, 15),
+    theme_preference: THEMES.has(theme) ? theme : 'dark',
+    dsa_active: body.dsaActive === true,
+    onboarding_completed: true,
+  };
+
+  // No `onboarding` key means "leave the stored answers alone". AuthGate saves
+  // the profile again right after the wizard, and that call must not erase the
+  // consent record the wizard (and the sign-up) just wrote.
+  if (body.onboarding !== undefined) row.onboarding = onboarding;
+
+  const { error } = await admin.from('profiles').upsert(row, { onConflict: 'id' });
 
   if (error) {
     console.error('[account] onboarding save failed', error.code, error.message);

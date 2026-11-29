@@ -248,6 +248,8 @@ export interface Settings {
   clockStyle: ClockStyle;
   /** UPI id shown on the optional Friends contribution card. Empty = not set. */
   gpayNumber: string;
+  /** Version of the one-time "what this app does" notice the user has seen. */
+  featureTourSeen: string;
 }
 
 /** The full persisted data shape. */

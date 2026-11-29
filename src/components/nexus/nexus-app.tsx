@@ -32,6 +32,7 @@ import ReportsModule from './modules/reports';
 import FriendsModule from './modules/friends';
 import SettingsModule from './modules/settings';
 import PopupHost from './popup-host';
+import WhatsNew from './whats-new';
 
 const MODULES: Record<ModuleId, ComponentType> = {
   dashboard: DashboardModule,
@@ -170,6 +171,7 @@ export default function NexusApp() {
       <HelpSheet />
       <AIDrawer />
       <VoiceCommand />
+      <WhatsNew />
       <PopupHost />
       <DynamicIsland />
       <Toaster position="bottom-right" richColors closeButton theme={DARK_THEMES.includes(theme) ? 'dark' : 'light'} />
