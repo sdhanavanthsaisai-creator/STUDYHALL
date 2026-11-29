@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronRight, Clock, Copy, ListChecks, Pause, Pencil, Play, Plus, Square, Star,
-  Timer, Trash2,
+  Check, ChevronDown, ChevronRight, Clock, Copy, ListChecks, Pause, Pencil, Play, Plus,
+  Square, Star, Timer, Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -15,8 +15,9 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import {
-  Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -54,6 +55,8 @@ export default function SessionsModule() {
   const [period, setPeriod] = useState<PeriodKey>('7');
   const [quoteIdx, setQuoteIdx] = useState(() => Math.floor(Math.random() * FOCUS_QUOTES.length));
   const [intent, setIntent] = useState('');
+  const [subjectOpen, setSubjectOpen] = useState(false);
+  const subjectPrompted = useRef(false);
   const clockStyle = useNexus((s) => s.settings.clockStyle);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
 
@@ -61,6 +64,16 @@ export default function SessionsModule() {
   const inProgress = timer.running || timer.accumulatedMs > 0;
   const elapsedSeconds =
     ((timer.running && timer.startedAt ? now - timer.startedAt : 0) + timer.accumulatedMs) / 1000;
+
+  // Ask once, quietly, when you reach the timer with nothing chosen. Before
+  // this, Start silently logged to the first subject in the list.
+  useEffect(() => {
+    if (subjectPrompted.current || subjects.length === 0) return;
+    if (inProgress || subjectId || timer.subjectId) return;
+    subjectPrompted.current = true;
+    const id = window.setTimeout(() => setSubjectOpen(true), 500);
+    return () => window.clearTimeout(id);
+  }, [subjects.length, inProgress, subjectId, timer.subjectId]);
 
   // Rotate the quote every 20s while a session is in progress.
   useEffect(() => {
@@ -221,25 +234,60 @@ export default function SessionsModule() {
                     : 'Pick a subject and press start.'}
               </p>
             </div>
-            <Select
-              value={effectiveSubject ?? undefined}
-              onValueChange={setSubjectId}
-              disabled={inProgress || subjects.length === 0}
-            >
-              <SelectTrigger className="w-full text-sm" aria-label="Timer subject">
-                <SelectValue placeholder="Choose a subject" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>Subjects</SelectLabel>
-                  {subjects.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name} · {CATEGORY_META[s.category].label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <Popover open={subjectOpen} onOpenChange={setSubjectOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  disabled={inProgress || subjects.length === 0}
+                  aria-label="Choose the subject for this focus block"
+                  className="flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-input px-2.5 text-sm transition-colors hover:border-foreground/25 disabled:opacity-60"
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: activeSubject?.color ?? 'var(--ink-5)' }}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate text-left">
+                    {activeSubject?.name ?? (subjects.length ? 'Choose a subject' : 'No subjects yet')}
+                  </span>
+                  {activeSubject && (
+                    <span className="hidden shrink-0 font-mono text-[9.5px] uppercase tracking-[0.14em] text-muted-foreground min-[380px]:inline">
+                      {CATEGORY_META[activeSubject.category].label}
+                    </span>
+                  )}
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-[min(20rem,calc(100vw-2rem))] p-1.5">
+                <p className="px-2 pb-1 pt-0.5 font-mono text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground">
+                  Focus block subject
+                </p>
+                <div className="slim-scroll max-h-64 space-y-0.5 overflow-y-auto">
+                  {subjects.map((s) => {
+                    const selected = s.id === effectiveSubject;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setSubjectId(s.id);
+                          setSubjectOpen(false);
+                        }}
+                        aria-pressed={selected}
+                        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted/60 aria-pressed:bg-foreground/[0.06]"
+                      >
+                        <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: s.color }} aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">{s.name}</span>
+                        <span className="shrink-0 font-mono text-[9.5px] uppercase tracking-[0.12em] text-muted-foreground">
+                          {CATEGORY_META[s.category].label}
+                        </span>
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
             <div className="flex items-center gap-2">
               {(!timer.running && timer.accumulatedMs === 0) && (
                 <Button

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from 'react';
 import type { ComponentType } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { Toaster } from 'sonner';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import type { ModuleId } from '@/lib/nexus/types';
@@ -81,6 +81,36 @@ export default function NexusApp() {
     root.style.colorScheme = DARK_THEMES.includes(theme) ? 'dark' : 'light';
   }, [theme]);
 
+  // Every module starts at the top — landing mid-page after switching tabs was
+  // disorienting, worse on a laptop where the wheel had already scrolled far.
+  useEffect(() => {
+    document.getElementById('nexus-main')?.scrollTo({ top: 0 });
+  }, [active]);
+
+  // The footer, sidebar and header sit *beside* the scroll container, so a wheel
+  // over them went nowhere. Forward those to the module pane, but never steal
+  // wheel from dialogs, popovers or anything that scrolls on its own.
+  useEffect(() => {
+    const onWheel = (event: WheelEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.deltaY === 0) return;
+      const main = document.getElementById('nexus-main');
+      const target = event.target as HTMLElement | null;
+      if (!main || !target || main.contains(target)) return;
+      let el: HTMLElement | null = target;
+      for (let depth = 0; depth < 6 && el && el !== document.body; depth += 1) {
+        if (el.matches('[role="dialog"], [data-slot="dialog-content"], [data-radix-popper-content-wrapper]')) return;
+        const style = window.getComputedStyle(el);
+        const scrollsY = /(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1;
+        if (scrollsY || /(auto|scroll)/.test(style.overflowX)) return;
+        el = el.parentElement;
+      }
+      main.scrollTop += event.deltaY;
+      event.preventDefault();
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, []);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -117,20 +147,18 @@ export default function NexusApp() {
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col">
           <Topbar />
-          <main id="nexus-main" className="slim-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pt-14 pb-28 [scrollbar-width:thin] sm:p-5 sm:pt-14 sm:pb-28 lg:p-6 lg:pt-16 lg:pb-6" tabIndex={-1}>
-            {/* Spring-physics module transitions */}
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={active}
-                initial={{ opacity: 0, y: 16, scale: 0.985 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -12, scale: 0.99 }}
-                transition={{ type: 'spring', stiffness: 260, damping: 26, mass: 0.9 }}
-                className="mx-auto w-full max-w-7xl"
-              >
-                <ActiveModule />
-              </motion.div>
-            </AnimatePresence>
+          <main id="nexus-main" className="slim-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-28 [scrollbar-gutter:stable] [scrollbar-width:thin] sm:p-5 sm:pb-28 lg:p-6 lg:pb-6" tabIndex={-1}>
+            {/* Spring entrance, but no exit gate: with `mode="wait"` a throttled
+                rAF (background tab) could leave the old module mounted forever. */}
+            <motion.div
+              key={active}
+              initial={{ opacity: 0, y: 16, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 26, mass: 0.9 }}
+              className="mx-auto w-full max-w-7xl"
+            >
+              <ActiveModule />
+            </motion.div>
           </main>
           <StatusBar />
         </div>
@@ -141,6 +169,7 @@ export default function NexusApp() {
       <CommandPalette />
       <HelpSheet />
       <AIDrawer />
+      <VoiceCommand />
       <PopupHost />
       <DynamicIsland />
       <Toaster position="bottom-right" richColors closeButton theme={DARK_THEMES.includes(theme) ? 'dark' : 'light'} />
@@ -153,4 +182,3 @@ export function gotoModule(m: ModuleId) {
   useUI.getState().setActiveModule(m);
   document.getElementById('nexus-main')?.scrollTo({ top: 0 });
 }
-      <VoiceCommand />

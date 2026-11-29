@@ -6,6 +6,7 @@
 // once anywhere (e.g. the app shell); it positions itself fixed at the top.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useAnimationControls } from 'framer-motion';
 import {
   Activity, CheckCircle2, ChevronDown, Flame, ListTodo, Music, Pause, Play,
@@ -25,6 +26,41 @@ import {
 } from '@/lib/nexus/utils';
 
 const SPRING = { type: 'spring', stiffness: 300, damping: 28 } as const;
+
+// ─── Layout anchors ──────────────────────────────────────────────────────────
+// Both are external stores with stable subscribe/snapshot identities: an inline
+// closure here would resubscribe on every render and could miss a breakpoint
+// change entirely.
+const DESKTOP_QUERY = '(min-width: 768px)';
+const SLOT_ID = 'island-slot';
+
+const subscribeDesktop = (onChange: () => void) => {
+  if (typeof window === 'undefined') return () => {};
+  const mq = window.matchMedia(DESKTOP_QUERY);
+  mq.addEventListener('change', onChange);
+  window.addEventListener('resize', onChange);
+  return () => {
+    mq.removeEventListener('change', onChange);
+    window.removeEventListener('resize', onChange);
+  };
+};
+const desktopSnapshot = () => typeof window !== 'undefined' && window.matchMedia(DESKTOP_QUERY).matches;
+
+/** The topbar commits after this component, so poll briefly for its slot. */
+const subscribeSlot = (onChange: () => void) => {
+  if (typeof document === 'undefined') return () => {};
+  let tries = 0;
+  let timer = window.setTimeout(function look() {
+    if (document.getElementById(SLOT_ID) || tries > 40) {
+      onChange();
+      return;
+    }
+    tries += 1;
+    timer = window.setTimeout(look, 50);
+  }, 0);
+  return () => window.clearTimeout(timer);
+};
+const slotSnapshot = () => (typeof document === 'undefined' ? null : document.getElementById(SLOT_ID));
 
 /** m:ss countdown format. */
 const fmtMs = (ms: number) => `${Math.floor(ms / 60000)}:${pad2(Math.floor(ms / 1000) % 60)}`;
@@ -102,6 +138,10 @@ export default function DynamicIsland() {
   const pomo = useIsland((s) => s.pomo);
   const timer = useUI((s) => s.timer);
 
+  // Where the pill can live: the topbar slot on md+, otherwise its own layer.
+  const desktop = useSyncExternalStore(subscribeDesktop, desktopSnapshot, () => false);
+  const slot = useSyncExternalStore(subscribeSlot, slotSnapshot, () => null);
+
   // Reconcile timestamp-based clocks when the tab becomes visible again —
   // background tabs throttle interval ticks, so recover on `visibilitychange`.
   // All clocks use Date.now() deltas, so a single reconcile is self-correcting.
@@ -134,6 +174,15 @@ export default function DynamicIsland() {
 
   if (!mounted) return null; // hydration guard (persisted island/pomo state)
 
+  // From md up the compact pill lives inside the topbar's centre slot (a normal
+  // flex child), so it shares layout with the header controls and can never
+  // paint over them. Below md it keeps its own fixed capsule.
+  const fixedLayer = (
+    <div className="pointer-events-none fixed inset-x-0 top-2.5 z-[60] flex flex-col items-center max-md:top-[calc(env(safe-area-inset-top,0px)+0.4rem)]">
+      <CompactPill musicPlaying={musicPlaying} />
+    </div>
+  );
+
   return (
     <>
       {expanded && (
@@ -143,13 +192,15 @@ export default function DynamicIsland() {
           aria-hidden="true"
         />
       )}
-      <div className="pointer-events-none fixed inset-x-0 top-2.5 z-[60] flex flex-col items-center max-md:top-[calc(env(safe-area-inset-top,0px)+0.4rem)]">
-        {expanded ? (
+      {expanded ? (
+        <div className="pointer-events-none fixed inset-x-0 top-2.5 z-[60] flex flex-col items-center max-md:top-[calc(env(safe-area-inset-top,0px)+0.4rem)]">
           <ExpandedPanel musicPlaying={musicPlaying} onMusicChange={setMusicPlaying} />
-        ) : (
-          <CompactPill musicPlaying={musicPlaying} />
-        )}
-      </div>
+        </div>
+      ) : desktop && slot ? (
+        createPortal(<CompactPill musicPlaying={musicPlaying} />, slot)
+      ) : (
+        fixedLayer
+      )}
     </>
   );
 }
@@ -296,7 +347,7 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
         whileHover={{ scale: 1.03 }}
         whileTap={{ scale: 0.97 }}
         transition={SPRING}
-        className="island-shell pointer-events-auto hidden h-9 max-w-[92vw] cursor-pointer items-center gap-2 rounded-full px-3.5 text-foreground md:flex"
+        className="island-shell pointer-events-auto hidden h-9 w-auto min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-full px-3.5 text-foreground md:flex"
       >
         <AnimatePresence mode="wait" initial={false}>
           <motion.span

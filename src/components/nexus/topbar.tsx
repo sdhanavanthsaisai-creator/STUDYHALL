@@ -95,12 +95,19 @@ export default function Topbar() {
         </SheetContent>
       </Sheet>
 
-      <div className="hidden min-w-0 shrink sm:block">
-        <p className="max-w-[76px] truncate text-sm font-black tracking-tight sm:max-w-none">{moduleLabel}</p>
+      <div className="hidden min-w-0 max-w-[9.5rem] shrink-0 sm:block xl:max-w-[15rem]">
+        <p className="truncate text-sm font-black tracking-tight">{moduleLabel}</p>
         <p className="hidden truncate text-[11px] text-muted-foreground sm:block">{fmtDayFull(todayKey())} · {profile.university}</p>
       </div>
 
-      {/* Top center intentionally left empty — the Dynamic Island floats there (fixed, z-60) */}
+      {/* Centre slot: from md up the Dynamic Island portals its compact pill in
+          here, so the two share one flex row and cannot overlap. Below md the
+          island renders its own fixed capsule, and this slot stays collapsed. */}
+      <div
+        id="island-slot"
+        className="hidden min-w-0 flex-1 items-center justify-center px-2 md:flex"
+      />
+
       {/* Phones get one search button here; from sm up the ⌘K chip below replaces it. */}
       <div className="ml-auto flex items-center gap-1 sm:hidden">
         <Button variant="ghost" size="icon" onClick={() => setPaletteOpen(true)} aria-label="Search and commands">
@@ -108,14 +115,14 @@ export default function Topbar() {
         </Button>
       </div>
 
-      <div className="flex items-center gap-1 max-sm:hidden">
-        <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="How Study Hall works">
+      <div className="flex shrink-0 items-center gap-1 max-sm:hidden">
+        <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="How Study Hall works" className="shrink-0">
           <CircleHelp className="h-4.5 w-4.5" aria-hidden="true" />
         </Button>
-        {/* Compact glass search trigger (sm+) */}
+        {/* Compact glass search trigger (lg+ — the slot and cluster come first) */}
         <motion.button
           onClick={() => setPaletteOpen(true)}
-          className="glass-chip hidden items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs text-muted-foreground sm:flex"
+          className="glass-chip hidden shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs text-muted-foreground lg:flex"
           aria-label="Open command palette (Cmd+K)"
           whileHover={{ scale: 1.04 }}
           whileTap={{ scale: 0.96 }}
@@ -127,7 +134,7 @@ export default function Topbar() {
 
         {/* Streak pill */}
         <div
-          className="glass-chip hidden items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-foreground sm:flex"
+          className="glass-chip hidden shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-foreground xl:flex"
           title="Current study streak"
         >
           <Flame className="h-3.5 w-3.5" aria-hidden="true" />
@@ -186,7 +193,7 @@ export default function Topbar() {
         {/* Theme switcher (sm+ — Settings module covers mobile) */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="Switch theme">
+            <Button variant="ghost" size="icon" className="hidden shrink-0 xl:inline-flex" aria-label="Switch theme">
               {THEME_OPTIONS.find((t) => t.id === theme)?.icon && (() => {
                 const I = THEME_OPTIONS.find((t) => t.id === theme)!.icon;
                 return <I className="h-4.5 w-4.5" aria-hidden="true" />;

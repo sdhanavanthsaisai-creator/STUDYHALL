@@ -12,7 +12,7 @@ import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
 import {
   ArrowDown, ArrowUp, BookOpenCheck, Brain, CalendarDays, Check, ChevronDown, Clock, Code2,
-  Coffee, Flame, LayoutDashboard, ListTodo, Lock, Play, Plus, SlidersHorizontal,
+  Coffee, Flame, GripVertical, LayoutDashboard, ListTodo, Lock, Play, Plus, SlidersHorizontal,
 } from 'lucide-react';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import type { SubjectCategory, Task } from '@/lib/nexus/types';
@@ -248,13 +248,35 @@ export default function DashboardModule() {
     return list.filter((id) => id in WIDGET_META);
   }, [settings.dashboardWidgets]);
 
+  const [dragWidget, setDragWidget] = useState<string | null>(null);
+  const [dropWidget, setDropWidget] = useState<string | null>(null);
+  const [widgetAnnouncement, setWidgetAnnouncement] = useState('');
+
+  const commitWidgets = (next: string[], moved: string) => {
+    setSetting({ dashboardWidgets: next });
+    const label = WIDGET_META[moved]?.label ?? moved;
+    setWidgetAnnouncement(`Moved ${label} to position ${next.indexOf(moved) + 1} of ${next.length}`);
+  };
+
   const moveWidget = (index: number, dir: -1 | 1) => {
     const next = [...enabledWidgets];
     const j = index + dir;
     if (j < 0 || j >= next.length) return;
     [next[index], next[j]] = [next[j], next[index]];
-    setSetting({ dashboardWidgets: next });
+    commitWidgets(next, next[j]);
   };
+
+  /** Drag-and-drop reorder: move the dragged widget to the drop target's slot. */
+  const reorderWidget = (from: string, to: string) => {
+    if (from === to) return;
+    const next = [...enabledWidgets];
+    const i = next.indexOf(from);
+    const j = next.indexOf(to);
+    if (i < 0 || j < 0) return;
+    next.splice(j, 0, next.splice(i, 1)[0]);
+    commitWidgets(next, from);
+  };
+
   const toggleWidget = (id: string, on: boolean) => {
     const next = on ? [...enabledWidgets, id] : enabledWidgets.filter((w) => w !== id);
     setSetting({ dashboardWidgets: next });
@@ -721,11 +743,44 @@ export default function DashboardModule() {
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" /> Customize widgets
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-64 p-3">
-              <p className="mb-2 text-xs font-medium text-muted-foreground">Toggle & reorder dashboard widgets</p>
+            <PopoverContent align="end" className="w-72 p-3">
+              <p className="mb-1 text-xs font-medium text-muted-foreground">Drag to reorder · untick to hide</p>
+              <p className="mb-2 text-[10px] text-muted-foreground/80">Arrow buttons keep this usable by keyboard and touch.</p>
+              <span className="sr-only" role="status" aria-live="polite">{widgetAnnouncement}</span>
               <div className="space-y-0.5">
                 {enabledWidgets.map((id, i) => (
-                  <div key={id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/50">
+                  <div
+                    key={id}
+                    draggable
+                    onDragStart={(e) => {
+                      setDragWidget(id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', id);
+                    }}
+                    onDragEnd={() => {
+                      setDragWidget(null);
+                      setDropWidget(null);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragWidget && dragWidget !== id) setDropWidget(id);
+                    }}
+                    onDragLeave={() => setDropWidget((d) => (d === id ? null : d))}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const from = dragWidget ?? e.dataTransfer.getData('text/plain');
+                      if (from) reorderWidget(from, id);
+                      setDragWidget(null);
+                      setDropWidget(null);
+                    }}
+                    className={cn(
+                      'flex cursor-grab items-center gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/50 active:cursor-grabbing',
+                      dragWidget === id && 'opacity-40',
+                      dropWidget === id && 'bg-muted/70 ring-1 ring-foreground/40',
+                    )}
+                  >
+                    <GripVertical className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <Checkbox
                       checked
                       onCheckedChange={(v) => {
@@ -733,7 +788,7 @@ export default function DashboardModule() {
                       }}
                       aria-label={`Hide ${WIDGET_META[id]?.label ?? id}`}
                     />
-                    <span className="flex-1 text-xs">{WIDGET_META[id]?.label ?? id}</span>
+                    <span className="min-w-0 flex-1 truncate text-xs">{WIDGET_META[id]?.label ?? id}</span>
                     <Button
                       variant="ghost"
                       size="icon"
