@@ -1,8 +1,9 @@
 /**
  * AI provider constants shared by the settings UI and the API routes.
  *
- * Bring-your-own-key: the user's key never leaves their device storage except
- * on the request that uses it. Everything here is public information (hosts,
+ * Bring-your-own-key: the user's key is stored on their device and travels only
+ * with the request that uses it (device → our route → the chosen provider), and
+ * is never persisted server-side. Everything here is public information (hosts,
  * model ids, links) — no secrets live in this module.
  */
 

@@ -26,7 +26,7 @@ type KeyStatus =
 
 const PROVIDER_TILES: { id: Settings['aiProvider']; label: string; hint: string }[] = [
   { id: 'nexus', label: 'Built-in coach', hint: 'No key needed. Answers come from the offline study coach.' },
-  { id: 'gemini', label: 'Gemini', hint: 'Bring your own free key. It stays on this device.' },
+  { id: 'gemini', label: 'Gemini', hint: 'Bring your own free key. Stored here, sent with each message.' },
   { id: 'openai', label: 'OpenAI-compatible', hint: 'Groq, OpenRouter or OpenAI — your key, your quota.' },
 ];
 
@@ -268,7 +268,8 @@ export default function AiCard() {
               <Badge variant="outline" className={cn('ml-auto text-[10px]', chipTone)}>{chip}</Badge>
             </div>
             <p className="text-[10px] leading-relaxed text-muted-foreground">
-              Stored on this device only. Never uploaded to your workspace, never included in backups.
+              Stored on this device. Sent with each coach message, through our server, to the provider you chose — never
+              saved to your workspace or backups.
             </p>
           </div>
 

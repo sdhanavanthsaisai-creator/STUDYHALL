@@ -178,8 +178,9 @@ export default function TermsPage() {
           dates and messages. You grant us a limited licence to store, process, transmit and display that content only
           as needed to run the service for you: syncing it to your account, generating your analytics and reports, and
           sending your prompt and the study figures it relies on to the AI provider you selected when you ask the coach a
-          question. Provider API keys you enter are stored only on that device and are excluded from cloud sync and
-          backups.
+          question. Provider API keys you enter are stored on that device and are excluded from cloud sync and backups;
+          each coach message carries the key through our server, which uses it only to call your chosen provider for that
+          request and keeps no copy.
         </p>
         <p>
           You are responsible for your content and for having the right to store it. We do not read your workspace for

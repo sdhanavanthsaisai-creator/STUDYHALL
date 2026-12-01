@@ -47,8 +47,9 @@ export default function PrivacyPage() {
           <strong>d. AI coach inputs.</strong> When you send a coach message, we transmit your message, the recent
           conversation, and a computed summary of your study figures (such as minutes studied, streaks, and progress
           against targets) to the AI provider selected in Settings — Google (Gemini), Groq, OpenRouter or OpenAI. If you
-          choose a provider, the API key you entered on this device is sent with that request. If you use the built-in
-          coach instead, no request leaves the app and a local reply is generated from the same summary.
+          choose a provider, our server attaches the API key you entered on this device to that one outbound request.
+          If you use the built-in coach instead, no request leaves the app and a local reply is generated from the same
+          summary.
         </p>
         <p>
           <strong>e. Payment data (only if you choose to contribute).</strong> Study Hall has no paid plan; a
@@ -104,7 +105,7 @@ export default function PrivacyPage() {
             <><strong>Authentication cookies and tokens</strong> set by Supabase (for example <Mono>sb-…-auth-token</Mono>) keep your session alive. They are strictly necessary; blocking them signs you out.</>,
             <><strong>Workspace cache</strong> in browser localStorage under <Mono>nexusos-data-v1</Mono> holds a copy of your workspace so the app loads instantly and works offline. It is tied to your account and replaced on sign-in.</>,
             <><strong>Interface state</strong> under <Mono>nexusos-island-v1</Mono> remembers small UI preferences such as the timer panel you last used.</>,
-            <><strong>AI provider API keys</strong> (Gemini, Groq, OpenRouter or OpenAI), if you enter one, are stored only in this browser’s or this app’s localStorage and in the app’s in-memory state. A key is sent only to the provider you selected, only with the request you make, and is never written to our database, our sync snapshots or your exported backups.</>,
+            <><strong>AI provider API keys</strong> (Gemini, Groq, OpenRouter or OpenAI), if you enter one, are stored in this browser’s or this app’s localStorage and in the app’s in-memory state. When you send a coach message, the key travels with that request from your device to our server, which uses it only to call the provider you selected; it is never written to our database, our logs, our sync snapshots or your exported backups, and it is not used for anything else.</>,
           ]}
         />
         <p>
@@ -114,9 +115,10 @@ export default function PrivacyPage() {
         </p>
         <Callout>
           <strong>Study Hall’s coach sips from your own AI key:</strong> paste one in Settings → AI Coach and the coach
-          answers with a real model, on your own quota. It never leaves this device, never reaches our servers’ storage,
-          and is excluded from backups. No key? The offline coach still works, and the free tiers of some providers may
-          use prompts to improve their own products — the built-in coach sends nothing anywhere.
+          answers with a real model, on your own quota. The key is stored on your device and travels only with the
+          messages you send — through our server, which forwards it to your provider for that request and keeps no copy
+          — and it is excluded from cloud sync and backups. No key? The offline coach still works, and the free tiers of
+          some providers may use prompts to improve their own products — the built-in coach sends nothing anywhere.
         </Callout>
       </Section>
 
