@@ -435,6 +435,17 @@ export function speechSupported(): boolean {
   return recognizerCtor() !== null;
 }
 
+/**
+ * True when the page is running inside the Android app (a Trusted Web Activity).
+ * A TWA launches Chrome with an `android-app://<package>` referrer, which is the
+ * documented way to tell the app apart from a browser tab. Only used to word a
+ * failure honestly — the microphone itself belongs to the browser, not the APK.
+ */
+export function isTrustedWebActivity(): boolean {
+  if (typeof document === 'undefined') return false;
+  return typeof document.referrer === 'string' && document.referrer.startsWith('android-app://');
+}
+
 export function canSpeak(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }

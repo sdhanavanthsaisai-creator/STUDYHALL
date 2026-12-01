@@ -17,7 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { buildAiStats, mockCoachReply } from '@/lib/nexus/ai-context';
 import { cn } from '@/lib/utils';
-import { createRecognizer, speechSupported } from '@/lib/nexus/voice';
+import { createRecognizer, isTrustedWebActivity, probeMicrophone, speechSupported } from '@/lib/nexus/voice';
 
 const QUICK_PROMPTS = [
   'Summarize my week',
@@ -77,6 +77,7 @@ export default function AIDrawer() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [dictating, setDictating] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const dictRef = useRef<{ start: () => void; stop: () => void; abort: () => void } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const offlineToastedRef = useRef(false);
@@ -141,15 +142,34 @@ export default function AIDrawer() {
     setDictating(false);
   };
 
-  const startDictation = () => {
+  const startDictation = async () => {
     if (dictating) {
       stopDictation();
       return;
     }
     if (!speechSupported()) {
-      toast.error('This browser has no speech recognition', {
-        description: 'Type your question instead — dictation needs Chrome or Edge.',
-      });
+      // No recogniser (some browsers, Android WebViews). The mic itself may be
+      // fine, so probe it: the answer then says whether the device or the engine
+      // is the problem, and in the Android app it does not send the user off to
+      // a browser they cannot switch to from inside the app.
+      setPreparing(true);
+      try {
+        const blocked = await probeMicrophone();
+        if (blocked) {
+          toast.error(blocked.message, { description: 'Type your question instead.' });
+        } else if (isTrustedWebActivity()) {
+          toast.error('Dictation is not available in this app', {
+            description:
+              'The microphone works, but this build has no speech-to-text. Type your question, or open Study Hall in Chrome to dictate.',
+          });
+        } else {
+          toast.error('This browser has no speech recognition', {
+            description: 'The microphone works — type your question, or dictate in Chrome or Edge.',
+          });
+        }
+      } finally {
+        setPreparing(false);
+      }
       return;
     }
     // Keep whatever is already typed; spoken words are appended to it.
@@ -160,6 +180,8 @@ export default function AIDrawer() {
       onError: (failure) => {
         dictRef.current = null;
         setDictating(false);
+        // Stopping on purpose — send, close, or a second tap — is not a failure.
+        if (failure.code === 'aborted') return;
         toast.error(failure.message);
       },
       onEnd: () => {
@@ -303,10 +325,12 @@ export default function AIDrawer() {
                 'h-9 w-9 shrink-0',
                 dictating && 'bg-foreground text-background hover:bg-foreground hover:text-background',
               )}
-              onClick={startDictation}
-              disabled={loading}
+              onClick={() => void startDictation()}
+              disabled={loading || preparing}
               aria-pressed={dictating}
-              aria-label={dictating ? 'Stop dictating' : 'Dictate your message'}
+              aria-label={
+                preparing ? 'Waiting for the microphone' : dictating ? 'Stop dictating' : 'Dictate your message'
+              }
             >
               <Mic className={cn('h-4 w-4', dictating && 'animate-pulse')} aria-hidden="true" />
             </Button>
