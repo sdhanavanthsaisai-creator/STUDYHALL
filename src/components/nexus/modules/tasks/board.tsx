@@ -1,12 +1,13 @@
 'use client';
 
 // ─── Kanban board — touch-first drag & drop (mobile baseline) ────────────────
-// dnd-kit PointerSensor with `distance: 8` so vertical page scrolling still
-// works on touch. Every card also ships a guaranteed fallback: long-press (or
-// the ⋯ button) opens a "Move to…" action sheet listing all columns — no DnD
-// gesture required. Desktop still works the same (HTML5-free pointer drag).
+// Sensors are split by device: a mouse drags after 6px, a finger only after a
+// 250ms long-press, so a plain swipe stays a native page scroll.
+// One gesture, one outcome: a long-press on touch belongs to dnd-kit (drag),
+// it never also opens the "Move to…" sheet. The ⋯ button on every card is the
+// no-drag path to that same sheet (all columns in one list).
 
-import { useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   DndContext,
@@ -60,57 +61,12 @@ function TaskCard({
   const subDone = task.subtasks.filter((s) => s.done).length;
   const subTotal = task.subtasks.length;
 
-  // Long-press → "Move to…" (guaranteed fallback on touch).
-  // `firedRef` suppresses the synthetic click that follows the long-press so
-  // the editor dialog doesn't also open.
-  const lpRef = useRef<{ timer: number; x: number; y: number } | null>(null);
-  const firedRef = useRef(false);
-
-  const clearLongPress = () => {
-    if (lpRef.current) {
-      window.clearTimeout(lpRef.current.timer);
-      lpRef.current = null;
-    }
-  };
-
-  useEffect(() => clearLongPress, []);
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!onMoveRequest || e.pointerType === 'mouse') return;
-    const { clientX, clientY } = e;
-    lpRef.current = {
-      timer: window.setTimeout(() => {
-        lpRef.current = null;
-        firedRef.current = true;
-        navigator.vibrate?.(24);
-        onMoveRequest(task);
-      }, 520),
-      x: clientX,
-      y: clientY,
-    };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    // cancel the long-press once the finger moves enough to start a drag/scroll
-    if (!lpRef.current) return;
-    if (Math.hypot(e.clientX - lpRef.current.x, e.clientY - lpRef.current.y) > 10) clearLongPress();
-  };
-
-  const handleClick = () => {
-    if (firedRef.current) {
-      firedRef.current = false;
-      return; // long-press already opened "Move to…"
-    }
-    onEdit?.(task.id);
-  };
-
+  // Tap → editor. A long-press on touch is a drag (dnd-kit TouchSensor), and
+  // dnd-kit swallows the click that follows an activated drag, so a drag never
+  // also opens this dialog. The ⋯ button opens the "Move to…" sheet instead.
   return (
     <div
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={clearLongPress}
-      onPointerCancel={clearLongPress}
-      onClick={handleClick}
+      onClick={() => onEdit?.(task.id)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
@@ -345,7 +301,7 @@ function MoveToSheet({ task, onClose }: { task: Task | null; onClose: () => void
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-foreground/25 sm:hidden" aria-hidden="true" />
         <p className="truncate px-4 pb-1 text-sm font-bold text-gradient">Move “{task.title}”</p>
-        <p className="px-4 pb-2 text-[11px] text-muted-foreground">Long-press any card to reopen this.</p>
+        <p className="px-4 pb-2 text-[11px] text-muted-foreground">Reopen this any time from the ⋯ on a card.</p>
         <div className="grid grid-cols-1 gap-2 px-3">
           {STATUS_ORDER.map((st) => {
             const meta = STATUS_META[st];
