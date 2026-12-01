@@ -141,18 +141,20 @@ export default function MobileTabBar() {
         </ul>
       </nav>
 
-      {/* More — secondary destinations sheet */}
+      {/* More — secondary destinations sheet.
+          The backdrop is a plain div whose `data-state` flips on the same render
+          that closes the sheet, so a stalled exit animation can never leave a
+          full-screen layer over the page (see the guard in globals.css). Only
+          the panel animates. */}
+      <div
+        data-motion-backdrop=""
+        data-state={moreOpen ? 'open' : 'closed'}
+        onClick={() => setMoreOpen(false)}
+        className="fixed inset-0 z-50 bg-black/40 opacity-0 backdrop-blur-[2px] data-[state=open]:opacity-100 lg:hidden"
+        aria-hidden="true"
+      />
       <AnimatePresence>
         {moreOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setMoreOpen(false)}
-              className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] lg:hidden"
-              aria-hidden="true"
-            />
             <motion.div
               role="dialog"
               aria-label="More destinations"
@@ -229,7 +231,6 @@ export default function MobileTabBar() {
                 </li>
               </ul>
             </motion.div>
-          </>
         )}
       </AnimatePresence>
 
@@ -288,17 +289,17 @@ function QuickAddSheet({ open, onClose }: { open: boolean; onClose: () => void }
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] lg:hidden"
-            aria-hidden="true"
-          />
+    <>
+      {/* Same state-driven guard as the More sheet: inert the moment it closes. */}
+      <div
+        data-motion-backdrop=""
+        data-state={open ? 'open' : 'closed'}
+        onClick={onClose}
+        className="fixed inset-0 z-50 bg-black/40 opacity-0 backdrop-blur-[2px] data-[state=open]:opacity-100 lg:hidden"
+        aria-hidden="true"
+      />
+      <AnimatePresence>
+        {open && (
           <motion.div
             role="dialog"
             aria-label="Quick add"
@@ -329,9 +330,9 @@ function QuickAddSheet({ open, onClose }: { open: boolean; onClose: () => void }
               <ActionRow icon={BookOpenCheck} title="Log study in Daily Tracker" desc="Subjects & minutes" onClick={() => { setActiveModule('tracker'); onClose(); }} iconClass="" />
             </div>
           </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
 

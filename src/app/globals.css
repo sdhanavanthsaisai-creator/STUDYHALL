@@ -728,6 +728,19 @@
   pointer-events: none !important;
 }
 
+/* Framer-motion sheets (More, Quick add, Move to…) have no Radix state to read,
+   so their backdrop carries `data-state` from React on the very render that
+   closes it. Same rule, same reason: if an exit animation never advances — a
+   backgrounded tab, a WebView that lost focus mid-close — the layer must still
+   be inert instead of sitting over the page swallowing finger-scroll. */
+[data-motion-backdrop] {
+  transition: opacity 160ms ease;
+}
+[data-motion-backdrop][data-state='closed'] {
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
 /* Touch targets: comfortable baseline inside dense glass panels */
 @media (max-width: 767px) {
   button,

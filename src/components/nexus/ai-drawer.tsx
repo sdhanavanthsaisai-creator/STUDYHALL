@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { buildAiStats, mockCoachReply } from '@/lib/nexus/ai-context';
 import { cn } from '@/lib/utils';
+import { createRecognizer, speechSupported } from '@/lib/nexus/voice';
 
 const QUICK_PROMPTS = [
   'Summarize my week',
@@ -75,6 +76,8 @@ export default function AIDrawer() {
 
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [dictating, setDictating] = useState(false);
+  const dictRef = useRef<{ start: () => void; stop: () => void; abort: () => void } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const offlineToastedRef = useRef(false);
 
@@ -89,6 +92,10 @@ export default function AIDrawer() {
   const send = async (raw?: string) => {
     const content = (raw ?? input).trim();
     if (!content || loading) return;
+    // Sending ends dictation: the recogniser must not talk over the reply.
+    dictRef.current?.abort();
+    dictRef.current = null;
+    setDictating(false);
     setInput('');
     setLoading(true);
     addChat({ role: 'user', content });
@@ -123,6 +130,63 @@ export default function AIDrawer() {
       setLoading(false);
     }
   };
+
+  // ─── Dictation in the composer ─────────────────────────────────────────────
+  // The same browser recogniser the voice panel uses (lib/nexus/voice.ts):
+  // speech becomes text in the composer so it can be edited before sending.
+  // Nothing is uploaded, no API key, no bill.
+  const stopDictation = () => {
+    dictRef.current?.abort();
+    dictRef.current = null;
+    setDictating(false);
+  };
+
+  const startDictation = () => {
+    if (dictating) {
+      stopDictation();
+      return;
+    }
+    if (!speechSupported()) {
+      toast.error('This browser has no speech recognition', {
+        description: 'Type your question instead — dictation needs Chrome or Edge.',
+      });
+      return;
+    }
+    // Keep whatever is already typed; spoken words are appended to it.
+    const base = input.trim() ? `${input.trim()} ` : '';
+    const rec = createRecognizer({
+      onPartial: (text) => setInput(`${base}${text}`),
+      onFinal: (text) => setInput(`${base}${text}`),
+      onError: (failure) => {
+        dictRef.current = null;
+        setDictating(false);
+        toast.error(failure.message);
+      },
+      onEnd: () => {
+        dictRef.current = null;
+        setDictating(false);
+      },
+    });
+    if (!rec) {
+      toast.error('Dictation could not start', { description: 'Type your question instead.' });
+      return;
+    }
+    dictRef.current = rec;
+    setDictating(true);
+    rec.start();
+  };
+
+  // Never leave the microphone hot: closing the drawer releases it.
+  useEffect(() => {
+    if (open) return;
+    dictRef.current?.abort();
+    dictRef.current = null;
+    setDictating(false);
+  }, [open]);
+
+  useEffect(() => () => {
+    dictRef.current?.abort();
+  }, []);
 
   const onTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -232,6 +296,20 @@ export default function AIDrawer() {
         {/* Input */}
         <div className="border-t border-border/60 p-3">
           <div className="flex items-end gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn(
+                'h-9 w-9 shrink-0',
+                dictating && 'bg-foreground text-background hover:bg-foreground hover:text-background',
+              )}
+              onClick={startDictation}
+              disabled={loading}
+              aria-pressed={dictating}
+              aria-label={dictating ? 'Stop dictating' : 'Dictate your message'}
+            >
+              <Mic className={cn('h-4 w-4', dictating && 'animate-pulse')} aria-hidden="true" />
+            </Button>
             <Textarea
               rows={2}
               value={input}
@@ -253,7 +331,14 @@ export default function AIDrawer() {
             </Button>
           </div>
           <p className="mt-1.5 text-[10px] text-muted-foreground">
-            <span className="kbd">Enter</span> to send · <span className="kbd">Shift</span>+<span className="kbd">Enter</span> for a new line
+            {dictating ? (
+              <>Listening — speak your question, then tap the mic again.</>
+            ) : (
+              <>
+                <span className="kbd">Enter</span> to send · <span className="kbd">Shift</span>+<span className="kbd">Enter</span> for a
+                new line · tap the mic to dictate
+              </>
+            )}
           </p>
         </div>
       </SheetContent>

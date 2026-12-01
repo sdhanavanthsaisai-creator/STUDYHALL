@@ -270,9 +270,9 @@ function DraggableCard({
 
 function MoveToSheet({ task, onClose }: { task: Task | null; onClose: () => void }) {
   const updateTask = useNexus((s) => s.updateTask);
-  if (!task) return null;
 
   const move = (st: TaskStatus) => {
+    if (!task) return;
     if (task.status !== st) {
       updateTask(task.id, { status: st });
       toast.success(`Moved to ${STATUS_META[st].label}`);
@@ -281,15 +281,18 @@ function MoveToSheet({ task, onClose }: { task: Task | null; onClose: () => void
   };
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+    <>
+      {/* State-driven, not animation-driven: the backdrop is inert on the same
+          render that closes the sheet, so a stalled exit can't block scroll. */}
+      <div
+        data-motion-backdrop=""
+        data-state={task ? 'open' : 'closed'}
         onClick={onClose}
-        className="fixed inset-0 z-[60] bg-black/45 backdrop-blur-[2px]"
+        className="fixed inset-0 z-[60] bg-black/45 opacity-0 backdrop-blur-[2px] data-[state=open]:opacity-100"
         aria-hidden="true"
       />
+      <AnimatePresence>
+        {task && (
       <motion.div
         role="dialog"
         aria-label={`Move "${task.title}" — choose a column`}
@@ -336,7 +339,9 @@ function MoveToSheet({ task, onClose }: { task: Task | null; onClose: () => void
           })}
         </div>
       </motion.div>
-    </AnimatePresence>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
 
