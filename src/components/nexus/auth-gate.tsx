@@ -132,9 +132,16 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       const hasCloudSnapshot = !cloudError && cloudRow && isCloudSnapshot({ payload: cloudRow.payload, updated_at: cloudRow.updated_at });
       if (hasCloudSnapshot && cloudRow.revision !== revisionRef.current) {
         const payload = cloudRow.payload;
+        // The cloud copy never carries provider keys (they are device config), so
+        // keep whatever this device already holds instead of blanking them.
+        const deviceKeys = useNexus.getState().settings;
         useNexus.setState({
           ...payload,
-          settings: { ...payload.settings, geminiKey: '' },
+          settings: {
+            ...payload.settings,
+            geminiKey: deviceKeys?.geminiKey ?? '',
+            openaiKey: deviceKeys?.openaiKey ?? '',
+          },
         });
         revisionRef.current = String(cloudRow.revision);
         dirtyRef.current = false;

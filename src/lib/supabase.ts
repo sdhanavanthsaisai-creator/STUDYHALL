@@ -43,11 +43,11 @@ export function isCloudSnapshot(value: unknown): value is CloudSnapshot {
   );
 }
 
-/** Avoid syncing user-supplied Gemini API credentials into cloud snapshots. */
+/** Avoid syncing user-supplied AI credentials into cloud snapshots. */
 export function snapshotForCloud(state: NexusData): NexusData {
   return {
     ...state,
-    settings: { ...state.settings, geminiKey: '' },
+    settings: { ...state.settings, geminiKey: '', openaiKey: '' },
   };
 }
 

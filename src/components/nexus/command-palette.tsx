@@ -6,10 +6,11 @@ import {
   Plus, FileText, Sparkles, ListChecks, Mic, CornerDownLeft, type LucideIcon,
 } from 'lucide-react';
 import { useNexus, useUI } from '@/lib/nexus/store';
-import type { ThemeId } from '@/lib/nexus/types';
+import type { NexusData, ThemeId } from '@/lib/nexus/types';
 import { MODULE_NAV } from '@/lib/nexus/constants';
 import { NAV_ICONS } from './nav-icons';
 import { downloadJSON } from '@/lib/nexus/utils';
+import { buildSanitizedBackupPayload } from '@/lib/nexus/backup';
 import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput,
   CommandItem, CommandList, CommandSeparator,
@@ -69,7 +70,7 @@ export default function CommandPalette() {
         const snap = useNexus.getState();
         const { _hydrated: _h, setHydrated: _s, ...data } = snap as typeof snap & Record<string, unknown>;
         void _h; void _s;
-        downloadJSON(`nexusos-backup-${new Date().toISOString().slice(0, 10)}`, data);
+        downloadJSON(`nexusos-backup-${new Date().toISOString().slice(0, 10)}`, buildSanitizedBackupPayload(data as unknown as NexusData));
         close();
       },
     },

@@ -8,7 +8,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { EChartsOption } from 'echarts';
-import type { DailyLog, SubjectCategory } from '@/lib/nexus/types';
+import type { DailyLog, NexusData, SubjectCategory } from '@/lib/nexus/types';
+import { buildSanitizedBackupPayload } from '@/lib/nexus/backup';
 import { useNexus } from '@/lib/nexus/store';
 import { CATEGORY_META, moduleMeta } from '@/lib/nexus/constants';
 import {
@@ -261,7 +262,7 @@ export default function ReportsModule() {
     const { _hydrated: _h, setHydrated: _sh, ...rest } = snapshot;
     void _h;
     void _sh;
-    downloadJSON(`nexusos-backup-${todayKey()}`, rest);
+    downloadJSON(`nexusos-backup-${todayKey()}`, buildSanitizedBackupPayload(rest as unknown as NexusData));
     toast.success('JSON backup downloaded');
   };
 
