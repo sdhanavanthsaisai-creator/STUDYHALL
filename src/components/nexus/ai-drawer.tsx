@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { toast } from 'sonner';
-import { Loader2, Mic, Sparkles, Trash2 } from 'lucide-react';
+import { Loader2, Mic, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,9 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import { buildAiStats, mockCoachReply } from '@/lib/nexus/ai-context';
 import { cn } from '@/lib/utils';
 import { createRecognizer, isTrustedWebActivity, probeMicrophone, speechSupported } from '@/lib/nexus/voice';
+import {
+  DEFAULT_OPENAI_BASE, normalizeApiKey, providerErrorMessage, providerLabelFor, type ProviderErrorCode,
+} from '@/lib/nexus/ai-providers';
 
 const QUICK_PROMPTS = [
   'Summarize my week',
@@ -76,13 +79,28 @@ export default function AIDrawer() {
 
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [providerError, setProviderError] = useState<{ code: ProviderErrorCode; message: string } | null>(null);
   const [dictating, setDictating] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const dictRef = useRef<{ start: () => void; stop: () => void; abort: () => void } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const offlineToastedRef = useRef(false);
 
-  const providerLabel = settings.aiProvider === 'gemini' ? `Gemini · ${settings.geminiModel}` : 'Nexus AI · built-in';
+  const providerLabel =
+    settings.aiProvider === 'gemini'
+      ? `Gemini · ${settings.geminiModel || 'gemini-3.8-flash'}`
+      : settings.aiProvider === 'openai'
+        ? `${providerLabelFor('openai', settings.openaiBaseUrl || DEFAULT_OPENAI_BASE)} · ${settings.openaiModel || 'pick a model'}`
+        : 'Built-in coach · works offline';
+  const hasKey = Boolean(settings.geminiKey.trim() || settings.openaiKey.trim());
+  const lastAssistant = [...chat].reverse().find((m) => m.role === 'assistant');
+  const showAddKeyHint = !hasKey && lastAssistant && (lastAssistant.provider === 'mock' || lastAssistant.provider === 'offline');
+
+  const openAiSettings = () => {
+    useUI.getState().setAiOpen(false);
+    useUI.getState().setActiveModule('settings');
+    document.getElementById('nexus-main')?.scrollTo({ top: 0 });
+  };
 
   // Auto-scroll to the newest message.
   useEffect(() => {
@@ -99,9 +117,19 @@ export default function AIDrawer() {
     setDictating(false);
     setInput('');
     setLoading(true);
+    setProviderError(null);
     addChat({ role: 'user', content });
     const userMsg = { role: 'user' as const, content };
     const history = [...chat, userMsg].slice(-10).map((m) => ({ role: m.role, content: m.content }));
+    const isOpenAi = settings.aiProvider === 'openai';
+    const providerKey = isOpenAi ? settings.openaiKey.trim() : settings.geminiKey.trim();
+    // No key for the chosen provider is not a failure — answer from the offline
+    // coach and point at Settings instead of reporting a provider error.
+    if (settings.aiProvider !== 'nexus' && !providerKey) {
+      addChat({ role: 'assistant', content: mockCoachReply(content, buildAiStats(useNexus.getState())), provider: 'offline' });
+      setLoading(false);
+      return;
+    }
     try {
       const stats = buildAiStats(useNexus.getState());
       const res = await fetch('/api/ai/coach', {
@@ -111,13 +139,22 @@ export default function AIDrawer() {
           messages: history,
           context: stats,
           provider: settings.aiProvider,
-          apiKey: settings.geminiKey || undefined,
-          model: settings.geminiModel,
+          apiKey: isOpenAi ? settings.openaiKey || undefined : settings.geminiKey || undefined,
+          model: isOpenAi ? settings.openaiModel : settings.geminiModel,
+          baseUrl: isOpenAi ? settings.openaiBaseUrl || DEFAULT_OPENAI_BASE : undefined,
         }),
       });
-      if (!res.ok) throw new Error(`Coach request failed (${res.status})`);
-      const data = (await res.json()) as { text?: string; provider?: string; mock?: boolean };
-      if (!data.text) throw new Error('Empty reply from coach');
+      const data = (await res.json().catch(() => null)) as {
+        text?: string;
+        provider?: string;
+        mock?: boolean;
+        providerError?: { code?: ProviderErrorCode; message?: string };
+      } | null;
+      if (data?.providerError?.code) {
+        setProviderError({ code: data.providerError.code, message: data.providerError.message ?? '' });
+      }
+      if (!res.ok && !data?.text) throw new Error(`Coach request failed (${res.status})`);
+      if (!data?.text) throw new Error('Empty reply from coach');
       addChat({ role: 'assistant', content: data.text, provider: data.mock ? 'mock' : (data.provider ?? settings.aiProvider) });
     } catch {
       // Route missing / provider down → deterministic offline fallback.
@@ -125,7 +162,7 @@ export default function AIDrawer() {
       addChat({ role: 'assistant', content: text, provider: 'offline' });
       if (!offlineToastedRef.current) {
         offlineToastedRef.current = true;
-        toast.info('Coach is in offline mode', { description: 'Using built-in replies. Add a Gemini key in Settings for full coaching.' });
+        toast.info('Coach is in offline mode', { description: 'Using built-in replies. Add an AI key in Settings for full coaching.' });
       }
     } finally {
       setLoading(false);
@@ -251,6 +288,7 @@ export default function AIDrawer() {
               onClick={() => {
                 if (!chat.length) return;
                 clearChat();
+                setProviderError(null);
                 toast.success('Chat cleared');
               }}
               disabled={!chat.length}
@@ -260,6 +298,30 @@ export default function AIDrawer() {
             </Button>
           </div>
         </div>
+
+        {providerError && (
+          <div className="flex items-start gap-2 border-b border-rose-400/30 bg-rose-500/10 px-4 py-2.5 text-[11px] text-rose-200">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="leading-relaxed">
+                {providerErrorMessage(
+                  providerError.code,
+                  providerLabelFor(
+                    settings.aiProvider === 'openai' ? 'openai' : 'gemini',
+                    settings.openaiBaseUrl || DEFAULT_OPENAI_BASE,
+                  ),
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={openAiSettings}
+                className="mt-1 font-medium underline underline-offset-2"
+              >
+                Fix in Settings
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Messages */}
         {chat.length === 0 && !loading ? (
@@ -314,6 +376,19 @@ export default function AIDrawer() {
             </button>
           ))}
         </div>
+
+        {showAddKeyHint && (
+          <div className="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
+            <span>Add a key to use a real model</span>
+            <button
+              type="button"
+              onClick={openAiSettings}
+              className="font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Settings → AI
+            </button>
+          </div>
+        )}
 
         {/* Input */}
         <div className="border-t border-border/60 p-3">

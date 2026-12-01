@@ -2,17 +2,17 @@
 
 import { useMemo, useState } from 'react';
 import {
-  ArrowRight, Braces, CircleHelp, Eye, EyeOff, FileText, GraduationCap, Loader2, Palette, Pencil, PlugZap,
-  Plus, RotateCcw, Settings2, SlidersHorizontal, Sparkles, Trash2, TriangleAlert, User,
+  ArrowRight, Braces, CircleHelp, FileText, GraduationCap, Palette, Pencil, Plus, RotateCcw, Settings2,
+  SlidersHorizontal, Trash2, TriangleAlert, User,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Settings, Subject, SubjectCategory, ThemeId } from '@/lib/nexus/types';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { CATEGORY_META, INK_VARS, moduleMeta } from '@/lib/nexus/constants';
-import { buildAiStats } from '@/lib/nexus/ai-context';
 import { clamp } from '@/lib/nexus/utils';
 import { ModuleHeader } from '../ui-bits';
 import MoodCard from './settings-mood';
+import AiCard from './settings-ai-card';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -183,141 +183,6 @@ function PreferencesCard() {
           aria-label="Toggle reduced 3D motion"
         />
       </div>
-    </CardShell>
-  );
-}
-
-// ─── AI provider ──────────────────────────────────────────────────────────────
-function AiCard() {
-  const settings = useNexus((s) => s.settings);
-  const setSetting = useNexus((s) => s.setSetting);
-  const [showKey, setShowKey] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<string | null>(null);
-
-  const testConnection = async () => {
-    setTesting(true);
-    setTestResult(null);
-    try {
-      const res = await fetch('/api/ai/coach', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [{ role: 'user', content: 'Say READY' }],
-          context: buildAiStats(useNexus.getState()),
-          provider: 'gemini',
-          apiKey: settings.geminiKey,
-          model: settings.geminiModel,
-        }),
-      });
-      if (!res.ok) {
-        toast.error('Route unavailable yet');
-        return;
-      }
-      const json: unknown = await res.json();
-      const text =
-        typeof json === 'object' && json !== null && 'text' in json
-          ? String((json as { text: unknown }).text)
-          : '';
-      if (!text) {
-        toast.error('Empty response — check key & model');
-        return;
-      }
-      setTestResult(text);
-      toast.success('Gemini responded — connection OK');
-    } catch {
-      toast.error('Connection failed — check network & key');
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  return (
-    <CardShell icon={Sparkles} title="AI Coach" hint="Provider & credentials">
-      <RadioGroup
-        value={settings.aiProvider}
-        onValueChange={(v) => setSetting({ aiProvider: v as Settings['aiProvider'] })}
-        className="grid gap-2 sm:grid-cols-2"
-      >
-        <div
-          className={cn(
-            'rounded-xl border p-3 transition-colors',
-            settings.aiProvider === 'nexus' ? 'border-primary/50 bg-primary/5' : 'border-border/60 hover:border-primary/30',
-          )}
-        >
-          <div className="flex items-start gap-2.5">
-            <RadioGroupItem value="nexus" id="ai-nexus" className="mt-0.5" />
-            <div>
-              <Label htmlFor="ai-nexus" className="text-xs font-medium">Nexus AI (built-in)</Label>
-              <p className="text-[11px] text-muted-foreground">Offline coach, zero setup</p>
-            </div>
-          </div>
-        </div>
-        <div
-          className={cn(
-            'rounded-xl border p-3 transition-colors',
-            settings.aiProvider === 'gemini' ? 'border-primary/50 bg-primary/5' : 'border-border/60 hover:border-primary/30',
-          )}
-        >
-          <div className="flex items-start gap-2.5">
-            <RadioGroupItem value="gemini" id="ai-gemini" className="mt-0.5" />
-            <div>
-              <Label htmlFor="ai-gemini" className="text-xs font-medium">Gemini (bring your own key)</Label>
-              <p className="text-[11px] text-muted-foreground">Your key stays in this browser</p>
-            </div>
-          </div>
-        </div>
-      </RadioGroup>
-
-      {settings.aiProvider === 'gemini' && (
-        <div className="space-y-3 rounded-xl border border-border/50 bg-muted/20 p-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="ai-key" className="text-xs">Gemini API key</Label>
-            <div className="relative">
-              <Input
-                id="ai-key"
-                type={showKey ? 'text' : 'password'}
-                value={settings.geminiKey}
-                onChange={(e) => setSetting({ geminiKey: e.target.value })}
-                placeholder="AIza…"
-                autoComplete="off"
-                className="h-9 pr-9 font-mono text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((v) => !v)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
-                aria-label={showKey ? 'Hide API key' : 'Show API key'}
-              >
-                {showKey ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-              </button>
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="ai-model" className="text-xs">Model</Label>
-            <Input
-              id="ai-model"
-              value={settings.geminiModel}
-              onChange={(e) => setSetting({ geminiModel: e.target.value })}
-              placeholder="gemini-2.0-flash"
-              className="h-9 font-mono text-xs"
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" disabled={testing || !settings.geminiKey.trim()} onClick={testConnection}>
-              {testing
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                : <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />}
-              Test connection
-            </Button>
-          </div>
-          {testResult && (
-            <div className="slim-scroll max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border/50 bg-muted/40 p-2.5 text-xs">
-              {testResult}
-            </div>
-          )}
-        </div>
-      )}
     </CardShell>
   );
 }
