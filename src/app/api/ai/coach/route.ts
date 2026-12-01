@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import ZAI from 'z-ai-web-dev-sdk';
 import type { AiStats } from '@/lib/nexus/types';
 import { buildSystemPrompt, mockCoachReply } from '@/lib/nexus/ai-context';
+import {
+  API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_HOST,
+  classifyProviderStatus, isOpenAiBase, normalizeApiKey, redactKey,
+  type ProviderErrorCode,
+} from '@/lib/nexus/ai-providers';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -10,14 +15,36 @@ interface CoachMessage { role: 'user' | 'assistant'; content: string }
 interface CoachBody {
   messages?: CoachMessage[];
   context?: AiStats;
-  provider?: 'nexus' | 'gemini';
+  provider?: string;
   apiKey?: string;
   model?: string;
+  baseUrl?: string;
 }
 
 const MAX_MESSAGES = 12;
+const TIMEOUT_MS = 30_000;
 
-/** Gemini REST proxy (user-supplied key, never persisted server-side). */
+class ProviderFailure extends Error {
+  code: ProviderErrorCode;
+  status?: number;
+  constructor(code: ProviderErrorCode, status: number | undefined, message: string) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+function timeoutFailure(): ProviderFailure {
+  return new ProviderFailure('timeout', undefined, 'The provider did not answer in time.');
+}
+
+function networkFailure(e: unknown): ProviderFailure {
+  if (e instanceof ProviderFailure) return e;
+  if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) return timeoutFailure();
+  return new ProviderFailure('upstream', undefined, 'The provider could not be reached.');
+}
+
+/** Native Gemini endpoint. The key travels in a header, never in the URL. */
 async function callGemini(
   apiKey: string,
   model: string,
@@ -28,28 +55,71 @@ async function callGemini(
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
   }));
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || 'gemini-2.0-flash')}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        systemInstruction: { parts: [{ text: system }] },
-        generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
-      }),
-      signal: AbortSignal.timeout(30_000),
-    },
-  );
+  let res: Response;
+  try {
+    res = await fetch(
+      `https://${GEMINI_HOST}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          contents,
+          systemInstruction: { parts: [{ text: system }] },
+          generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
+    );
+  } catch (e) {
+    throw networkFailure(e);
+  }
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new Error(`Gemini ${res.status}: ${detail.slice(0, 180)}`);
+    const mapped = classifyProviderStatus(res.status, detail.slice(0, 600));
+    throw new ProviderFailure(mapped.code, res.status, mapped.message);
   }
   const data = (await res.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
   };
   const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim();
-  if (!text) throw new Error('Gemini returned an empty response');
+  if (!text) throw new ProviderFailure('upstream', res.status, 'The provider returned an empty response.');
+  return text;
+}
+
+/** Any OpenAI-compatible chat endpoint (OpenAI, Groq, OpenRouter). */
+async function callOpenAiCompatible(
+  apiKey: string,
+  baseUrl: string,
+  model: string,
+  system: string,
+  history: CoachMessage[],
+): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        temperature: 0.7,
+        max_tokens: 700,
+        messages: [{ role: 'system', content: system }, ...history],
+      }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (e) {
+    throw networkFailure(e);
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    const mapped = classifyProviderStatus(res.status, detail.slice(0, 600));
+    throw new ProviderFailure(mapped.code, res.status, mapped.message);
+  }
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  const text = data.choices?.[0]?.message?.content?.trim();
+  if (!text) throw new ProviderFailure('upstream', res.status, 'The provider returned an empty response.');
   return text;
 }
 
@@ -86,19 +156,75 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'messages[] required' }, { status: 400 });
   }
 
-  const system = context ? buildSystemPrompt(context) : 'You are Study Hall Coach, a concise, encouraging study coach. Answer in under 200 words with markdown.';
+  const system = context
+    ? buildSystemPrompt(context)
+    : 'You are Study Hall Coach, a concise, encouraging study coach. Answer in under 200 words with markdown.';
 
-  // 1) Gemini (bring-your-own-key)
-  if (body.provider === 'gemini' && body.apiKey) {
-    try {
-      const text = await callGemini(body.apiKey, body.model ?? 'gemini-2.0-flash', system, history);
-      return NextResponse.json({ text, provider: 'gemini', mock: false });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Gemini request failed';
+  const provider = body.provider === 'gemini' ? 'gemini' : body.provider === 'openai' ? 'openai' : 'nexus';
+  const { key } = normalizeApiKey(body.apiKey ?? '');
+
+  /** Offline answer used whenever a provider fails; the panel must never die. */
+  const offlineReply = () =>
+    context
+      ? mockCoachReply(lastUser, context)
+      : 'The AI provider is unreachable. Check your key in Settings, or keep using the built-in coach.';
+
+  /** Provider failed: keep the panel alive with the offline answer, and say why. */
+  const offline = (failure: { code: ProviderErrorCode; status?: number; message: string }) =>
+    NextResponse.json(
+      {
+        text: offlineReply(),
+        provider: 'mock',
+        mock: true,
+        providerError: {
+          code: failure.code,
+          status: failure.status,
+          message: redactKey(failure.message, key),
+        },
+      },
+      { status: 200 },
+    );
+
+  // 1) Bring-your-own-key providers
+  if (provider === 'gemini' || provider === 'openai') {
+    if (!key) {
+      return offline({ code: 'bad_request', status: 400, message: 'No API key was sent.' });
+    }
+    if (key.length < API_KEY_MIN) {
+      return offline({ code: 'bad_request', status: 400, message: 'That API key looks too short.' });
+    }
+
+    if (provider === 'gemini') {
+      const model = (body.model ?? '').trim() || GEMINI_DEFAULT_MODEL;
+      try {
+        const text = await callGemini(key, model, system, history);
+        return NextResponse.json({ text, provider: 'gemini', mock: false });
+      } catch (e) {
+        return offline(networkFailure(e));
+      }
+    }
+
+    const baseUrl = (body.baseUrl ?? '').trim() || DEFAULT_OPENAI_BASE;
+    if (!isOpenAiBase(baseUrl)) {
+      // The route is a proxy: an unvalidated host would be an SSRF hole.
       return NextResponse.json(
-        { text: mockCoachReply(lastUser, context as AiStats), provider: 'mock', mock: true, error: msg },
-        { status: 200 },
+        {
+          error: 'Unsupported provider host',
+          code: 'bad_request',
+          providerError: { code: 'bad_request', status: 400, message: 'That provider host is not supported.' },
+        },
+        { status: 400 },
       );
+    }
+    const model = (body.model ?? '').trim();
+    if (!model) {
+      return offline({ code: 'bad_request', status: 400, message: 'Pick a model in Settings first.' });
+    }
+    try {
+      const text = await callOpenAiCompatible(key, baseUrl, model, system, history);
+      return NextResponse.json({ text, provider: 'openai', mock: false });
+    } catch (e) {
+      return offline(networkFailure(e));
     }
   }
 
@@ -106,12 +232,13 @@ export async function POST(req: Request) {
   try {
     const text = await callNexus(system, history);
     return NextResponse.json({ text, provider: 'nexus', mock: false });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : 'Nexus AI request failed';
-    // 3) deterministic offline fallback
-    return NextResponse.json(
-      { text: mockCoachReply(lastUser, context as AiStats), provider: 'mock', mock: true, error: msg },
-      { status: 200 },
-    );
+  } catch {
+    // 3) deterministic offline fallback. The built-in coach has no key to be
+    // wrong about, so this is not a provider error — no banner, just the answer.
+    return NextResponse.json({
+      text: offlineReply(),
+      provider: 'mock',
+      mock: true,
+    });
   }
 }

@@ -232,9 +232,14 @@ export interface Settings {
   theme: ThemeId;
   confettiEnabled: boolean;
   reduce3d: boolean;
-  aiProvider: 'nexus' | 'gemini';
+  aiProvider: 'nexus' | 'gemini' | 'openai';
   geminiKey: string;
   geminiModel: string;
+  /** OpenAI-compatible provider key (Groq / OpenRouter / OpenAI). Device only. */
+  openaiKey: string;
+  openaiModel: string;
+  /** '' means the default host, https://api.openai.com/v1. */
+  openaiBaseUrl: string;
   dashboardWidgets: string[]; // ordered widget ids, controls visibility+order on dashboard
   guideDismissed: boolean; // the "Start here" card was dismissed or completed
   popupMood: PopupMood;

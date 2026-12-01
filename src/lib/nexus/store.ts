@@ -12,6 +12,7 @@ import type {
 import { buildSeed, buildTimetableSeed } from './seed';
 import { INK_VARS, DASHBOARD_WIDGETS_DEFAULT, POPUP_DEFAULTS } from './constants';
 import { parseTimetableImport } from './timetable';
+import { GEMINI_DEFAULT_MODEL as DEFAULT_GEMINI_MODEL, RETIRED_GEMINI_MODELS } from './ai-providers';
 import { addDays, addDaysKey, dateKey, todayKey, uid } from './utils';
 
 const STORAGE_KEY = 'nexusos-data-v1';
@@ -87,7 +88,8 @@ const emptyState: NexusData = {
   profile: { name: 'Student', university: '', degree: '', semester: 1, dailyTargetHours: 4, weeklyCodingTargetHours: 15 },
   settings: {
     theme: 'dark', confettiEnabled: true, reduce3d: false,
-    aiProvider: 'nexus', geminiKey: '', geminiModel: 'gemini-2.0-flash',
+    aiProvider: 'nexus', geminiKey: '', geminiModel: 'gemini-3.8-flash',
+    openaiKey: '', openaiModel: '', openaiBaseUrl: '',
     dashboardWidgets: [...DASHBOARD_WIDGETS_DEFAULT],
     guideDismissed: false,
     ...POPUP_DEFAULTS,
@@ -541,7 +543,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 5,
+      version: 6,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -579,6 +581,30 @@ export const useNexus = create<NexusStore>()(
             const kpiAt = next.indexOf('kpis');
             next.splice(kpiAt >= 0 ? kpiAt + 1 : 0, 0, 'shortcuts');
             s.settings.dashboardWidgets = next;
+          }
+        }
+        if (version < 6) {
+          // v6 — bring-your-own-key AI: add the OpenAI-compatible fields and
+          // heal model ids that the provider has since retired (e.g. the old
+          // gemini-2.0-flash default, which now 404s).
+          const previous = (s.settings ?? {}) as Partial<Settings>;
+          s.settings = {
+            geminiKey: '',
+            geminiModel: DEFAULT_GEMINI_MODEL,
+            openaiKey: '',
+            openaiModel: '',
+            openaiBaseUrl: '',
+            ...previous,
+          } as Settings;
+          if (!s.settings.geminiKey) s.settings.geminiKey = '';
+          if (!s.settings.openaiKey) s.settings.openaiKey = '';
+          if (!s.settings.openaiModel) s.settings.openaiModel = '';
+          if (!s.settings.openaiBaseUrl) s.settings.openaiBaseUrl = '';
+          if (!s.settings.geminiModel || RETIRED_GEMINI_MODELS.has(s.settings.geminiModel)) {
+            s.settings.geminiModel = DEFAULT_GEMINI_MODEL;
+          }
+          if (s.settings.aiProvider !== 'gemini' && s.settings.aiProvider !== 'openai') {
+            s.settings.aiProvider = 'nexus';
           }
         }
         return s;
