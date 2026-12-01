@@ -148,8 +148,24 @@ export default function AIDrawer() {
         text?: string;
         provider?: string;
         mock?: boolean;
+        error?: string;
+        retryAfter?: number;
         providerError?: { code?: ProviderErrorCode; message?: string };
       } | null;
+      // Our own throttle, not the provider's: say so plainly and still answer
+      // from the offline coach so the panel keeps working.
+      if (res.status === 429) {
+        addChat({
+          role: 'assistant',
+          content: mockCoachReply(content, buildAiStats(useNexus.getState())),
+          provider: 'offline',
+        });
+        toast.error('Coach is cooling down', {
+          description: data?.error ?? 'Too many messages just now. Try again in a moment.',
+        });
+        setLoading(false);
+        return;
+      }
       if (data?.providerError?.code) {
         setProviderError({ code: data.providerError.code, message: data.providerError.message ?? '' });
       }
