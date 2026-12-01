@@ -22,13 +22,24 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import { usePopups } from '@/lib/nexus/popup-store';
 import { resolveGpayNumber, underDevPopup } from '@/lib/nexus/popups';
 import {
-  canSpeak, createRecognizer, micCheckSupported, runVoiceCommand, speak, speechSupported,
+  canSpeak, createRecognizer, isTrustedWebActivity, micCheckSupported, runVoiceCommand, speak, speechSupported,
   startMicCheck, stopSpeaking, type MicCheck, type VoiceFailure, type VoiceResult,
 } from '@/lib/nexus/voice';
 import UnderDevDonateBanner from '@/components/nexus/under-dev-donate-banner';
 import { cn } from '@/lib/utils';
 
 const VOICE_DEV_KEY = 'nexusos:voice-dev-seen';
+
+/**
+ * The mic works but there is no speech engine. Inside the Android app that means
+ * the page is not running in Chrome (a WebView fallback or another default
+ * browser), so the fix is a browser change — not something an address bar can do.
+ */
+function noEngineExplanation(): string {
+  return isTrustedWebActivity()
+    ? 'This app opens the site without Chrome\u2019s speech engine. Update Chrome, set it as the default browser and reopen the app — or type the command below.'
+    : 'This browser has no speech-to-text. Type the command below.';
+}
 
 const EXAMPLES = [
   'Add a task to finish the DBMS lab',
@@ -155,8 +166,8 @@ export default function VoiceCommand() {
     setFailure({
       code: 'unsupported',
       message: seconds > 0
-        ? `Heard ${seconds}s of audio — the microphone works. This browser has no speech-to-text, so type the command below.`
-        : 'The microphone works, but this browser has no speech-to-text. Type the command below.',
+        ? `Heard ${seconds}s of audio — the microphone works. ${noEngineExplanation()}`
+        : `The microphone works. ${noEngineExplanation()}`,
     });
     inputRef.current?.focus();
   }, []);
@@ -181,7 +192,9 @@ export default function VoiceCommand() {
       if (!micCheckSupported()) {
         setFailure({
           code: 'unsupported',
-          message: 'This browser can neither recognise speech nor record audio. Type the command instead.',
+          message: isTrustedWebActivity()
+            ? 'This app can neither recognise speech nor record audio. Update Chrome, set it as the default browser and reopen the app — or type the command instead.'
+            : 'This browser can neither recognise speech nor record audio. Type the command instead.',
         });
         inputRef.current?.focus();
         return;
@@ -205,7 +218,9 @@ export default function VoiceCommand() {
     if (!rec) {
       setFailure({
         code: 'unsupported',
-        message: 'This browser has no speech recognition. Type the command instead.',
+        message: isTrustedWebActivity()
+          ? 'This app has no speech recognition. Update Chrome, set it as the default browser and reopen the app — or type the command instead.'
+          : 'This browser has no speech recognition. Type the command instead.',
       });
       inputRef.current?.focus();
       return;

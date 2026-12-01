@@ -446,6 +446,17 @@ export function isTrustedWebActivity(): boolean {
   return typeof document.referrer === 'string' && document.referrer.startsWith('android-app://');
 }
 
+/**
+ * Where the user can actually fix a blocked microphone. A browser tab has an
+ * address-bar icon; the Android app has no address bar at all, so it points at
+ * the Site settings shortcut Bubblewrap already installs with the app.
+ */
+export function micPermissionHint(): string {
+  return isTrustedWebActivity()
+    ? 'Long-press the Study Hall app icon and open Site settings to allow the microphone, then retry.'
+    : 'Allow the microphone for this site from the address-bar icon, then retry.';
+}
+
 export function canSpeak(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
@@ -553,27 +564,32 @@ const VOICE_ERRORS: Record<string, VoiceFailure> = {
   },
   'service-not-allowed': {
     code: 'service-not-allowed',
-    message: 'This browser refused speech recognition. Type the command instead.',
+    message: 'Speech recognition is blocked here. Type the command instead.',
   },
   'no-speech': { code: 'no-speech', message: 'I did not hear anything. Tap the mic and speak again.' },
   network: {
     code: 'network',
-    message: 'Speech recognition needs a connection in this browser. Type the command instead.',
+    message: 'Speech recognition needs an internet connection here. Type the command instead.',
   },
   'audio-capture': { code: 'no-device', message: 'No microphone was found on this device.' },
   'language-not-supported': {
     code: 'unsupported',
-    message: 'This browser cannot recognise English here. Type the command instead.',
+    message: 'Speech recognition is not available for English on this device. Type the command instead.',
   },
   'bad-grammar': {
     code: 'unsupported',
-    message: 'This browser could not use its speech grammar. Type the command instead.',
+    message: 'Speech recognition could not use its grammar here. Type the command instead.',
   },
   aborted: { code: 'aborted', message: 'Listening stopped.' },
 };
 
 /** Map a SpeechRecognition `error` code to something a person can act on. */
 export function describeVoiceError(raw: string): VoiceFailure {
+  // Where to unblock is surface-specific, so it is resolved when the error is
+  // reported rather than baked into the table above.
+  if (raw === 'not-allowed') {
+    return { code: 'not-allowed', message: `Microphone access is blocked. ${micPermissionHint()}` };
+  }
   return VOICE_ERRORS[raw] ?? {
     code: 'unknown',
     message: 'Speech recognition failed. Type the command instead.',
@@ -626,7 +642,7 @@ export async function probeMicrophone(): Promise<VoiceFailure | null> {
     if (stream === 'timeout') {
       return {
         code: 'timeout',
-        message: 'The browser did not answer the microphone prompt. Allow the mic from the address-bar icon, then retry.',
+        message: `The microphone prompt went unanswered. ${micPermissionHint()}`,
       };
     }
     stream.getTracks().forEach((track) => track.stop());
@@ -636,7 +652,7 @@ export async function probeMicrophone(): Promise<VoiceFailure | null> {
     if (name === 'NotAllowedError' || name === 'SecurityError') {
       return {
         code: 'not-allowed',
-        message: 'Microphone access is blocked. Allow it for this site in your browser settings, then retry.',
+        message: `Microphone access is blocked. ${micPermissionHint()}`,
       };
     }
     if (name === 'NotFoundError' || name === 'OverconstrainedError') {
@@ -687,7 +703,7 @@ export async function startMicCheck(handlers: {
     if (opened === 'timeout') {
       handlers.onError({
         code: 'timeout',
-        message: 'The browser did not answer the microphone prompt. Allow the mic from the address-bar icon, then retry.',
+        message: `The microphone prompt went unanswered. ${micPermissionHint()}`,
       });
       return null;
     }
