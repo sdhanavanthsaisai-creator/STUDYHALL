@@ -213,9 +213,10 @@ export default function MobileTabBar() {
                     onClick={() => {
                       setActive('dashboard');
                       setMoreOpen(false);
-                      window.setTimeout(() => {
-                        document.getElementById('mobile-ai-open')?.click();
-                      }, 60);
+                      // Open the drawer directly. This used to click a
+                      // `#mobile-ai-open` button that does not exist anywhere in
+                      // the app, so tapping AI Coach on a phone did nothing.
+                      useUI.getState().setAiOpen(true);
                     }}
                     whileTap={{ scale: 0.95 }}
                     aria-label="AI Coach"

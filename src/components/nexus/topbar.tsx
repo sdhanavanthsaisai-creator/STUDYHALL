@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import {
-  Search, Bell, Sparkles, Flame, Menu, Sun, Moon, MonitorSmartphone,
+  Search, Bell, Sparkles, Flame, Menu, Sun, Moon, MonitorSmartphone, Mic,
   Palette, AlertTriangle, CalendarClock, CircleHelp, type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -110,6 +110,16 @@ export default function Topbar() {
 
       {/* Phones get one search button here; from sm up the ⌘K chip below replaces it. */}
       <div className="ml-auto flex items-center gap-1 sm:hidden">
+        {/* Phones had no visible way into voice — it lived behind ⌘K and a mic
+            inside the AI drawer. One tap here opens the same panel. */}
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => window.dispatchEvent(new CustomEvent('nexus:voice-open'))}
+          aria-label="Voice command — add to your schedule by speaking"
+        >
+          <Mic className="h-4.5 w-4.5" aria-hidden="true" />
+        </Button>
         <Button variant="ghost" size="icon" onClick={() => setPaletteOpen(true)} aria-label="Search and commands">
           <Search className="h-4.5 w-4.5" aria-hidden="true" />
         </Button>

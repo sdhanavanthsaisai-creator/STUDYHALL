@@ -704,6 +704,30 @@
   }
 }
 
+/* A dismissed overlay must never keep eating input.
+   Radix normally unmounts a closed overlay when its exit animation ends, but if
+   that animation never fires — a backgrounded tab, an Android WebView that lost
+   focus mid-close — the node stays mounted as a full-screen layer, still
+   `pointer-events: auto`. Finger-scroll and every tap then land on an invisible
+   sheet and the app looks frozen. Neutralise by state, never by timing. */
+[data-slot='dialog-overlay'][data-state='closed'],
+[data-slot='sheet-overlay'][data-state='closed'],
+[data-slot='drawer-overlay'][data-state='closed'],
+[data-slot='alert-dialog-overlay'][data-state='closed'],
+[data-radix-portal] > [data-state='closed'][data-slot$='overlay'] {
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
+
+/* Same for the panel itself: a closed-but-still-mounted Sheet/Dialog can sit
+   over the page and swallow taps even when its overlay is gone. */
+[data-slot='dialog-content'][data-state='closed'],
+[data-slot='sheet-content'][data-state='closed'],
+[data-slot='drawer-content'][data-state='closed'],
+[data-slot='alert-dialog-content'][data-state='closed'] {
+  pointer-events: none !important;
+}
+
 /* Touch targets: comfortable baseline inside dense glass panels */
 @media (max-width: 767px) {
   button,

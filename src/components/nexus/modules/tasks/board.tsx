@@ -11,7 +11,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  KeyboardSensor,
+  MouseSensor,
+  TouchSensor,
   useDraggable,
   useDroppable,
   useSensor,
@@ -389,8 +391,16 @@ export function BoardView({ tasks, onEdit }: { tasks: Task[]; onEdit: (id: ID) =
   const [moveFor, setMoveFor] = useState<Task | null>(null);
   const [activeId, setActiveId] = useState<ID | null>(null);
 
-  // 8px activation keeps vertical page scrolling usable on touch screens.
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  // Drag must never fight the page scroll. PointerSensor handles every pointer,
+  // touch included, so on a phone a finger resting on a card swallowed the
+  // swipe and the board would not scroll. Split by device: a mouse drags after
+  // 6px, a finger only after a deliberate 250ms long-press, and a plain swipe
+  // stays a native scroll.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(KeyboardSensor),
+  );
 
   const byStatus = useMemo(() => {
     const map = new Map<TaskStatus, Task[]>();
