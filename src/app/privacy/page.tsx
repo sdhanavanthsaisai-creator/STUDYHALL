@@ -64,6 +64,11 @@ export default function PrivacyPage() {
           <strong>f. Technical data.</strong> Our hosting providers automatically log IP address, browser and device type,
           requested URL, timestamps and error information in order to serve and secure the service.
         </p>
+        <p>
+          <strong>g. Abuse counters.</strong> Our AI routes keep a short-lived in-memory counter per caller, so that one
+          device cannot use up a shared provider quota for everyone. The counter is never written to a database, never
+          written to our logs, and disappears when the server process ends.
+        </p>
         <Callout>
           <strong>What we do not collect.</strong> We do not use advertising or cross-site tracking cookies, we do not
           build advertising profiles, we do not buy contact lists, we do not access your contacts, photos, files, camera,

@@ -16,7 +16,7 @@ export const APP_URL = 'https://nexusos-sigma.vercel.app';
 export const DOWNLOAD_URL = 'https://nexusos-download.vercel.app';
 
 /** Date these documents were last revised. Bump when the text changes. */
-export const LEGAL_UPDATED = '1 December 2026';
+export const LEGAL_UPDATED = '2 December 2026';
 export const LEGAL_EFFECTIVE = '1 December 2026';
 
 /** The person or business that operates Study Hall and receives payments. */
