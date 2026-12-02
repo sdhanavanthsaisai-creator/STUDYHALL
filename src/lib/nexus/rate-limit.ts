@@ -16,6 +16,9 @@ const WINDOWS = new Map<string, number[]>();
 /** Above this many tracked addresses, prune aggressively instead of growing. */
 const MAX_KEYS = 5_000;
 
+/** When the table is full of live slots, evict down to this share of it. */
+const EVICT_TO = 0.8;
+
 export interface RateLimitVerdict {
   allowed: boolean;
   limit: number;
@@ -24,21 +27,45 @@ export interface RateLimitVerdict {
   retryAfter: number;
 }
 
-/** Best-effort client address. Vercel sets x-forwarded-for; localhost has none. */
+/**
+ * Is something in front of us that sets the forwarding headers for real?
+ * Without a proxy, a client can send any x-forwarded-for it likes, so honouring
+ * it locally would let one caller mint an unlimited supply of budgets. Vercel
+ * sets VERCEL=1; another trusted proxy can set TRUST_PROXY=1.
+ */
+const TRUST_FORWARDED = Boolean(process.env.VERCEL) || process.env.TRUST_PROXY === '1';
+
+/**
+ * Best-effort client address. Behind a trusted proxy the leftmost forwarded hop
+ * is the caller; anywhere else every caller shares one 'local' bucket, because
+ * there is no address the request cannot lie about.
+ */
 export function clientIp(req: Request): string {
+  if (!TRUST_FORWARDED) return 'local';
   const forwarded = req.headers.get('x-forwarded-for');
   const first = forwarded?.split(',')[0]?.trim();
   if (first) return first;
   return req.headers.get('x-real-ip')?.trim() || 'local';
 }
 
+/**
+ * Trim the table: drop expired windows, then — if it is still full because every
+ * tracked caller is live — evict the least recently active slots down to a low
+ * watermark. Clearing everything would hand every caller a fresh budget at once,
+ * which is exactly what a flood wants.
+ */
 function prune(now: number, windowMs: number) {
   for (const [slot, hits] of WINDOWS) {
     const last = hits[hits.length - 1] ?? 0;
     if (now - last >= windowMs) WINDOWS.delete(slot);
   }
-  // Every slot was live and the table is still full: drop it rather than leak.
-  if (WINDOWS.size >= MAX_KEYS) WINDOWS.clear();
+  if (WINDOWS.size < MAX_KEYS) return;
+
+  const byAge = [...WINDOWS.entries()].sort(
+    (a, b) => (a[1][a[1].length - 1] ?? 0) - (b[1][b[1].length - 1] ?? 0),
+  );
+  const keep = Math.floor(MAX_KEYS * EVICT_TO);
+  for (let i = 0; i < byAge.length - keep; i += 1) WINDOWS.delete(byAge[i][0]);
 }
 
 /**
