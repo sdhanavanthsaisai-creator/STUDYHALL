@@ -19,6 +19,17 @@ export const DOWNLOAD_URL = 'https://nexusos-download.vercel.app';
 export const LEGAL_UPDATED = '2 December 2026';
 export const LEGAL_EFFECTIVE = '1 December 2026';
 
+/**
+ * True when an account's stored `privacy_version` is the current revision.
+ *
+ * Accounts created before the version was recorded have no value here, and an
+ * account that accepted an earlier revision keeps that older value, so both are
+ * asked to accept the current text instead of being treated as up to date.
+ */
+export function acceptedCurrentPolicy(version: unknown): boolean {
+  return version === LEGAL_UPDATED;
+}
+
 /** The person or business that operates Study Hall and receives payments. */
 export const OPERATOR = {
   /** Registered / trade name that must appear on the website. */

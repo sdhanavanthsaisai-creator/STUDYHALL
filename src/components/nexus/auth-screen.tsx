@@ -116,7 +116,7 @@ export default function AuthScreen({
         return;
       }
 
-      const { error: signInError } = await supabase.auth.signInWithPassword({
+      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
       });
@@ -125,6 +125,20 @@ export default function AuthScreen({
           throw new Error('Please check your email to verify your account before logging in.');
         }
         throw signInError;
+      }
+
+      // Accounts created before the policy version was recorded have none, so
+      // record the revision accepted here — signing in states agreement to the
+      // current terms. A stale version is left alone: the workspace then asks
+      // that account to accept the newer text instead of consenting for them.
+      const stampedVersion = signInData.user?.user_metadata?.privacy_version;
+      if (typeof stampedVersion !== 'string' || stampedVersion.length === 0) {
+        await supabase.auth.updateUser({
+          data: {
+            privacy_accepted_at: new Date().toISOString(),
+            privacy_version: LEGAL_UPDATED,
+          },
+        });
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Authentication failed. Please try again.');

@@ -8,6 +8,7 @@ import { LoaderCircle, LogOut, RefreshCw, ShieldCheck, Sparkles } from 'lucide-r
 import { Button } from '@/components/ui/button';
 import AuthScreen from '@/components/nexus/auth-screen';
 import OnboardingWizard from '@/components/nexus/onboarding-wizard';
+import PolicyConsentGate from '@/components/nexus/policy-consent-gate';
 import { CloudSyncContext, type CloudSyncState } from '@/components/nexus/cloud-context';
 import { createEmptySnapshot, getSupabaseClient, isCloudSnapshot, snapshotForCloud } from '@/lib/supabase';
 import { ensureWorkspace, saveWorkspaceProfile } from '@/lib/account/bootstrap';
@@ -15,8 +16,9 @@ import { friendlyAccountError } from '@/lib/account/messages';
 import type { NexusData } from '@/lib/nexus/types';
 import { useNexus } from '@/lib/nexus/store';
 import { buildSeed } from '@/lib/nexus/seed';
+import { acceptedCurrentPolicy } from '@/lib/legal/config';
 
-type GateStatus = 'checking' | 'auth' | 'onboarding' | 'ready';
+type GateStatus = 'checking' | 'auth' | 'policy' | 'onboarding' | 'ready';
 
 /**
  * Demo mode is opt-in per machine: it only turns on when
@@ -86,6 +88,14 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     }
 
     setUser(current);
+    // An account that accepted an older revision, or one created before the
+    // revision was recorded, must accept the current text before any workspace
+    // data is read or synced.
+    if (!acceptedCurrentPolicy(current.user_metadata?.privacy_version)) {
+      setSyncState('offline');
+      setGate('policy');
+      return;
+    }
     setSyncState('connecting');
     const supabase = getSupabaseClient();
     let profileStatus: ProfileStatus | null = null;
@@ -322,6 +332,26 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', handle);
   }, [checkAccount]);
 
+  const signOut = async () => {
+    await getSupabaseClient()?.auth.signOut();
+    setUser(null);
+    hydratedUserRef.current = null;
+    setGate('auth');
+    toast.success('Signed out of Study Hall');
+  };
+
+  const acceptPolicy = useCallback(() => {
+    // Re-read the account so the freshly written privacy_version, not the copy
+    // held in state, decides whether the workspace opens.
+    void getSupabaseClient()?.auth.getUser().then(({ data }) => {
+      if (data.user) void checkAccount(data.user);
+    });
+  }, [checkAccount]);
+
+  if (gate === 'policy' && user) {
+    return <PolicyConsentGate email={user.email ?? ''} onAccepted={acceptPolicy} onSignOut={signOut} />;
+  }
+
   if (gate === 'checking') {
     return <div className="grid min-h-screen place-items-center bg-background text-foreground"><div className="flex items-center gap-3 text-sm text-muted-foreground"><LoaderCircle className="h-4 w-4 animate-spin" />Checking your secure workspace…</div></div>;
   }
@@ -348,14 +378,6 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   if (gate === 'onboarding') {
     return <OnboardingWizard onComplete={finishOnboarding} />;
   }
-
-  const signOut = async () => {
-    await getSupabaseClient()?.auth.signOut();
-    setUser(null);
-    hydratedUserRef.current = null;
-    setGate('auth');
-    toast.success('Signed out of Study Hall');
-  };
 
   return (
     <CloudSyncContext.Provider value={syncState}>
