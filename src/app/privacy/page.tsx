@@ -87,7 +87,7 @@ export default function PrivacyPage() {
           items={[
             <><strong>Creating and securing your account</strong> — verifying your email, signing you in, resetting your password, and protecting against unauthorised access.</>,
             <><strong>Providing the workspace</strong> — storing, syncing and displaying your study data across your devices, and calculating your analytics and reports.</>,
-            <><strong>Answering your coach questions</strong> — sending your prompt and the study summary to the AI provider you selected, only when you send a message.</>,
+            <><strong>Answering your coach questions</strong> — sending your prompt, the recent conversation and the study summary to the AI provider that answers, the one you selected or z.ai for the built-in coach, only when you send a message.</>,
             <><strong>Processing optional contributions</strong> — taking a payment through Razorpay or {PAYMENTS.upiProcessor} only when you start one, passing it to receipts, handling refunds and preventing payment fraud.</>,
             <><strong>Support</strong> — responding to your emails and diagnosing problems you report.</>,
             <><strong>Safety and legal compliance</strong> — detecting abuse, enforcing our terms, and meeting record-keeping and tax obligations.</>,
