@@ -48,8 +48,9 @@ export default function PrivacyPage() {
           conversation, and a computed summary of your study figures (such as minutes studied, streaks, and progress
           against targets) to the AI provider selected in Settings — Google (Gemini), Groq, OpenRouter or OpenAI. If you
           choose a provider, our server attaches the API key you entered on this device to that one outbound request.
-          If you use the built-in coach instead, no request leaves the app and a local reply is generated from the same
-          summary.
+          If you use the built-in coach instead, the same message, the recent conversation and the summary go to our
+          server, which generates the reply through z.ai; no key of yours is involved, and if z.ai cannot be reached a
+          reply is generated from the same summary without any further outbound request.
         </p>
         <p>
           <strong>e. Payment data (only if you choose to contribute).</strong> Study Hall has no paid plan; a
@@ -122,8 +123,9 @@ export default function PrivacyPage() {
           <strong>Study Hall’s coach sips from your own AI key:</strong> paste one in Settings → AI Coach and the coach
           answers with a real model, on your own quota. The key is stored on your device and travels only with the
           messages you send — through our server, which forwards it to your provider for that request and keeps no copy
-          — and it is excluded from cloud sync and backups. No key? The offline coach still works, and the free tiers of
-          some providers may use prompts to improve their own products — the built-in coach sends nothing anywhere.
+          — and it is excluded from cloud sync and backups. No key? The built-in coach still answers, through our server
+          and z.ai rather than a key of your own, and falls back to a locally generated reply if that is unreachable.
+          The free tiers of some providers may use prompts to improve their own products.
         </Callout>
       </Section>
 

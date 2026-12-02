@@ -82,6 +82,9 @@ export const THIRD_PARTIES = [
   { name: 'Razorpay', role: 'Card, net-banking and wallet payments for optional contributions (India)' },
   { name: 'YOUPI PG', role: 'UPI collections for optional contributions, run on infrastructure we operate' },
   { name: 'Google (Gemini API)', role: 'AI coach replies when you choose the Gemini option' },
+  { name: 'OpenAI', role: 'AI coach replies when you choose the OpenAI option' },
+  { name: 'Groq', role: 'AI coach replies when you choose the Groq option' },
+  { name: 'OpenRouter', role: 'AI coach replies when you choose the OpenRouter option' },
   { name: 'z.ai', role: 'AI coach replies for the built-in coach' },
 ] as const;
 
