@@ -4,7 +4,7 @@ import {
   classifyProviderStatus, isOpenAiBase, normalizeApiKey, redactKey,
   type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
-import { rateLimit, rateLimitMessage } from '@/lib/nexus/rate-limit';
+import { LIMITS, limitFor, rateLimit, rateLimitMessage } from '@/lib/nexus/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,8 +19,8 @@ interface KeyCheckBody {
 const TIMEOUT_MS = 15_000;
 
 /** Key checks hit the provider without spending tokens, so allow fewer. */
-const CHECK_LIMIT = 10;
-const CHECK_WINDOW_MS = 60_000;
+const CHECK_LIMIT = LIMITS.keyCheck.limit;
+const CHECK_WINDOW_MS = LIMITS.keyCheck.windowMs;
 
 interface Failure { code: ProviderErrorCode; status?: number; message: string }
 
@@ -57,7 +57,7 @@ async function getJson(url: string, headers: Record<string, string>): Promise<un
 const NON_CHAT = /whisper|tts|embed|moderation|guard|rerank|image|audio|dall|sora|speech/i;
 
 export async function POST(req: Request) {
-  const quota = rateLimit('key-check', req, CHECK_LIMIT, CHECK_WINDOW_MS);
+  const quota = rateLimit('key-check', req, limitFor(CHECK_LIMIT), CHECK_WINDOW_MS);
   if (!quota.allowed) {
     const message = rateLimitMessage('key checks', quota.retryAfter);
     return NextResponse.json(

@@ -7,7 +7,7 @@ import {
   classifyProviderStatus, isOpenAiBase, normalizeApiKey, redactKey,
   type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
-import { rateLimit, rateLimitMessage } from '@/lib/nexus/rate-limit';
+import { LIMITS, limitFor, rateLimit, rateLimitMessage } from '@/lib/nexus/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,8 +26,8 @@ const MAX_MESSAGES = 12;
 const TIMEOUT_MS = 30_000;
 
 /** Per-IP ceiling for coach turns: generous for a person, hostile to a script. */
-const COACH_LIMIT = 20;
-const COACH_WINDOW_MS = 60_000;
+const COACH_LIMIT = LIMITS.coach.limit;
+const COACH_WINDOW_MS = LIMITS.coach.windowMs;
 
 class ProviderFailure extends Error {
   code: ProviderErrorCode;
@@ -144,7 +144,7 @@ async function callNexus(system: string, history: CoachMessage[]): Promise<strin
 }
 
 export async function POST(req: Request) {
-  const quota = rateLimit('coach', req, COACH_LIMIT, COACH_WINDOW_MS);
+  const quota = rateLimit('coach', req, limitFor(COACH_LIMIT), COACH_WINDOW_MS);
   if (!quota.allowed) {
     const message = rateLimitMessage('coach messages', quota.retryAfter);
     return NextResponse.json(

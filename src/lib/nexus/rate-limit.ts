@@ -11,6 +11,8 @@
  * we need here. Nothing is persisted and no IP is ever logged or stored.
  */
 
+import { createHash } from 'node:crypto';
+
 const WINDOWS = new Map<string, number[]>();
 
 /** Above this many tracked addresses, prune aggressively instead of growing. */
@@ -28,12 +30,38 @@ export interface RateLimitVerdict {
 }
 
 /**
+ * The limits themselves, shared by the routes and the status endpoint so the
+ * numbers a caller is shown are the numbers that are enforced.
+ */
+export const LIMITS = {
+  coach: { limit: 20, windowMs: 60_000, kicksIn: 'coach messages' },
+  keyCheck: { limit: 10, windowMs: 60_000, kicksIn: 'key checks' },
+} as const;
+
+/**
  * Is something in front of us that sets the forwarding headers for real?
  * Without a proxy, a client can send any x-forwarded-for it likes, so honouring
  * it locally would let one caller mint an unlimited supply of budgets. Vercel
  * sets VERCEL=1; another trusted proxy can set TRUST_PROXY=1.
  */
 const TRUST_FORWARDED = Boolean(process.env.VERCEL) || process.env.TRUST_PROXY === '1';
+
+/**
+ * Local runs get a much larger budget. With no trusted proxy every caller shares
+ * one 'local' bucket, so your own clicking on a dev server would otherwise
+ * throttle itself. Deployed builds keep the strict numbers; RATE_LIMIT_SCALE
+ * overrides both if a run needs something else.
+ */
+const LIMIT_SCALE = (() => {
+  const raw = Number(process.env.RATE_LIMIT_SCALE);
+  if (Number.isFinite(raw) && raw > 0) return raw;
+  return process.env.NODE_ENV === 'production' ? 1 : 10;
+})();
+
+/** The ceiling that is actually enforced for a base limit. */
+export function limitFor(limit: number): number {
+  return Math.max(1, Math.round(limit * LIMIT_SCALE));
+}
 
 /**
  * Best-effort client address. Behind a trusted proxy the leftmost forwarded hop
@@ -46,6 +74,19 @@ export function clientIp(req: Request): string {
   const first = forwarded?.split(',')[0]?.trim();
   if (first) return first;
   return req.headers.get('x-real-ip')?.trim() || 'local';
+}
+
+/**
+ * A short, one-way tag for whoever is asking, so a person can compare two
+ * devices without us ever returning or logging their address.
+ */
+export function callerTag(req: Request): { tag: string; perCaller: boolean; trustedProxy: boolean } {
+  const ip = clientIp(req);
+  return {
+    tag: createHash('sha256').update(ip).digest('hex').slice(0, 8),
+    perCaller: ip !== 'local',
+    trustedProxy: TRUST_FORWARDED,
+  };
 }
 
 /**
@@ -101,6 +142,31 @@ export function rateLimit(
     limit,
     remaining: Math.max(0, limit - recent.length),
     retryAfter,
+  };
+}
+
+export interface RateStatus {
+  limit: number;
+  used: number;
+  remaining: number;
+  windowSeconds: number;
+}
+
+/** Read a caller's current window without spending any of it. */
+export function rateStatus(
+  bucket: string,
+  req: Request,
+  limit: number,
+  windowMs: number,
+): RateStatus {
+  const now = Date.now();
+  const ceiling = limitFor(limit);
+  const hits = (WINDOWS.get(`${bucket}:${clientIp(req)}`) ?? []).filter((t) => now - t < windowMs);
+  return {
+    limit: ceiling,
+    used: hits.length,
+    remaining: Math.max(0, ceiling - hits.length),
+    windowSeconds: Math.round(windowMs / 1000),
   };
 }
 
