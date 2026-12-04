@@ -25,7 +25,7 @@ type KeyStatus =
   | { kind: 'error'; code: ProviderErrorCode; message: string };
 
 const PROVIDER_TILES: { id: Settings['aiProvider']; label: string; hint: string }[] = [
-  { id: 'nexus', label: 'Built-in coach', hint: 'No key needed. Answers come from the offline study coach.' },
+  { id: 'nexus', label: 'Built-in coach', hint: 'Free offline replies. Add a key below for live answers.' },
   { id: 'gemini', label: 'Gemini', hint: 'Bring your own free key. Stored here, sent with each message.' },
   { id: 'openai', label: 'OpenAI-compatible', hint: 'Groq, OpenRouter or OpenAI — your key, your quota.' },
 ];
@@ -38,12 +38,23 @@ export default function AiCard() {
   const [models, setModels] = useState<string[]>([]);
 
   const provider = settings.aiProvider;
-  const isOpenAi = provider === 'openai';
+  // The key fields stay reachable even while "Built-in coach" is selected —
+  // pasting a key is what most people come here to do, and it should switch the
+  // coach to live answers on its own.
+  const keyProvider: 'gemini' | 'openai' =
+    provider === 'openai'
+      ? 'openai'
+      : provider === 'gemini'
+        ? 'gemini'
+        : settings.openaiKey.trim() && !settings.geminiKey.trim()
+          ? 'openai'
+          : 'gemini';
+  const isOpenAi = keyProvider === 'openai';
   const key = isOpenAi ? settings.openaiKey : settings.geminiKey;
   const model = isOpenAi ? settings.openaiModel : settings.geminiModel;
   const baseUrl = settings.openaiBaseUrl || DEFAULT_OPENAI_BASE;
   const preset = presetForBase(baseUrl);
-  const label = providerLabelFor(provider, baseUrl);
+  const label = providerLabelFor(keyProvider, baseUrl);
   const keyUrl = isOpenAi ? (preset?.keyUrl ?? 'https://platform.openai.com/api-keys') : GEMINI_KEY_URL;
 
   const setKey = (raw: string) => {
@@ -52,7 +63,12 @@ export default function AiCard() {
     if (truncated) {
       toast.info('Key trimmed', { description: `API keys are capped at ${API_KEY_MAX} characters.` });
     }
-    setSetting(isOpenAi ? { openaiKey: next } : { geminiKey: next });
+    setSetting({
+      ...(isOpenAi ? { openaiKey: next } : { geminiKey: next }),
+      // A key on its own is intent to use it: activate the provider so the next
+      // message goes to the real model instead of the offline coach.
+      ...(next.length >= API_KEY_MIN ? { aiProvider: keyProvider } : {}),
+    });
   };
 
   const pasteKey = async () => {
@@ -72,7 +88,13 @@ export default function AiCard() {
   const forgetKey = () => {
     setStatus({ kind: 'idle' });
     setModels([]);
-    setSetting(isOpenAi ? { openaiKey: '' } : { geminiKey: '' });
+    const otherKey = isOpenAi ? settings.geminiKey.trim() : settings.openaiKey.trim();
+    setSetting({
+      ...(isOpenAi ? { openaiKey: '' } : { geminiKey: '' }),
+      ...(provider === keyProvider
+        ? { aiProvider: otherKey ? (isOpenAi ? 'gemini' : 'openai') : 'nexus' }
+        : {}),
+    });
     toast.success(`${label} key removed from this device`);
   };
 
@@ -190,139 +212,142 @@ export default function AiCard() {
         ))}
       </RadioGroup>
 
-      {provider !== 'nexus' && (
-        <div className="space-y-3 rounded-xl border border-border/50 bg-muted/20 p-3">
-          {isOpenAi && (
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium">Provider</span>
-              <div className="flex flex-wrap gap-1.5">
-                {OPENAI_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => choosePreset(p)}
-                    aria-pressed={baseUrl === p.baseUrl}
-                    className={cn(
-                      'flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] transition-colors',
-                      baseUrl === p.baseUrl
-                        ? 'border-primary/50 bg-primary/10 text-foreground'
-                        : 'border-border/60 text-muted-foreground hover:border-primary/30 hover:text-foreground',
-                    )}
-                  >
-                    {p.label}
-                    <span className={cn('rounded px-1 text-[9px] uppercase tracking-wider', p.free ? 'text-emerald-400' : 'text-muted-foreground')}>
-                      {p.free ? 'free' : 'paid'}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
+      <div className="space-y-3 rounded-xl border border-border/50 bg-muted/20 p-3">
+        {provider === 'nexus' && (
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Paste a key below — the coach switches from offline replies to live AI as soon as it is saved.
+          </p>
+        )}
+        {isOpenAi && (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="ai-key" className="text-xs">{label} API key</Label>
-              <a
-                href={keyUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-1 text-[11px] text-primary underline-offset-2 hover:underline"
-              >
-                Get a free key <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </a>
+            <span className="text-xs font-medium">Provider</span>
+            <div className="flex flex-wrap gap-1.5">
+              {OPENAI_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => choosePreset(p)}
+                  aria-pressed={baseUrl === p.baseUrl}
+                  className={cn(
+                    'flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] transition-colors',
+                    baseUrl === p.baseUrl
+                      ? 'border-primary/50 bg-primary/10 text-foreground'
+                      : 'border-border/60 text-muted-foreground hover:border-primary/30 hover:text-foreground',
+                  )}
+                >
+                  {p.label}
+                  <span className={cn('rounded px-1 text-[9px] uppercase tracking-wider', p.free ? 'text-emerald-400' : 'text-muted-foreground')}>
+                    {p.free ? 'free' : 'paid'}
+                  </span>
+                </button>
+              ))}
             </div>
-            <div className="relative">
-              <Input
-                id="ai-key"
-                type={showKey ? 'text' : 'password'}
-                value={key}
-                maxLength={API_KEY_MAX}
-                onChange={(e) => setKey(e.target.value)}
-                placeholder={isOpenAi ? 'gsk_… / sk-or-… / sk-…' : 'AIza…'}
-                autoComplete="off"
-                spellCheck={false}
-                className="h-9 pr-9 font-mono text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((v) => !v)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
-                aria-label={showKey ? 'Hide API key' : 'Show API key'}
-              >
-                {showKey ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="outline" className="h-7 gap-1.5 px-2 text-[11px]" onClick={() => void pasteKey()}>
-                <ClipboardPaste className="h-3 w-3" aria-hidden="true" /> Paste
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 gap-1.5 px-2 text-[11px]"
-                disabled={!key.trim()}
-                onClick={forgetKey}
-              >
-                Forget
-              </Button>
-              <Badge variant="outline" className={cn('ml-auto text-[10px]', chipTone)}>{chip}</Badge>
-            </div>
-            <p className="text-[10px] leading-relaxed text-muted-foreground">
-              Stored on this device. Sent with each coach message, through our server, to the provider you chose — never
-              saved to your workspace or backups.
-            </p>
           </div>
+        )}
 
-          <div className="space-y-1.5">
-            <Label htmlFor="ai-model" className="text-xs">Model</Label>
-            {models.length > 0 ? (
-              <Select
-                value={model}
-                onValueChange={(v) => setSetting(isOpenAi ? { openaiModel: v } : { geminiModel: v })}
-              >
-                <SelectTrigger id="ai-model" className="h-9 font-mono text-xs">
-                  <SelectValue placeholder="Pick a model" />
-                </SelectTrigger>
-                <SelectContent className="max-h-64">
-                  {models.map((m) => (
-                    <SelectItem key={m} value={m} className="font-mono text-xs">{m}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                id="ai-model"
-                value={model}
-                onChange={(e) => setSetting(isOpenAi ? { openaiModel: e.target.value } : { geminiModel: e.target.value })}
-                placeholder={isOpenAi ? (preset?.defaultModel || 'model id') : GEMINI_DEFAULT_MODEL}
-                className="h-9 font-mono text-xs"
-                spellCheck={false}
-              />
-            )}
-            <p className="text-[10px] text-muted-foreground">
-              {models.length > 0
-                ? 'Models listed by your key just now.'
-                : isOpenAi
-                  ? 'Test the key to load the models it can use.'
-                  : 'Free-tier models include Gemini 3.8 Flash, 3.5 Flash-Lite and Gemma 4.'}
-            </p>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="ai-key" className="text-xs">{label} API key</Label>
+            <a
+              href={keyUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 text-[11px] text-primary underline-offset-2 hover:underline"
+            >
+              Get a free key <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" disabled={status.kind === 'checking' || !key.trim()} onClick={() => void check()}>
-              {status.kind === 'checking'
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                : <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />}
-              Test &amp; save
+          <div className="relative">
+            <Input
+              id="ai-key"
+              type={showKey ? 'text' : 'password'}
+              value={key}
+              maxLength={API_KEY_MAX}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder={isOpenAi ? 'gsk_… / sk-or-… / sk-…' : 'AIza…'}
+              autoComplete="off"
+              spellCheck={false}
+              className="h-9 pr-9 font-mono text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey((v) => !v)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+              aria-label={showKey ? 'Hide API key' : 'Show API key'}
+            >
+              {showKey ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant="outline" className="h-7 gap-1.5 px-2 text-[11px]" onClick={() => void pasteKey()}>
+              <ClipboardPaste className="h-3 w-3" aria-hidden="true" /> Paste
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1.5 px-2 text-[11px]"
+              disabled={!key.trim()}
+              onClick={forgetKey}
+            >
+              Forget
+            </Button>
+            <Badge variant="outline" className={cn('ml-auto text-[10px]', chipTone)}>{chip}</Badge>
           </div>
-          {status.kind === 'error' && (
-            <p className="rounded-lg border border-rose-400/30 bg-rose-500/5 p-2 text-[11px] text-rose-300">
-              {providerErrorMessage(status.code, label)}
-            </p>
-          )}
+          <p className="text-[10px] leading-relaxed text-muted-foreground">
+            Stored on this device. Sent with each coach message, through our server, to the provider you chose — never
+            saved to your workspace or backups.
+          </p>
         </div>
-      )}
+
+        <div className="space-y-1.5">
+          <Label htmlFor="ai-model" className="text-xs">Model</Label>
+          {models.length > 0 ? (
+            <Select
+              value={model}
+              onValueChange={(v) => setSetting(isOpenAi ? { openaiModel: v } : { geminiModel: v })}
+            >
+              <SelectTrigger id="ai-model" className="h-9 font-mono text-xs">
+                <SelectValue placeholder="Pick a model" />
+              </SelectTrigger>
+              <SelectContent className="max-h-64">
+                {models.map((m) => (
+                  <SelectItem key={m} value={m} className="font-mono text-xs">{m}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Input
+              id="ai-model"
+              value={model}
+              onChange={(e) => setSetting(isOpenAi ? { openaiModel: e.target.value } : { geminiModel: e.target.value })}
+              placeholder={isOpenAi ? (preset?.defaultModel || 'model id') : GEMINI_DEFAULT_MODEL}
+              className="h-9 font-mono text-xs"
+              spellCheck={false}
+            />
+          )}
+          <p className="text-[10px] text-muted-foreground">
+            {models.length > 0
+              ? 'Models listed by your key just now.'
+              : isOpenAi
+                ? 'Test the key to load the models it can use.'
+                : 'Free-tier models include Gemini 3.8 Flash, 3.5 Flash-Lite and Gemma 4.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={status.kind === 'checking' || !key.trim()} onClick={() => void check()}>
+            {status.kind === 'checking'
+              ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              : <PlugZap className="h-3.5 w-3.5" aria-hidden="true" />}
+            Test &amp; save
+          </Button>
+        </div>
+        {status.kind === 'error' && (
+          <p className="rounded-lg border border-rose-400/30 bg-rose-500/5 p-2 text-[11px] text-rose-300">
+            {providerErrorMessage(status.code, label)}
+          </p>
+        )}
+      </div>
     </section>
   );
 }

@@ -543,7 +543,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 6,
+      version: 7,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -605,6 +605,16 @@ export const useNexus = create<NexusStore>()(
           }
           if (s.settings.aiProvider !== 'gemini' && s.settings.aiProvider !== 'openai') {
             s.settings.aiProvider = 'nexus';
+          }
+        }
+        if (version < 7) {
+          // v7 — a stored key is intent to use it. The built-in coach has no
+          // model behind it on a normal deploy, so a pasted key that never
+          // activated left the coach answering offline. Activate it here.
+          const active = s.settings.aiProvider;
+          if (active !== 'gemini' && active !== 'openai') {
+            if (s.settings.geminiKey?.trim()) s.settings.aiProvider = 'gemini';
+            else if (s.settings.openaiKey?.trim()) s.settings.aiProvider = 'openai';
           }
         }
         return s;

@@ -16,7 +16,8 @@ export type ProviderErrorCode =
   | 'bad_model'
   | 'timeout'
   | 'upstream'
-  | 'bad_request';
+  | 'bad_request'
+  | 'not_configured';
 
 // ─── Gemini ───────────────────────────────────────────────────────────────────
 export const GEMINI_HOST = 'generativelanguage.googleapis.com';
@@ -165,6 +166,8 @@ export function providerErrorMessage(code: ProviderErrorCode, label: string): st
       return `That model isn't available on this ${label} key — pick another in Settings.`;
     case 'timeout':
       return `${label} didn't answer in time.`;
+    case 'not_configured':
+      return 'No live AI is set up yet — paste your key in Settings → AI and the coach answers for real.';
     default:
       return 'The AI provider is having trouble. The offline coach answered instead.';
   }
@@ -181,6 +184,8 @@ export function providerErrorChip(code: ProviderErrorCode): string {
       return 'Slow down';
     case 'bad_model':
       return 'Model unavailable';
+    case 'not_configured':
+      return 'No live AI';
     default:
       return 'Unreachable';
   }

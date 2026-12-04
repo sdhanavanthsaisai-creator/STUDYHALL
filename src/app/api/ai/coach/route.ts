@@ -214,7 +214,18 @@ export async function POST(req: Request) {
         const text = await callGemini(key, model, system, history);
         return NextResponse.json({ text, provider: 'gemini', mock: false });
       } catch (e) {
-        return offline(networkFailure(e));
+        const failure = networkFailure(e);
+        // A key outlives the model id stored beside it. Retry once on the
+        // current default so a pasted key still gets a live answer.
+        if (failure.code === 'bad_model' && model !== GEMINI_DEFAULT_MODEL) {
+          try {
+            const text = await callGemini(key, GEMINI_DEFAULT_MODEL, system, history);
+            return NextResponse.json({ text, provider: 'gemini', mock: false, model: GEMINI_DEFAULT_MODEL });
+          } catch (retry) {
+            return offline(networkFailure(retry));
+          }
+        }
+        return offline(failure);
       }
     }
 
@@ -248,11 +259,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ text, provider: 'nexus', mock: false });
   } catch {
     // 3) deterministic offline fallback. The built-in coach has no key to be
-    // wrong about, so this is not a provider error — no banner, just the answer.
+    // wrong about — but it also has no model behind it on a normal deploy, so
+    // say that instead of leaving the user staring at an offline answer.
     return NextResponse.json({
       text: offlineReply(),
       provider: 'mock',
       mock: true,
+      providerError: {
+        code: 'not_configured',
+        message: 'The built-in AI is not configured on this server. Add a Gemini or OpenAI key in Settings.',
+      },
     });
   }
 }

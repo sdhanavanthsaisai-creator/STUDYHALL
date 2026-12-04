@@ -103,6 +103,6 @@ export function mockCoachReply(question: string, stats: AiStats): string {
     lines.push('1. 25-min warm-up: flashcards/reading · 2. 50-min deep block on your weakest subject · 3. 10-min break · 4. 50-min coding block · 5. Log everything in Daily Tracker.');
   }
   if (stats.streak.current >= 7) lines.push('', `🔥 ${stats.streak.current}-day streak — protect it with at least a 30-minute block today.`);
-  lines.push('', '*Connect the built-in Nexus AI or add a Gemini key in Settings for full coaching.*');
+  lines.push('', '*Add a Gemini or OpenAI key in Settings → AI for live coaching.*');
   return lines.join('\n');
 }
