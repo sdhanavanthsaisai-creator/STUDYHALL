@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getSupabaseClient } from '@/lib/supabase';
 import { LEGAL_UPDATED } from '@/lib/legal/config';
+import { recordPolicyAcceptance } from '@/lib/account/bootstrap';
 import AuthShell from '@/components/nexus/auth-shell';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
@@ -134,12 +135,16 @@ export default function AuthScreen({
       // that account to accept the newer text instead of consenting for them.
       const stampedVersion = signInData.user?.user_metadata?.privacy_version;
       if (typeof stampedVersion !== 'string' || stampedVersion.length === 0) {
-        await supabase.auth.updateUser({
-          data: {
-            privacy_accepted_at: new Date().toISOString(),
-            privacy_version: LEGAL_UPDATED,
-          },
-        });
+        const recorded = await recordPolicyAcceptance(LEGAL_UPDATED);
+        // Keep the metadata copy for deployments that cannot read the ledger.
+        if (!recorded.ok || recorded.storage === 'metadata') {
+          await supabase.auth.updateUser({
+            data: {
+              privacy_accepted_at: new Date().toISOString(),
+              privacy_version: LEGAL_UPDATED,
+            },
+          });
+        }
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Authentication failed. Please try again.');

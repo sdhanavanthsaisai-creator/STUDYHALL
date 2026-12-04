@@ -10,8 +10,9 @@ export const dynamic = 'force-dynamic';
  * Server-side workspace bootstrap.
  *
  * GET  ensures the signed-in user has a `profiles` row and a `user_state` row,
- *      then returns the onboarding state. Both writes are idempotent inserts
- *      that do nothing on conflict, so repeated calls are free.
+ *      then returns the onboarding state and the latest policy revision the
+ *      account accepted. Both writes are idempotent inserts that do nothing on
+ *      conflict, so repeated calls are free.
  * POST persists the onboarding answers and marks onboarding complete.
  *
  * Why this exists: the client used to read and write `public.profiles` with the
@@ -118,11 +119,40 @@ export async function GET() {
     );
   }
 
+  // Latest revision this account accepted, from the tamper-proof ledger that
+  // /api/account/policy-acceptance writes. `policyLedger: false` means the
+  // deployment cannot answer — the migration has not been applied, or the table
+  // is not readable — so the client keeps comparing user metadata instead of
+  // blocking every sign-in behind a table that does not exist yet.
+  let policyVersion: string | null = null;
+  let policyLedger = true;
+  const { data: acceptance, error: acceptanceError } = await admin
+    .from('policy_acceptances')
+    .select('policy_version')
+    .eq('user_id', user.id)
+    .order('accepted_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (acceptanceError) {
+    // 42P01 is the expected state until the migration runs, so it stays quiet.
+    // Anything else is worth a line in the logs but still cannot be allowed to
+    // stop someone reaching their workspace.
+    if (acceptanceError.code !== '42P01') {
+      console.error('[account] policy acceptance read failed', acceptanceError.code, acceptanceError.message);
+    }
+    policyLedger = false;
+  } else {
+    policyVersion = typeof acceptance?.policy_version === 'string' ? acceptance.policy_version : null;
+  }
+
   return NextResponse.json(
     {
       profile: {
         onboardingCompleted: data?.onboarding_completed === true,
         onboarding: data?.onboarding ?? {},
+        policyVersion,
+        policyLedger,
       },
     },
     { headers: { 'Cache-Control': 'no-store' } },

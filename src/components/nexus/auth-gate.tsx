@@ -88,14 +88,6 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     }
 
     setUser(current);
-    // An account that accepted an older revision, or one created before the
-    // revision was recorded, must accept the current text before any workspace
-    // data is read or synced.
-    if (!acceptedCurrentPolicy(current.user_metadata?.privacy_version)) {
-      setSyncState('offline');
-      setGate('policy');
-      return;
-    }
     setSyncState('connecting');
     const supabase = getSupabaseClient();
     let profileStatus: ProfileStatus | null = null;
@@ -103,12 +95,21 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       // The profile row is created by the server with the service-role key, so
       // sign-up never depends on the browser holding GRANTs on public.profiles.
       const workspace = await ensureWorkspace();
+      // User metadata is the fallback for deployments that cannot read the
+      // acceptance ledger: no migration yet, or no service-role key.
+      let policyVersion: string | null =
+        typeof current.user_metadata?.privacy_version === 'string'
+          ? current.user_metadata.privacy_version
+          : null;
       if (workspace.ok) {
         profileStatus = {
           exists: true,
           completed: workspace.profile.onboardingCompleted,
           plan: workspace.profile.onboarding,
         };
+        // The ledger is written by this app, never by the browser, so once it
+        // exists its newest row alone decides. A metadata value cannot skip it.
+        if (workspace.profile.policyLedger) policyVersion = workspace.profile.policyVersion;
       } else if (workspace.kind === 'error') {
         setSyncState('error');
         setNotice(workspace.message);
@@ -131,6 +132,16 @@ export default function AuthGate({ children }: { children: ReactNode }) {
           ? { exists: true, completed: data.onboarding_completed === true, plan: data.onboarding }
           : null;
       }
+
+      // An account that accepted an older revision, or one created before the
+      // revision was recorded, must accept the current text before any workspace
+      // data is read or synced. The accepted revision was just read server-side.
+      if (!acceptedCurrentPolicy(policyVersion)) {
+        setSyncState('offline');
+        setGate('policy');
+        return;
+      }
+
       lastProfileRef.current = profileStatus;
 
       const { data: cloudRow, error: cloudError } = await supabase
@@ -341,8 +352,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   };
 
   const acceptPolicy = useCallback(() => {
-    // Re-read the account so the freshly written privacy_version, not the copy
-    // held in state, decides whether the workspace opens.
+    // Re-run the check so the acceptance the server has just recorded, not the
+    // copy held in state, decides whether the workspace opens.
     void getSupabaseClient()?.auth.getUser().then(({ data }) => {
       if (data.user) void checkAccount(data.user);
     });

@@ -10,6 +10,14 @@ import { friendlyAccountError } from '@/lib/account/messages';
 export interface WorkspaceProfile {
   onboardingCompleted: boolean;
   onboarding: unknown;
+  /** Latest policy revision recorded in the server-side ledger, if any. */
+  policyVersion: string | null;
+  /**
+   * True when this deployment could read the ledger, which makes
+   * `policyVersion` the record of truth. False means the migration has not been
+   * applied (or the table is unreachable) and user metadata still decides.
+   */
+  policyLedger: boolean;
 }
 
 export type WorkspaceResult =
@@ -18,11 +26,19 @@ export type WorkspaceResult =
   | { ok: false; kind: 'unavailable' | 'error'; message: string };
 
 interface BootstrapBody {
-  profile?: { onboardingCompleted?: boolean; onboarding?: unknown };
+  profile?: {
+    onboardingCompleted?: boolean;
+    onboarding?: unknown;
+    policyVersion?: string | null;
+    policyLedger?: boolean;
+  };
   message?: string;
 }
 
-/** Ensures the signed-in user has a profile row, and returns its onboarding state. */
+/**
+ * Ensures the signed-in user has a profile row, and returns its onboarding state
+ * plus the policy revision the server has on record.
+ */
 export async function ensureWorkspace(): Promise<WorkspaceResult> {
   try {
     const response = await fetch('/api/account/bootstrap', { method: 'GET', cache: 'no-store' });
@@ -43,6 +59,11 @@ export async function ensureWorkspace(): Promise<WorkspaceResult> {
       profile: {
         onboardingCompleted: body.profile.onboardingCompleted === true,
         onboarding: body.profile.onboarding ?? {},
+        policyVersion:
+          typeof body.profile.policyVersion === 'string' && body.profile.policyVersion.length > 0
+            ? body.profile.policyVersion
+            : null,
+        policyLedger: body.profile.policyLedger === true,
       },
     };
   } catch (error) {
@@ -79,5 +100,40 @@ export async function saveWorkspaceProfile(
     return { ok: false, message: body.message || friendlyAccountError(body) };
   } catch (error) {
     return { ok: false, message: friendlyAccountError(error) };
+  }
+}
+
+/**
+ * Records acceptance of the current policy revision server-side.
+ *
+ * `storage: 'ledger'` means the tamper-proof row was written and user metadata
+ * no longer matters. `storage: 'metadata'` means this deployment cannot keep
+ * that record yet — the migration is not applied, or there is no service-role
+ * key — so the caller should write user metadata, as the app did before the
+ * ledger existed.
+ */
+export async function recordPolicyAcceptance(
+  version: string,
+): Promise<{ ok: true; storage: 'ledger' | 'metadata' } | { ok: false; message: string }> {
+  try {
+    const response = await fetch('/api/account/policy-acceptance', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ version }),
+    });
+
+    const body = (await response.json().catch(() => ({}))) as { storage?: unknown; message?: string };
+
+    if (response.ok) {
+      return { ok: true, storage: body.storage === 'ledger' ? 'ledger' : 'metadata' };
+    }
+
+    if (response.status === 401) {
+      return { ok: false, message: 'Your session expired. Please sign in again.' };
+    }
+
+    return { ok: false, message: body.message || 'We could not save your acceptance. Retry in a moment.' };
+  } catch {
+    return { ok: false, message: 'We could not reach the server. Check your connection and retry.' };
   }
 }

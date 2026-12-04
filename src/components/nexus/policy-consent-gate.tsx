@@ -5,6 +5,7 @@ import { LoaderCircle, LogOut, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getSupabaseClient } from '@/lib/supabase';
 import { LEGAL_UPDATED } from '@/lib/legal/config';
+import { recordPolicyAcceptance } from '@/lib/account/bootstrap';
 import AuthShell from '@/components/nexus/auth-shell';
 
 /**
@@ -12,9 +13,12 @@ import AuthShell from '@/components/nexus/auth-shell';
  * notices. The workspace is not loaded until the current text is accepted,
  * which mirrors the checkbox a new account ticks at sign-up.
  *
- * The acceptance writes `privacy_version` and `privacy_accepted_at` to the
- * account's user metadata — the same two fields sign-up records — so the
- * acceptance is auditable and the prompt does not reappear on the next visit.
+ * The acceptance is recorded by /api/account/policy-acceptance in
+ * public.policy_acceptances, a table the browser has no grant on, so the record
+ * cannot be forged or moved. Deployments that cannot keep that record yet (the
+ * migration is not applied, or there is no service-role key) fall back to the
+ * user metadata the sign-up and sign-in screens write, which keeps the prompt
+ * behaving exactly as before the ledger existed.
  */
 export default function PolicyConsentGate({
   email,
@@ -38,17 +42,30 @@ export default function PolicyConsentGate({
       return;
     }
     setBusy(true);
-    const { error: updateError } = await supabase.auth.updateUser({
-      data: {
-        privacy_accepted_at: new Date().toISOString(),
-        privacy_version: LEGAL_UPDATED,
-      },
-    });
-    setBusy(false);
-    if (updateError) {
-      setError('We could not save your acceptance. Check your connection and try again.');
+    const recorded = await recordPolicyAcceptance(LEGAL_UPDATED);
+    if (!recorded.ok) {
+      setBusy(false);
+      setError(recorded.message);
       return;
     }
+
+    if (recorded.storage === 'metadata') {
+      // No ledger on this deployment: record the accepted revision in user
+      // metadata, where the workspace looks when it cannot read the ledger.
+      const { error: updateError } = await supabase.auth.updateUser({
+        data: {
+          privacy_accepted_at: new Date().toISOString(),
+          privacy_version: LEGAL_UPDATED,
+        },
+      });
+      if (updateError) {
+        setBusy(false);
+        setError('We could not save your acceptance. Check your connection and try again.');
+        return;
+      }
+    }
+
+    setBusy(false);
     onAccepted();
   };
 
