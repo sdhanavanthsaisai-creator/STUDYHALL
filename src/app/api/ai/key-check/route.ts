@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
-  API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_HOST, OPENROUTER_BASE,
+  API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_HOST, OPENROUTER_BASE, PROVIDER_UNREACHABLE,
   classifyProviderStatus, isOpenAiBase, normalizeApiKey, redactKey,
   type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
@@ -47,7 +47,7 @@ async function getJson(url: string, headers: Record<string, string>): Promise<un
     if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
       throw new KeyCheckFailure({ code: 'timeout', message: 'The provider did not answer in time.' });
     }
-    throw new KeyCheckFailure({ code: 'upstream', message: 'The provider could not be reached.' });
+    throw new KeyCheckFailure({ code: 'upstream', message: PROVIDER_UNREACHABLE });
   }
   if (!res.ok) throw failure(res.status, await res.text().catch(() => ''));
   return res.json().catch(() => null);
@@ -132,7 +132,7 @@ export async function POST(req: Request) {
   } catch (e) {
     const failed = e instanceof KeyCheckFailure
       ? e
-      : { code: 'upstream' as ProviderErrorCode, status: undefined, message: 'The provider could not be reached.' };
+      : { code: 'upstream' as ProviderErrorCode, status: undefined, message: PROVIDER_UNREACHABLE };
     return NextResponse.json({
       ok: false,
       code: failed.code,

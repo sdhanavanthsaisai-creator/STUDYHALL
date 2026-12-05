@@ -7,8 +7,8 @@ import type { Settings } from '@/lib/nexus/types';
 import { useNexus } from '@/lib/nexus/store';
 import {
   API_KEY_MAX, API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_KEY_URL,
-  GEMINI_MODEL_SUGGESTIONS, OPENAI_PRESETS, normalizeApiKey, presetForBase, providerErrorChip,
-  providerErrorMessage, providerLabelFor, type OpenAiPreset, type ProviderErrorCode,
+  GEMINI_MODEL_SUGGESTIONS, OPENAI_PRESETS, PROVIDER_LABELS, normalizeApiKey, presetForBase,
+  providerErrorChip, providerErrorMessage, providerLabelFor, type OpenAiPreset, type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -24,10 +24,12 @@ type KeyStatus =
   | { kind: 'ok' }
   | { kind: 'error'; code: ProviderErrorCode; message: string };
 
-const PROVIDER_TILES: { id: Settings['aiProvider']; label: string; hint: string }[] = [
-  { id: 'nexus', label: 'Built-in coach', hint: 'Free offline replies. Add a key below for live answers.' },
-  { id: 'gemini', label: 'Gemini', hint: 'Bring your own free key. Stored here, sent with each message.' },
-  { id: 'openai', label: 'OpenAI-compatible', hint: 'Groq, OpenRouter or OpenAI — your key, your quota.' },
+// Labels come from PROVIDER_LABELS so the picker, the coach header and the
+// error sentences cannot drift apart; only the hints are local copy.
+const PROVIDER_TILES: { id: Settings['aiProvider']; hint: string }[] = [
+  { id: 'nexus', hint: 'Free offline replies. Add a key below for live answers.' },
+  { id: 'gemini', hint: 'Bring your own free key. Stored here, sent with each message.' },
+  { id: 'openai', hint: 'Groq, OpenRouter or OpenAI — your key, your quota.' },
 ];
 
 export default function AiCard() {
@@ -204,7 +206,7 @@ export default function AiCard() {
             <div className="flex items-start gap-2.5">
               <RadioGroupItem value={tile.id} id={`ai-${tile.id}`} className="mt-0.5" />
               <div className="min-w-0">
-                <Label htmlFor={`ai-${tile.id}`} className="text-xs font-medium">{tile.label}</Label>
+                <Label htmlFor={`ai-${tile.id}`} className="text-xs font-medium">{PROVIDER_LABELS[tile.id]}</Label>
                 <p className="text-[11px] text-muted-foreground">{tile.hint}</p>
               </div>
             </div>

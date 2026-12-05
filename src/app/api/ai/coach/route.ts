@@ -4,7 +4,8 @@ import type { AiStats } from '@/lib/nexus/types';
 import { buildSystemPrompt, mockCoachReply } from '@/lib/nexus/ai-context';
 import {
   ADD_AI_KEY_NOTE, API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODEL, GEMINI_HOST,
-  classifyProviderStatus, isOpenAiBase, normalizeApiKey, offlineCoachNote, redactKey,
+  PROVIDER_UNREACHABLE, classifyProviderStatus, isOpenAiBase, normalizeApiKey, offlineCoachNote,
+  providerLabelFor, redactKey,
   type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
 import { LIMITS, limitFor, rateLimit, rateLimitMessage } from '@/lib/nexus/rate-limit';
@@ -51,7 +52,7 @@ function timeoutFailure(): ProviderFailure {
 function networkFailure(e: unknown): ProviderFailure {
   if (e instanceof ProviderFailure) return e;
   if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) return timeoutFailure();
-  return new ProviderFailure('upstream', undefined, 'The provider could not be reached.');
+  return new ProviderFailure('upstream', undefined, PROVIDER_UNREACHABLE);
 }
 
 /** Native Gemini endpoint. The key travels in a header, never in the URL. */
@@ -191,7 +192,9 @@ export async function POST(req: Request) {
   const provider = body.provider === 'gemini' ? 'gemini' : body.provider === 'openai' ? 'openai' : 'nexus';
   const { key } = normalizeApiKey(body.apiKey ?? '');
 
-  const providerLabel = provider === 'gemini' ? 'Gemini' : 'OpenAI-compatible';
+  // No baseUrl: this route labels the family, not the specific vendor, so an
+  // OpenAI-compatible key reads the same whichever host serves it.
+  const providerLabel = providerLabelFor(provider);
 
   /** Offline answer used whenever a provider fails; the panel must never die. */
   const offlineReply = (note: string) =>

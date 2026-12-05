@@ -121,10 +121,23 @@ export function presetForBase(base: string): OpenAiPreset | undefined {
   return OPENAI_PRESETS.find((p) => p.baseUrl === base);
 }
 
+/**
+ * Display names for each provider.
+ *
+ * These are the words the user sees in the settings picker, the coach header
+ * and every error sentence, so they live here once rather than being retyped in
+ * each of those places.
+ */
+export const PROVIDER_LABELS: Record<AiProviderId, string> = {
+  nexus: 'Built-in coach',
+  gemini: 'Gemini',
+  openai: 'OpenAI-compatible',
+};
+
 export function providerLabelFor(provider: AiProviderId, baseUrl?: string): string {
-  if (provider === 'gemini') return 'Gemini';
-  if (provider === 'openai') return presetForBase(baseUrl ?? '')?.label ?? 'OpenAI-compatible';
-  return 'Built-in coach';
+  if (provider === 'gemini') return PROVIDER_LABELS.gemini;
+  if (provider === 'openai') return presetForBase(baseUrl ?? '')?.label ?? PROVIDER_LABELS.openai;
+  return PROVIDER_LABELS.nexus;
 }
 
 /** Strip any accidental echo of the key out of a message before it leaves the server. */
@@ -134,17 +147,25 @@ export function redactKey(message: string, key: string): string {
 }
 
 // ─── Error vocabulary ─────────────────────────────────────────────────────────
+/** The sentence a network-level failure carries, in every AI route. */
+export const PROVIDER_UNREACHABLE = 'The provider could not be reached.';
+
+/** Reused by the two statuses that both mean "this key is not accepted". */
+const INVALID_KEY_MESSAGE = 'The provider rejected this key.';
+/** Reused by the 400 and 404 branches, which both mean "no such model here". */
+const BAD_MODEL_MESSAGE = 'That model is not available for this key.';
+
 export function classifyProviderStatus(
   status: number,
   body: string,
 ): { code: ProviderErrorCode; message: string } {
   const detail = body || '';
   if (status === 401 || status === 403) {
-    return { code: 'invalid_key', message: 'The provider rejected this key.' };
+    return { code: 'invalid_key', message: INVALID_KEY_MESSAGE };
   }
   // Google answers a bad key with 400 INVALID_ARGUMENT rather than 401.
   if (/api[\s_-]?key|invalid[\s_-]*key|unauthenticated|permission/i.test(detail)) {
-    return { code: 'invalid_key', message: 'The provider rejected this key.' };
+    return { code: 'invalid_key', message: INVALID_KEY_MESSAGE };
   }
   if (status === 429) {
     return /quota|billing|credit|exhaust/i.test(detail)
@@ -152,11 +173,11 @@ export function classifyProviderStatus(
       : { code: 'rate_limit', message: 'The provider is rate-limiting this key.' };
   }
   if (status === 404) {
-    return { code: 'bad_model', message: 'That model is not available for this key.' };
+    return { code: 'bad_model', message: BAD_MODEL_MESSAGE };
   }
   if (status === 400 || status === 422) {
     return /model/i.test(detail)
-      ? { code: 'bad_model', message: 'That model is not available for this key.' }
+      ? { code: 'bad_model', message: BAD_MODEL_MESSAGE }
       : { code: 'bad_request', message: 'The provider rejected the request.' };
   }
   if (status >= 500) {

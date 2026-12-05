@@ -19,7 +19,8 @@ import { buildAiStats, mockCoachReply } from '@/lib/nexus/ai-context';
 import { cn } from '@/lib/utils';
 import { createRecognizer, isTrustedWebActivity, probeMicrophone, speechSupported } from '@/lib/nexus/voice';
 import {
-  DEFAULT_OPENAI_BASE, normalizeApiKey, providerErrorMessage, providerLabelFor, type ProviderErrorCode,
+  DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, PROVIDER_LABELS, normalizeApiKey, providerErrorMessage,
+  providerLabelFor, type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
 
 const QUICK_PROMPTS = [
@@ -88,10 +89,10 @@ export default function AIDrawer() {
 
   const providerLabel =
     settings.aiProvider === 'gemini'
-      ? `Gemini · ${settings.geminiModel || 'gemini-3.8-flash'}`
+      ? `${PROVIDER_LABELS.gemini} · ${settings.geminiModel || GEMINI_DEFAULT_MODEL}`
       : settings.aiProvider === 'openai'
         ? `${providerLabelFor('openai', settings.openaiBaseUrl || DEFAULT_OPENAI_BASE)} · ${settings.openaiModel || 'pick a model'}`
-        : 'Built-in coach · works offline';
+        : `${PROVIDER_LABELS.nexus} · works offline`;
   const hasKey = Boolean(settings.geminiKey.trim() || settings.openaiKey.trim());
   const lastAssistant = [...chat].reverse().find((m) => m.role === 'assistant');
   const showAddKeyHint = !hasKey && lastAssistant && (lastAssistant.provider === 'mock' || lastAssistant.provider === 'offline');
