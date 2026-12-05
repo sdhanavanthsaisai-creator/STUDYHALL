@@ -178,6 +178,32 @@ export function providerErrorMessage(code: ProviderErrorCode, label: string): st
   }
 }
 
+/**
+ * Closing line of the offline coach reply.
+ *
+ * The offline answer is what the user actually reads when a provider call
+ * fails, so its footer has to name that failure instead of always asking for a
+ * key — a rejected key means "replace this key", not "add one".
+ */
+export function offlineCoachNote(code: ProviderErrorCode, label: string): string {
+  switch (code) {
+    case 'invalid_key':
+      return `Your ${label} key was rejected — replace it in Settings → AI.`;
+    case 'quota':
+      return `Your ${label} key is out of quota — check your plan or use another key.`;
+    case 'rate_limit':
+      return `${label} is rate-limiting this key — try again in a minute.`;
+    case 'bad_model':
+      return `That model isn't available — pick another in Settings → AI.`;
+    case 'timeout':
+      return `${label} didn't answer in time — send that again.`;
+    case 'not_configured':
+      return 'Add a Gemini or OpenAI key in Settings → AI for live coaching.';
+    default:
+      return `The ${label} call failed — the offline coach answered instead.`;
+  }
+}
+
 /** Short status chip label for the settings card. */
 export function providerErrorChip(code: ProviderErrorCode): string {
   switch (code) {

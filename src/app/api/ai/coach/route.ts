@@ -4,14 +4,14 @@ import type { AiStats } from '@/lib/nexus/types';
 import { buildSystemPrompt, mockCoachReply } from '@/lib/nexus/ai-context';
 import {
   API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODEL, GEMINI_HOST,
-  classifyProviderStatus, isOpenAiBase, normalizeApiKey, redactKey,
+  classifyProviderStatus, isOpenAiBase, normalizeApiKey, offlineCoachNote, redactKey,
   type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
 import { LIMITS, limitFor, rateLimit, rateLimitMessage } from '@/lib/nexus/rate-limit';
 
 export const runtime = 'nodejs';
-// Gemini can be slow on a cold start; do not let the platform kill the request
-// before the per-model time budget below has had its say.
+// Two Gemini attempts of GEMINI_ATTEMPT_MS fit inside this with room to spare,
+// so the platform never kills a request the route is still retrying.
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
@@ -29,8 +29,6 @@ const MAX_MESSAGES = 12;
 const TIMEOUT_MS = 30_000;
 /** Per-attempt ceiling for Gemini, whose thinking models can be slow to start. */
 const GEMINI_ATTEMPT_MS = 20_000;
-/** Total budget across Gemini attempts: one primary plus one fast fallback. */
-const GEMINI_TOTAL_MS = 45_000;
 
 /** Per-IP ceiling for coach turns: generous for a person, hostile to a script. */
 const COACH_LIMIT = LIMITS.coach.limit;
@@ -193,17 +191,21 @@ export async function POST(req: Request) {
   const provider = body.provider === 'gemini' ? 'gemini' : body.provider === 'openai' ? 'openai' : 'nexus';
   const { key } = normalizeApiKey(body.apiKey ?? '');
 
+  const providerLabel = provider === 'gemini' ? 'Gemini' : 'OpenAI-compatible';
+
   /** Offline answer used whenever a provider fails; the panel must never die. */
-  const offlineReply = () =>
-    context
-      ? mockCoachReply(lastUser, context)
-      : 'The AI provider is unreachable. Check your key in Settings, or keep using the built-in coach.';
+  const offlineReply = (note: string) =>
+    context ? mockCoachReply(lastUser, context, note) : note;
 
   /** Provider failed: keep the panel alive with the offline answer, and say why. */
-  const offline = (failure: { code: ProviderErrorCode; status?: number; message: string }) =>
+  const offline = (
+    failure: { code: ProviderErrorCode; status?: number; message: string },
+    /** Overrides the note for the cases that are about the key itself. */
+    note?: string,
+  ) =>
     NextResponse.json(
       {
-        text: offlineReply(),
+        text: offlineReply(note ?? offlineCoachNote(failure.code, providerLabel)),
         provider: 'mock',
         mock: true,
         providerError: {
@@ -218,46 +220,44 @@ export async function POST(req: Request) {
   // 1) Bring-your-own-key providers
   if (provider === 'gemini' || provider === 'openai') {
     if (!key) {
-      return offline({ code: 'bad_request', status: 400, message: 'No API key was sent.' });
+      return offline(
+        { code: 'bad_request', status: 400, message: 'No API key was sent.' },
+        'Add a Gemini or OpenAI key in Settings → AI for live coaching.',
+      );
     }
     if (key.length < API_KEY_MIN) {
-      return offline({ code: 'bad_request', status: 400, message: 'That API key looks too short.' });
+      return offline(
+        { code: 'bad_request', status: 400, message: 'That API key looks too short.' },
+        'That key looks too short — paste the whole key in Settings → AI.',
+      );
     }
 
     if (provider === 'gemini') {
       const requested = (body.model ?? '').trim() || GEMINI_DEFAULT_MODEL;
-      // A key outlives the model id stored beside it, and a slow model should
-      // not cost the user their answer. Try the requested id, then the current
-      // default, then the fastest Flash-Lite, inside one overall budget so the
-      // function cannot be killed mid-flight.
-      const attempts: string[] = [];
-      for (const candidate of [requested, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODEL]) {
-        if (candidate && !attempts.includes(candidate)) attempts.push(candidate);
-      }
-      const deadline = Date.now() + GEMINI_TOTAL_MS;
-      let failure: ProviderFailure | null = null;
-      for (const model of attempts) {
-        const remaining = deadline - Date.now();
-        if (remaining <= 1_000) break;
+      const attempt = (model: string) => callGemini(key, model, system, history, GEMINI_ATTEMPT_MS);
+
+      try {
+        return NextResponse.json({ text: await attempt(requested), provider: 'gemini', mock: false });
+      } catch (e) {
+        const failure = networkFailure(e);
+        // A key outlives the model id stored beside it, and a thinking model can
+        // run past the attempt ceiling. Either is worth exactly one retry on the
+        // model that fixes it: the current default for a dead id, the quick one
+        // for a slow reply. A bad key or a spent quota would fail again, so
+        // those go straight to the offline answer.
+        const retryModel =
+          failure.code === 'timeout'
+            ? GEMINI_FALLBACK_MODEL
+            : failure.code === 'bad_model' && requested !== GEMINI_DEFAULT_MODEL
+              ? GEMINI_DEFAULT_MODEL
+              : null;
+        if (!retryModel) return offline(failure);
         try {
-          const text = await callGemini(key, model, system, history, Math.min(GEMINI_ATTEMPT_MS, remaining));
-          return NextResponse.json({
-            text,
-            provider: 'gemini',
-            mock: false,
-            ...(model === requested ? {} : { model }),
-          });
-        } catch (e) {
-          const next = networkFailure(e);
-          failure = next;
-          // Only a dead model id or a model that ran out of time is worth
-          // another attempt; a bad key or a quota error would fail again.
-          if (next.code !== 'bad_model' && next.code !== 'timeout') break;
+          return NextResponse.json({ text: await attempt(retryModel), provider: 'gemini', mock: false });
+        } catch (retryError) {
+          return offline(networkFailure(retryError));
         }
       }
-      return offline(
-        failure ?? { code: 'upstream' as ProviderErrorCode, message: 'The provider could not be reached.' },
-      );
     }
 
     const baseUrl = (body.baseUrl ?? '').trim() || DEFAULT_OPENAI_BASE;
@@ -292,14 +292,9 @@ export async function POST(req: Request) {
     // 3) deterministic offline fallback. The built-in coach has no key to be
     // wrong about — but it also has no model behind it on a normal deploy, so
     // say that instead of leaving the user staring at an offline answer.
-    return NextResponse.json({
-      text: offlineReply(),
-      provider: 'mock',
-      mock: true,
-      providerError: {
-        code: 'not_configured',
-        message: 'The built-in AI is not configured on this server. Add a Gemini or OpenAI key in Settings.',
-      },
+    return offline({
+      code: 'not_configured',
+      message: 'The built-in AI is not configured on this server. Add a Gemini or OpenAI key in Settings.',
     });
   }
 }

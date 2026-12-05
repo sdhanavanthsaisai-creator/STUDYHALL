@@ -157,7 +157,11 @@ export default function AIDrawer() {
       if (res.status === 429) {
         addChat({
           role: 'assistant',
-          content: mockCoachReply(content, buildAiStats(useNexus.getState())),
+          content: mockCoachReply(
+            content,
+            buildAiStats(useNexus.getState()),
+            'Too many messages just now — wait a moment and ask again.',
+          ),
           provider: 'offline',
         });
         toast.error('Coach is cooling down', {
@@ -174,7 +178,11 @@ export default function AIDrawer() {
       addChat({ role: 'assistant', content: data.text, provider: data.mock ? 'mock' : (data.provider ?? settings.aiProvider) });
     } catch {
       // Route missing / provider down → deterministic offline fallback.
-      const text = mockCoachReply(content, buildAiStats(useNexus.getState()));
+      const text = mockCoachReply(
+        content,
+        buildAiStats(useNexus.getState()),
+        'The coach service could not be reached — check your connection and try again.',
+      );
       addChat({ role: 'assistant', content: text, provider: 'offline' });
       if (!offlineToastedRef.current) {
         offlineToastedRef.current = true;

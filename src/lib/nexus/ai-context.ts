@@ -88,7 +88,14 @@ export function buildSystemPrompt(stats: AiStats): string {
 }
 
 /** Deterministic offline fallback when no AI provider is reachable. */
-export function mockCoachReply(question: string, stats: AiStats): string {
+/**
+ * Offline answer used whenever no live model replied.
+ *
+ * `footer` closes the reply with the reason it is offline (see
+ * `offlineCoachNote`). Without one it assumes no key is set, which is only true
+ * for the "you have not added a key yet" paths.
+ */
+export function mockCoachReply(question: string, stats: AiStats, footer?: string): string {
   const q = question.toLowerCase();
   const hrs = (m: number) => `${(m / 60).toFixed(1)}h`;
   const lines: string[] = [];
@@ -103,6 +110,6 @@ export function mockCoachReply(question: string, stats: AiStats): string {
     lines.push('1. 25-min warm-up: flashcards/reading · 2. 50-min deep block on your weakest subject · 3. 10-min break · 4. 50-min coding block · 5. Log everything in Daily Tracker.');
   }
   if (stats.streak.current >= 7) lines.push('', `🔥 ${stats.streak.current}-day streak — protect it with at least a 30-minute block today.`);
-  lines.push('', '*Add a Gemini or OpenAI key in Settings → AI for live coaching.*');
+  lines.push('', `*${footer ?? 'Add a Gemini or OpenAI key in Settings → AI for live coaching.'}*`);
   return lines.join('\n');
 }
