@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { LEGAL_UPDATED } from '@/lib/legal/config';
+import { isMissingLedgerTable } from '@/lib/account/policy-ledger';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,9 +23,6 @@ export const dynamic = 'force-dynamic';
  * ledger existed. Once the table is there, the same call returns
  * `storage: 'ledger'` and the metadata copy stops being read.
  */
-
-/** Postgres undefined_table: the policy_acceptances migration has not run yet. */
-const MISSING_TABLE = '42P01';
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
@@ -78,7 +76,7 @@ export async function POST(request: Request) {
   );
 
   if (insertError) {
-    if (insertError.code === MISSING_TABLE) {
+    if (isMissingLedgerTable(insertError.code)) {
       return NextResponse.json({ ok: true, storage: 'metadata' }, { headers: NO_STORE });
     }
     console.error('[account] policy acceptance write failed', insertError.code, insertError.message);

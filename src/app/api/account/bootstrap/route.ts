@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { User } from '@supabase/supabase-js';
 import { getSupabaseServerClient } from '@/lib/supabase-server';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { isMissingLedgerTable } from '@/lib/account/policy-ledger';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -135,10 +136,11 @@ export async function GET() {
     .maybeSingle();
 
   if (acceptanceError) {
-    // 42P01 is the expected state until the migration runs, so it stays quiet.
-    // Anything else is worth a line in the logs but still cannot be allowed to
-    // stop someone reaching their workspace.
-    if (acceptanceError.code !== '42P01') {
+    // A missing table (42P01, or PostgREST's PGRST205 schema-cache miss) is the
+    // expected state until the migration runs, so it stays quiet. Anything else
+    // is worth a line in the logs but still cannot be allowed to stop someone
+    // reaching their workspace.
+    if (!isMissingLedgerTable(acceptanceError.code)) {
       console.error('[account] policy acceptance read failed', acceptanceError.code, acceptanceError.message);
     }
     policyLedger = false;
