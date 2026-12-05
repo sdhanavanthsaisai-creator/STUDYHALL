@@ -3,13 +3,16 @@ import ZAI from 'z-ai-web-dev-sdk';
 import type { AiStats } from '@/lib/nexus/types';
 import { buildSystemPrompt, mockCoachReply } from '@/lib/nexus/ai-context';
 import {
-  API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_HOST,
+  API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODEL, GEMINI_HOST,
   classifyProviderStatus, isOpenAiBase, normalizeApiKey, redactKey,
   type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
 import { LIMITS, limitFor, rateLimit, rateLimitMessage } from '@/lib/nexus/rate-limit';
 
 export const runtime = 'nodejs';
+// Gemini can be slow on a cold start; do not let the platform kill the request
+// before the per-model time budget below has had its say.
+export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 interface CoachMessage { role: 'user' | 'assistant'; content: string }
@@ -24,6 +27,10 @@ interface CoachBody {
 
 const MAX_MESSAGES = 12;
 const TIMEOUT_MS = 30_000;
+/** Per-attempt ceiling for Gemini, whose thinking models can be slow to start. */
+const GEMINI_ATTEMPT_MS = 20_000;
+/** Total budget across Gemini attempts: one primary plus one fast fallback. */
+const GEMINI_TOTAL_MS = 45_000;
 
 /** Per-IP ceiling for coach turns: generous for a person, hostile to a script. */
 const COACH_LIMIT = LIMITS.coach.limit;
@@ -55,6 +62,7 @@ async function callGemini(
   model: string,
   system: string,
   history: CoachMessage[],
+  timeoutMs: number,
 ): Promise<string> {
   const contents = history.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
@@ -70,9 +78,17 @@ async function callGemini(
         body: JSON.stringify({
           contents,
           systemInstruction: { parts: [{ text: system }] },
-          generationConfig: { temperature: 0.7, maxOutputTokens: 700 },
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 700,
+            // Gemini 3 models think at "medium" by default, which can run past
+            // half a minute on a plain chat turn and then hit the abort below.
+            // "low" keeps the coach responsive; "minimal" is rejected by 3.8
+            // Flash, so it is not an option here.
+            ...(model.startsWith('gemini-3') ? { thinkingConfig: { thinkingLevel: 'low' } } : {}),
+          },
         }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       },
     );
   } catch (e) {
@@ -209,24 +225,39 @@ export async function POST(req: Request) {
     }
 
     if (provider === 'gemini') {
-      const model = (body.model ?? '').trim() || GEMINI_DEFAULT_MODEL;
-      try {
-        const text = await callGemini(key, model, system, history);
-        return NextResponse.json({ text, provider: 'gemini', mock: false });
-      } catch (e) {
-        const failure = networkFailure(e);
-        // A key outlives the model id stored beside it. Retry once on the
-        // current default so a pasted key still gets a live answer.
-        if (failure.code === 'bad_model' && model !== GEMINI_DEFAULT_MODEL) {
-          try {
-            const text = await callGemini(key, GEMINI_DEFAULT_MODEL, system, history);
-            return NextResponse.json({ text, provider: 'gemini', mock: false, model: GEMINI_DEFAULT_MODEL });
-          } catch (retry) {
-            return offline(networkFailure(retry));
-          }
-        }
-        return offline(failure);
+      const requested = (body.model ?? '').trim() || GEMINI_DEFAULT_MODEL;
+      // A key outlives the model id stored beside it, and a slow model should
+      // not cost the user their answer. Try the requested id, then the current
+      // default, then the fastest Flash-Lite, inside one overall budget so the
+      // function cannot be killed mid-flight.
+      const attempts: string[] = [];
+      for (const candidate of [requested, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODEL]) {
+        if (candidate && !attempts.includes(candidate)) attempts.push(candidate);
       }
+      const deadline = Date.now() + GEMINI_TOTAL_MS;
+      let failure: ProviderFailure | null = null;
+      for (const model of attempts) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 1_000) break;
+        try {
+          const text = await callGemini(key, model, system, history, Math.min(GEMINI_ATTEMPT_MS, remaining));
+          return NextResponse.json({
+            text,
+            provider: 'gemini',
+            mock: false,
+            ...(model === requested ? {} : { model }),
+          });
+        } catch (e) {
+          const next = networkFailure(e);
+          failure = next;
+          // Only a dead model id or a model that ran out of time is worth
+          // another attempt; a bad key or a quota error would fail again.
+          if (next.code !== 'bad_model' && next.code !== 'timeout') break;
+        }
+      }
+      return offline(
+        failure ?? { code: 'upstream' as ProviderErrorCode, message: 'The provider could not be reached.' },
+      );
     }
 
     const baseUrl = (body.baseUrl ?? '').trim() || DEFAULT_OPENAI_BASE;

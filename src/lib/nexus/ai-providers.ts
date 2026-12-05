@@ -22,6 +22,11 @@ export type ProviderErrorCode =
 // ─── Gemini ───────────────────────────────────────────────────────────────────
 export const GEMINI_HOST = 'generativelanguage.googleapis.com';
 export const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
+/**
+ * Fastest chat model, used when the primary one runs out of its time budget.
+ * Thinking is minimal by default here, so it answers in a couple of seconds.
+ */
+export const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_KEY_URL = 'https://aistudio.google.com/apikey';
 
 /** Verified against ai.google.dev/gemini-api/docs/models (December 2026). */
