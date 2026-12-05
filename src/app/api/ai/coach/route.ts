@@ -3,7 +3,7 @@ import ZAI from 'z-ai-web-dev-sdk';
 import type { AiStats } from '@/lib/nexus/types';
 import { buildSystemPrompt, mockCoachReply } from '@/lib/nexus/ai-context';
 import {
-  API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODEL, GEMINI_HOST,
+  ADD_AI_KEY_NOTE, API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODEL, GEMINI_HOST,
   classifyProviderStatus, isOpenAiBase, normalizeApiKey, offlineCoachNote, redactKey,
   type ProviderErrorCode,
 } from '@/lib/nexus/ai-providers';
@@ -222,7 +222,7 @@ export async function POST(req: Request) {
     if (!key) {
       return offline(
         { code: 'bad_request', status: 400, message: 'No API key was sent.' },
-        'Add a Gemini or OpenAI key in Settings → AI for live coaching.',
+        ADD_AI_KEY_NOTE,
       );
     }
     if (key.length < API_KEY_MIN) {
@@ -294,7 +294,7 @@ export async function POST(req: Request) {
     // say that instead of leaving the user staring at an offline answer.
     return offline({
       code: 'not_configured',
-      message: 'The built-in AI is not configured on this server. Add a Gemini or OpenAI key in Settings.',
+      message: `The built-in AI is not configured on this server. ${ADD_AI_KEY_NOTE}`,
     });
   }
 }

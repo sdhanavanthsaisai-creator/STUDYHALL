@@ -20,6 +20,13 @@ export type ProviderErrorCode =
   | 'not_configured';
 
 // ─── Gemini ───────────────────────────────────────────────────────────────────
+/**
+ * The one "you have no key" sentence: the offline reply's footer, the coach
+ * route's missing-key fallback and the settings-facing copy all read it here so
+ * the wording cannot drift between them.
+ */
+export const ADD_AI_KEY_NOTE = 'Add a Gemini or OpenAI key in Settings → AI for live coaching.';
+
 export const GEMINI_HOST = 'generativelanguage.googleapis.com';
 export const GEMINI_DEFAULT_MODEL = 'gemini-3.8-flash';
 /**
@@ -198,7 +205,7 @@ export function offlineCoachNote(code: ProviderErrorCode, label: string): string
     case 'timeout':
       return `${label} didn't answer in time — send that again.`;
     case 'not_configured':
-      return 'Add a Gemini or OpenAI key in Settings → AI for live coaching.';
+      return ADD_AI_KEY_NOTE;
     default:
       return `The ${label} call failed — the offline coach answered instead.`;
   }
