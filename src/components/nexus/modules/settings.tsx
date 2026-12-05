@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import {
-  ArrowRight, Braces, CircleHelp, FileText, GraduationCap, Palette, Pencil, Plus, RotateCcw, Settings2,
+  ArrowRight, Braces, CircleHelp, FileText, GraduationCap, LogOut, Palette, Pencil, Plus, RotateCcw, Settings2,
   SlidersHorizontal, Trash2, TriangleAlert, User,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,6 +12,7 @@ import { CATEGORY_META, INK_VARS, moduleMeta } from '@/lib/nexus/constants';
 import { clamp } from '@/lib/nexus/utils';
 import { ModuleHeader } from '../ui-bits';
 import MoodCard from './settings-mood';
+import { useAccountSession } from '../account-context';
 import AiCard from './settings-ai-card';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -507,6 +508,33 @@ function HelpCard() {
 }
 
 // ─── Module ───────────────────────────────────────────────────────────────────
+function AccountCard() {
+  const account = useAccountSession();
+  // No cloud session (demo mode, or no account service): nothing to show here.
+  if (!account) return null;
+  return (
+    <CardShell icon={User} title="Account" hint="Cloud session">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium">{account.email}</p>
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            Your workspace syncs to this account across devices.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1.5 rounded-lg"
+          onClick={() => void account.signOut()}
+        >
+          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+          Sign out
+        </Button>
+      </div>
+    </CardShell>
+  );
+}
+
 export default function SettingsModule() {
   return (
     <div className="space-y-6">
@@ -517,6 +545,7 @@ export default function SettingsModule() {
       />
       <div className="grid gap-4 lg:grid-cols-2">
         <ProfileCard />
+        <AccountCard />
         <AppearanceCard />
         <PreferencesCard />
         <MoodCard />

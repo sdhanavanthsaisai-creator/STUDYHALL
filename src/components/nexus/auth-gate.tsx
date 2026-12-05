@@ -4,12 +4,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import type { User } from '@supabase/supabase-js';
-import { LoaderCircle, LogOut, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
+import { LoaderCircle, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import AuthScreen from '@/components/nexus/auth-screen';
 import OnboardingWizard from '@/components/nexus/onboarding-wizard';
 import PolicyConsentGate from '@/components/nexus/policy-consent-gate';
 import { CloudSyncContext, type CloudSyncState } from '@/components/nexus/cloud-context';
+import { AccountContext } from '@/components/nexus/account-context';
 import { createEmptySnapshot, getSupabaseClient, isCloudSnapshot, snapshotForCloud } from '@/lib/supabase';
 import { ensureWorkspace, saveWorkspaceProfile } from '@/lib/account/bootstrap';
 import { friendlyAccountError } from '@/lib/account/messages';
@@ -392,8 +393,11 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   return (
     <CloudSyncContext.Provider value={syncState}>
-      {children}
-      {user && <div className="fixed right-3 top-3 z-[80] flex items-center gap-1 rounded-full border border-border/60 bg-background/75 px-2 py-1 text-[10px] text-muted-foreground shadow-lg backdrop-blur-md"><ShieldCheck className="h-3 w-3 text-primary" /><span className="hidden max-w-32 truncate sm:inline">{user.email}</span><Button type="button" variant="ghost" size="icon" onClick={signOut} className="-my-1 ml-1 h-6 w-6 rounded-full" aria-label="Sign out"><LogOut className="h-3 w-3" /></Button></div>}
+      {/* The account used to float over the top bar here, covering the AI Coach
+          button. It now renders in Settings → Account through AccountContext. */}
+      <AccountContext.Provider value={user ? { email: user.email ?? '', signOut } : null}>
+        {children}
+      </AccountContext.Provider>
       {syncState === 'error' && displayNotice && <div role="status" className="fixed inset-x-3 bottom-3 z-[80] mx-auto flex max-w-2xl items-center gap-3 rounded-2xl border border-amber-500/30 bg-background/95 px-4 py-3 text-xs text-muted-foreground shadow-2xl backdrop-blur-xl">          <RefreshCw className="h-4 w-4 shrink-0 text-amber-400" /><span className="flex-1">{displayNotice}</span><Button type="button" size="sm" variant="outline" onClick={() => { setSyncState(navigator.onLine ? 'connecting' : 'offline'); if (user) void checkAccount(user); }} className="h-7 rounded-lg">Retry</Button></div>}
     </CloudSyncContext.Provider>
   );
