@@ -9,6 +9,7 @@ import {
   TIMETABLE_DAYS_SEED, TIMETABLE_CATEGORIES_SEED, TIMETABLE_SETTINGS_DEFAULT,
 } from './constants';
 import { addDays, dateKey, pad2, todayKey, uid } from './utils';
+import { GEMINI_DEFAULT_MODEL } from './ai-providers';
 
 /** Deterministic PRNG so seed data looks natural and stable. */
 function mulberry32(seed: number) {
@@ -291,7 +292,7 @@ export function buildSeed(): NexusData {
       reduce3d: false,
       aiProvider: 'nexus',
       geminiKey: '',
-      geminiModel: 'gemini-3.8-flash',
+      geminiModel: GEMINI_DEFAULT_MODEL,
       openaiKey: '',
       openaiModel: '',
       openaiBaseUrl: '',

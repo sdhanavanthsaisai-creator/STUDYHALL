@@ -88,7 +88,7 @@ const emptyState: NexusData = {
   profile: { name: 'Student', university: '', degree: '', semester: 1, dailyTargetHours: 4, weeklyCodingTargetHours: 15 },
   settings: {
     theme: 'dark', confettiEnabled: true, reduce3d: false,
-    aiProvider: 'nexus', geminiKey: '', geminiModel: 'gemini-3.8-flash',
+    aiProvider: 'nexus', geminiKey: '', geminiModel: DEFAULT_GEMINI_MODEL,
     openaiKey: '', openaiModel: '', openaiBaseUrl: '',
     dashboardWidgets: [...DASHBOARD_WIDGETS_DEFAULT],
     guideDismissed: false,
