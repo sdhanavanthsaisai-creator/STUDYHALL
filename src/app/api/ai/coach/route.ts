@@ -243,18 +243,23 @@ export async function POST(req: Request) {
         return NextResponse.json({ text: await attempt(requested), provider: 'gemini', mock: false });
       } catch (e) {
         const failure = networkFailure(e);
-        // A key outlives the model id stored beside it, and a thinking model can
-        // run past the attempt ceiling. Either is worth exactly one retry on the
-        // model that fixes it: the current default for a dead id, the quick one
-        // for a slow reply. A bad key or a spent quota would fail again, so
-        // those go straight to the offline answer.
+        // A key outlives the model id stored beside it, a thinking model can run
+        // past the attempt ceiling, and a model id can be temporarily unavailable
+        // upstream. Each is worth exactly one retry on the model that fixes it:
+        // the current default for a dead id, the quick one for a slow or failing
+        // reply. A bad key or a spent quota would fail again, so those go
+        // straight to the offline answer.
+        // A 5xx is usually one overloaded model id, not a broken account: Google
+        // serves 503 for the newest flash models while the older ones answer, so
+        // it belongs in the same retry as a timeout.
         const retryModel =
-          failure.code === 'timeout'
+          failure.code === 'timeout' || failure.code === 'upstream'
             ? GEMINI_FALLBACK_MODEL
             : failure.code === 'bad_model' && requested !== GEMINI_DEFAULT_MODEL
               ? GEMINI_DEFAULT_MODEL
               : null;
-        if (!retryModel) return offline(failure);
+        // Retrying the model that just failed would be the same call twice.
+        if (!retryModel || retryModel === requested) return offline(failure);
         try {
           return NextResponse.json({ text: await attempt(retryModel), provider: 'gemini', mock: false });
         } catch (retryError) {
