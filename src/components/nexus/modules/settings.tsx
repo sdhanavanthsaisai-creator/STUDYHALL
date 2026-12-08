@@ -12,6 +12,7 @@ import { CATEGORY_META, INK_VARS, moduleMeta } from '@/lib/nexus/constants';
 import { clamp } from '@/lib/nexus/utils';
 import { ModuleHeader } from '../ui-bits';
 import MoodCard from './settings-mood';
+import PersonalizationCard from './settings-personalization';
 import { useAccountSession } from '../account-context';
 import AiCard from './settings-ai-card';
 import { cn } from '@/lib/utils';
@@ -544,6 +545,7 @@ export default function SettingsModule() {
         subtitle={moduleMeta('settings').blurb}
       />
       <div className="grid gap-4 lg:grid-cols-2">
+        <PersonalizationCard />
         <ProfileCard />
         <AccountCard />
         <AppearanceCard />

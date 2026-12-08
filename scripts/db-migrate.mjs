@@ -60,7 +60,14 @@ if (!dbUrl) {
   process.exit(1);
 }
 
-const args = ['--yes', 'supabase@latest', 'db', 'push', '--db-url', dbUrl];
+// Pin the CLI: --db-url still works in v3 but is removed in v4, so an unpinned
+// "latest" would break this command without any change in this repo.
+const cliVersion = process.env.SUPABASE_CLI_VERSION ?? '3.5.0';
+
+// The first --yes belongs to npx (install without prompting); the second is
+// passed through to the Supabase CLI, which requires it to confirm a hosted
+// change when it cannot prompt (CI, piped output, agent runs).
+const args = ['--yes', `supabase@${cliVersion}`, 'db', 'push', '--yes', '--db-url', dbUrl];
 if (process.argv.includes('--dry-run')) args.push('--dry-run');
 
 const result = spawnSync(

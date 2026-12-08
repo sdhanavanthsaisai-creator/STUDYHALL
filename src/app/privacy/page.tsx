@@ -111,21 +111,25 @@ export default function PrivacyPage() {
             <><strong>Authentication cookies and tokens</strong> set by Supabase (for example <Mono>sb-…-auth-token</Mono>) keep your session alive. They are strictly necessary; blocking them signs you out.</>,
             <><strong>Workspace cache</strong> in browser localStorage under <Mono>nexusos-data-v1</Mono> holds a copy of your workspace so the app loads instantly and works offline. It is tied to your account and replaced on sign-in.</>,
             <><strong>Interface state</strong> under <Mono>nexusos-island-v1</Mono> remembers small UI preferences such as the timer panel you last used.</>,
-            <><strong>AI provider API keys</strong> (Gemini, Groq, OpenRouter or OpenAI), if you enter one, are stored in this browser’s or this app’s localStorage and in the app’s in-memory state. When you send a coach message, the key travels with that request from your device to our server, which uses it only to call the provider you selected; it is never written to our database, our logs, our sync snapshots or your exported backups, and it is not used for anything else.</>,
+            <><strong>AI provider API keys</strong> (Gemini, Groq, OpenRouter or OpenAI), if you enter one, are held in the memory of the tab where you paste it, for that tab session only. They are not intentionally persisted to localStorage, sessionStorage or cookies, or to our database, cloud-sync snapshots, exported backups or application logs. When you test a key or send a coach message, the key is transmitted over HTTPS with that request to our API route — <Mono>/api/ai/key-check</Mono> for connection testing and <Mono>/api/ai/coach</Mono> for chat — which uses it only to call the provider you selected and for nothing else. As with any value a running page holds, a script already executing in that tab can read it, and the key does leave your device on its way to that provider.</>,
           ]}
         />
         <p>
-          Clearing your browser storage removes the local cache and any saved key. Your account data remains in your
-          cloud workspace and is loaded again on your next sign-in. Because keys are device configuration, they are not
-          synced: a new phone or browser starts without one until you paste a key there.
+          Because an API key lives only in the memory of the tab where you pasted it, refreshing the page or ending
+          that tab session erases it: you paste it again when you come back, and a new phone or browser starts without
+          one. You can remove a key at any time with <Mono>Forget</Mono> in Settings → AI Coach, which clears it from
+          the running app immediately. Clearing your browser storage removes the local cache; your account data remains
+          in your cloud workspace and is loaded again on your next sign-in.
         </p>
         <Callout>
           <strong>Study Hall’s coach sips from your own AI key:</strong> paste one in Settings → AI Coach and the coach
-          answers with a real model, on your own quota. The key is stored on your device and travels only with the
-          messages you send — through our server, which forwards it to your provider for that request and keeps no copy
-          — and it is excluded from cloud sync and backups. No key? The built-in coach still answers, through our server
-          and z.ai rather than a key of your own, and falls back to a locally generated reply if that is unreachable.
-          The free tiers of some providers may use prompts to improve their own products.
+          answers with a real model, on your own quota. The key is held in this tab’s memory only, so a refresh clears
+          it, and it is sent over HTTPS to our server only when you test the connection
+          (<Mono>/api/ai/key-check</Mono>) or send a coach message (<Mono>/api/ai/coach</Mono>); our server forwards it
+          to your provider for that request and does not intentionally retain the key after processing the request.
+          It is not saved to browser storage, cloud sync or backups. No key? The built-in coach still answers, through
+          our server and z.ai rather than a key of your own, and falls back to a locally generated reply if that is
+          unreachable. The free tiers of some providers may use prompts to improve their own products.
         </Callout>
       </Section>
 

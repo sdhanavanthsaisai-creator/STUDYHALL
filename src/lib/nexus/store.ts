@@ -543,7 +543,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 7,
+      version: 8,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -617,12 +617,24 @@ export const useNexus = create<NexusStore>()(
             else if (s.settings.openaiKey?.trim()) s.settings.aiProvider = 'openai';
           }
         }
+        if (version < 8) {
+          // v8 — session-only BYOK. Keys live in memory for the life of the tab
+          // and are never written to storage, so scrub whatever an older build
+          // left in localStorage: closing the tab is then enough to end it.
+          s.settings.geminiKey = '';
+          s.settings.openaiKey = '';
+        }
         return s;
       },
       partialize: (s) => {
         const { _hydrated: _h, setHydrated: _sh, ...rest } = s;
         void _h; void _sh;
-        return rest as NexusStore;
+        // BYOK keys are deliberately absent from everything this writes: the
+        // snapshot persisted here (and handed to sync) carries no usable secret.
+        return {
+          ...rest,
+          settings: { ...rest.settings, geminiKey: '', openaiKey: '' },
+        } as NexusStore;
       },
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);

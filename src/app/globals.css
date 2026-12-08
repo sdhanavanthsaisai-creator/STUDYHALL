@@ -702,6 +702,27 @@
     padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
     animation: nxs-sheet-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
+
+  /* The onboarding editor pins a Save bar to the bottom of its sheet. A sticky
+     child cannot leave its containing block, so every padded box between the
+     bar and the sheet edge reads as a strip under it — and anything rendered
+     after the bar lands on the bare edge. The sheet hands its bottom reserve to
+     the bar, and the editor's card dissolves into the sheet surface so the bar
+     reaches the bottom (and the sides) instead of floating above them. */
+  [data-slot='dialog-content']:has([data-sheet-footer]) {
+    padding-bottom: 0;
+  }
+  [data-slot='dialog-content']:has([data-sheet-footer]) > section {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  [data-slot='dialog-content'] [data-sheet-footer] {
+    margin-bottom: 0;
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* A dismissed overlay must never keep eating input.

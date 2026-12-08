@@ -1,4 +1,6 @@
 // ─── Study Hall core domain types ────────────────────────────────────────────────
+import type { CoachProfileContext, OnboardingPlan } from './onboarding/types';
+
 export type ID = string;
 
 export type ThemeId = 'dark' | 'light' | 'oled' | 'cyberpunk';
@@ -278,6 +280,12 @@ export interface NexusData {
   chat: ChatMessage[];
   celebrated: number[]; // streak milestones already celebrated
   friends: Friend[];
+  /**
+   * The adaptive-onboarding plan, mirrored from `profiles.onboarding` so the
+   * dashboard and the coach can work offline. The database copy is the source of
+   * truth; this is a cache of the last confirmed save.
+   */
+  onboarding?: OnboardingPlan;
 }
 
 /** Compact stats snapshot sent to the AI coach. */
@@ -297,4 +305,6 @@ export interface AiStats {
   sleepAvg: number;
   energyAvg: number;
   profile: UserProfile;
+  /** Optional so an older client snapshot still satisfies the type. */
+  onboarding?: CoachProfileContext;
 }

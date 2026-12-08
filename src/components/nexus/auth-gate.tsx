@@ -372,7 +372,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     return (
       <CloudSyncContext.Provider value="offline">
         {children}
-        <div className="fixed bottom-20 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-500/40 bg-background/85 px-3 py-1 text-[10px] font-medium text-amber-300 shadow-lg backdrop-blur-md lg:bottom-12">
+        {/* Phone: a 28px chip in the gap above the tab bar, which `main` already
+            reserves with pb-28 — anything taller collided with the last card. */}
+        <div className="fixed bottom-20 left-1/2 z-[45] flex h-7 -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-500/40 bg-background/85 px-3 py-0 text-[10px] font-medium text-amber-300 shadow-lg backdrop-blur-md lg:h-auto lg:bottom-12 lg:py-1">
           <Sparkles className="h-3 w-3" aria-hidden="true" />
           <span>Demo · nothing saved</span>
           <Button type="button" variant="ghost" size="sm" onClick={exitDemo} className="-my-1 ml-1 h-6 rounded-full px-2 text-[10px] text-foreground/80">

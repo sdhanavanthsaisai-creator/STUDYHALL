@@ -28,7 +28,7 @@ type KeyStatus =
 // error sentences cannot drift apart; only the hints are local copy.
 const PROVIDER_TILES: { id: Settings['aiProvider']; hint: string }[] = [
   { id: 'nexus', hint: 'Free offline replies. Add a key below for live answers.' },
-  { id: 'gemini', hint: 'Bring your own free key. Stored here, sent with each message.' },
+  { id: 'gemini', hint: 'Bring your own free key. Kept in this tab, sent with each message.' },
   { id: 'openai', hint: 'Groq, OpenRouter or OpenAI — your key, your quota.' },
 ];
 
@@ -97,7 +97,7 @@ export default function AiCard() {
         ? { aiProvider: otherKey ? (isOpenAi ? 'gemini' : 'openai') : 'nexus' }
         : {}),
     });
-    toast.success(`${label} key removed from this device`);
+    toast.success(`${label} key removed from this tab`);
   };
 
   const check = async () => {
@@ -296,8 +296,8 @@ export default function AiCard() {
             <Badge variant="outline" className={cn('ml-auto text-[10px]', chipTone)}>{chip}</Badge>
           </div>
           <p className="text-[10px] leading-relaxed text-muted-foreground">
-            Stored on this device. Sent with each coach message, through our server, to the provider you chose — never
-            saved to your workspace or backups.
+            Kept in this tab's memory only — it is gone when you refresh, so reconnect it then. Sent with each coach
+            message, through our server, to the provider you chose — never saved to your workspace, backups or storage.
           </p>
         </div>
 

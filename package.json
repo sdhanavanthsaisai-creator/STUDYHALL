@@ -8,6 +8,7 @@
     "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
     "start": "NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
     "lint": "eslint .",
+    "test": "bun test",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:schema": "node scripts/db-schema.mjs",
     "db:schema:check": "node scripts/db-schema.mjs --check",

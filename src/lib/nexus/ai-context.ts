@@ -1,6 +1,7 @@
 import type { NexusData, AiStats } from './types';
 import { computeStreak, dayTotalMinutes, eachDayKeys, addDays, todayKey, startOfWeek, sum, avg, round1 } from './utils';
 import { ADD_AI_KEY_NOTE } from './ai-providers';
+import { buildCoachContext, personaGuidance, sanitizeCoachContext } from './onboarding/services/profile-mapper';
 
 /** Build the compact stats snapshot that is sent to the AI coach. */
 export function buildAiStats(state: NexusData): AiStats {
@@ -74,17 +75,25 @@ export function buildAiStats(state: NexusData): AiStats {
     sleepAvg: round1(avg(last7.map((d) => state.dailyLogs[d]?.sleepHours ?? 0).filter((v) => v > 0))),
     energyAvg: round1(avg(last7.map((d) => state.dailyLogs[d]?.energy ?? 0).filter((v) => v > 0))),
     profile: state.profile,
+    onboarding: buildCoachContext(state.onboarding),
   };
 }
 
 export function buildSystemPrompt(stats: AiStats): string {
+  // The context arrives from the browser, so it is re-validated here before it
+  // reaches a provider: capped strings, known personas only, no unknown keys.
+  const onboarding = sanitizeCoachContext(stats.onboarding);
+  const guidance = onboarding ? ['', 'PERSONA GUIDANCE (from the user’s own onboarding):', ...personaGuidance(onboarding)] : [];
+  const snapshot: AiStats = onboarding ? { ...stats, onboarding } : { ...stats, onboarding: undefined };
+
   return [
     'You are Study Hall Coach, the built-in AI productivity coach inside Study Hall — a student productivity & coding OS.',
     'You give warm, direct, actionable advice. Keep answers under 220 words unless the user asks for a plan.',
     'Use short markdown (bold key numbers, dash lists). Never invent data that is not in the snapshot.',
+    ...guidance,
     '',
     'STUDENT SNAPSHOT (live data):',
-    JSON.stringify(stats),
+    JSON.stringify(snapshot),
   ].join('\n');
 }
 

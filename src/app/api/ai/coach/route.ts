@@ -178,6 +178,8 @@ export async function POST(req: Request) {
   const history = (body.messages ?? [])
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
     .slice(-MAX_MESSAGES);
+  // The snapshot is client-supplied. `buildSystemPrompt` re-validates the
+  // onboarding slice (capped strings, known personas) before any prompt is built.
   const context = body.context;
   const lastUser = [...history].reverse().find((m) => m.role === 'user')?.content ?? '';
 
