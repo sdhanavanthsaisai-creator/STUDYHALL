@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
-  CalendarCheck, CalendarRange, Copy, DatabaseBackup, FileBarChart2, FileDown, Flame,
+  CalendarCheck, CalendarRange, Copy, DatabaseBackup, FileBarChart2, FileDown, FileText, Flame,
   HardDriveDownload, ListChecks, Medal, Sparkles, Timer, TriangleAlert, Upload,
   type LucideIcon,
 } from 'lucide-react';
@@ -17,11 +17,23 @@ import {
   eachDayKeys, fmtDayFull, isOverdue, minutesToHM, pct, round1, startOfWeek, sum, todayKey,
 } from '@/lib/nexus/utils';
 import { baseTooltip, ChartCard, EmptyState, ModuleHeader, Segmented, useChartTheme } from '../ui-bits';
+import { MarkdownMath } from '../markdown-math';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table';
 
 type Period = 'weekly' | 'monthly';
+
+// The report Markdown has headings, a table and lists; give them the same
+// light styling the notes preview uses.
+const PREVIEW_CLASS =
+  '[&_a]:text-primary [&_blockquote]:border-l-2 [&_blockquote]:border-primary/40 [&_blockquote]:pl-3 ' +
+  '[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_h1]:text-xl [&_h1]:font-semibold ' +
+  '[&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold [&_li]:my-1 [&_p]:my-2 ' +
+  '[&_table]:w-full [&_table]:text-xs [&_td]:border-t [&_td]:border-border/50 [&_td]:py-1.5 [&_td]:pr-3 ' +
+  '[&_th]:border-b [&_th]:border-border/60 [&_th]:py-1.5 [&_th]:pr-3 [&_th]:text-left [&_th]:font-medium ' +
+  '[&_ul]:list-disc [&_ul]:pl-5 text-sm';
 
 const deltaLabel = (deltaMin: number): string =>
   `${deltaMin >= 0 ? '+' : '-'}${minutesToHM(Math.abs(deltaMin))}`;
@@ -67,6 +79,7 @@ export default function ReportsModule() {
   const theme = useChartTheme();
 
   const [period, setPeriod] = useState<Period>('weekly');
+  const [mdView, setMdView] = useState<'preview' | 'source'>('preview');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const periodLabel = period === 'weekly' ? 'This Week' : 'This Month';
@@ -536,6 +549,43 @@ export default function ReportsModule() {
           hint="Log study time, sessions, tasks or habits — the report assembles itself. Exports below always work."
         />
       )}
+
+      {/* Markdown preview — the same text that Copy as Markdown and .md give you,
+          typeset through the shared renderer so maths shows as maths. */}
+      <section className="glass space-y-3 rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <FileText className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <h2 className="text-sm font-semibold tracking-tight">Markdown preview</h2>
+            <span className="hidden text-[11px] text-muted-foreground sm:inline">
+              the same text that Copy as Markdown and .md give you
+            </span>
+          </div>
+          <Segmented
+            size="sm"
+            options={[
+              { value: 'preview', label: 'Preview' },
+              { value: 'source', label: 'Source' },
+            ]}
+            value={mdView}
+            onChange={(v) => setMdView(v)}
+          />
+        </div>
+        {mdView === 'preview' ? (
+          <div
+            className={cn(
+              'slim-scroll max-h-[520px] overflow-y-auto rounded-xl border border-border/60 bg-background/40 p-4',
+              PREVIEW_CLASS,
+            )}
+          >
+            <MarkdownMath content={markdown} />
+          </div>
+        ) : (
+          <pre className="slim-scroll max-h-[520px] overflow-auto rounded-xl border border-border/60 bg-muted/30 p-4 font-mono text-[11px] leading-relaxed">
+            {markdown}
+          </pre>
+        )}
+      </section>
 
       {/* Data portability */}
       <section className="glass space-y-4 rounded-2xl p-5">
