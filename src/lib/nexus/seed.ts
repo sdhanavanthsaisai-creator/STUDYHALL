@@ -10,6 +10,7 @@ import {
 } from './constants';
 import { addDays, dateKey, pad2, todayKey, uid } from './utils';
 import { GEMINI_DEFAULT_MODEL } from './ai-providers';
+import { FEEL_DEFAULTS } from './motion';
 
 /** Deterministic PRNG so seed data looks natural and stable. */
 function mulberry32(seed: number) {
@@ -290,6 +291,7 @@ export function buildSeed(): NexusData {
       theme: 'dark',
       confettiEnabled: true,
       reduce3d: false,
+      ...FEEL_DEFAULTS,
       aiProvider: 'nexus',
       geminiKey: '',
       geminiModel: GEMINI_DEFAULT_MODEL,

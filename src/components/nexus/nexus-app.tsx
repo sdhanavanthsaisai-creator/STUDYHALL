@@ -33,6 +33,8 @@ import FriendsModule from './modules/friends';
 import SettingsModule from './modules/settings';
 import PopupHost from './popup-host';
 import WhatsNew from './whats-new';
+import MotionDirector from './motion-director';
+import { applyThemeToDocument, isDarkTheme } from '@/lib/nexus/themes';
 
 const MODULES: Record<ModuleId, ComponentType> = {
   dashboard: DashboardModule,
@@ -51,8 +53,6 @@ const MODULES: Record<ModuleId, ComponentType> = {
   settings: SettingsModule,
 };
 
-const DARK_THEMES = ['dark', 'oled', 'cyberpunk'];
-
 function BootScreen() {
   return (
     <div className="grid-bg flex min-h-screen flex-col items-center justify-center gap-4 bg-background">
@@ -70,17 +70,25 @@ function BootScreen() {
 export default function NexusApp() {
   const hydrated = useNexus((s) => s._hydrated);
   const theme = useNexus((s) => s.settings.theme);
+  const density = useNexus((s) => s.settings.density);
+  const radius = useNexus((s) => s.settings.radius);
+  const glass = useNexus((s) => s.settings.glass);
   const active = useUI((s) => s.activeModule);
   const setActiveModule = useUI((s) => s.setActiveModule);
   const setPaletteOpen = useUI((s) => s.setPaletteOpen);
 
-  // Apply data-theme + dark class
+  // Apply the mood, then the design levers, onto the document root. The store
+  // fills any lever a saved snapshot predates with its default on load.
+  useEffect(() => {
+    applyThemeToDocument(theme);
+  }, [theme]);
+
   useEffect(() => {
     const root = document.documentElement;
-    root.setAttribute('data-theme', theme);
-    root.classList.toggle('dark', DARK_THEMES.includes(theme));
-    root.style.colorScheme = DARK_THEMES.includes(theme) ? 'dark' : 'light';
-  }, [theme]);
+    root.dataset.density = density;
+    root.dataset.radius = radius;
+    root.dataset.glass = glass;
+  }, [density, radius, glass]);
 
   // Every module starts at the top — landing mid-page after switching tabs was
   // disorienting, worse on a laptop where the wheel had already scrolled far.
@@ -174,7 +182,8 @@ export default function NexusApp() {
       <WhatsNew />
       <PopupHost />
       <DynamicIsland />
-      <Toaster position="bottom-right" richColors closeButton theme={DARK_THEMES.includes(theme) ? 'dark' : 'light'} />
+      <MotionDirector />
+      <Toaster position="bottom-right" richColors closeButton theme={isDarkTheme(theme) ? 'dark' : 'light'} />
     </div>
   );
 }

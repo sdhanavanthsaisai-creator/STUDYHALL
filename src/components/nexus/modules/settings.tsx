@@ -6,7 +6,9 @@ import {
   SlidersHorizontal, Trash2, TriangleAlert, User,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Settings, Subject, SubjectCategory, ThemeId } from '@/lib/nexus/types';
+import type { Settings, Subject, SubjectCategory } from '@/lib/nexus/types';
+import { THEMES } from '@/lib/nexus/themes';
+import type { Density, GlassLevel, MotionLevel, RadiusScale } from '@/lib/nexus/motion';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { CATEGORY_META, INK_VARS, moduleMeta } from '@/lib/nexus/constants';
 import { clamp } from '@/lib/nexus/utils';
@@ -32,12 +34,25 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
-// ─── Theme previews (swatch hexes hardcoded per spec) ─────────────────────────
-const THEME_PREVIEWS: { id: ThemeId; label: string; swatches: string[] }[] = [
-  { id: 'dark', label: 'Obsidian Cyber Glass', swatches: ['#000000', '#FFFFFF', '#C9C9C9'] },
-  { id: 'light', label: 'Frost Light', swatches: ['#F1F1F1', '#000000', '#C9C9C9'] },
-  { id: 'oled', label: 'OLED Void', swatches: ['#000000', '#FFFFFF', '#C9C9C9'] },
-  { id: 'cyberpunk', label: 'Graphite Fog', swatches: ['#000000', '#C9C9C9', '#FFFFFF'] },
+const DENSITY_OPTIONS: { id: Density; label: string }[] = [
+  { id: 'compact', label: 'Compact' },
+  { id: 'comfy', label: 'Comfy' },
+  { id: 'spacious', label: 'Spacious' },
+];
+const RADIUS_OPTIONS: { id: RadiusScale; label: string }[] = [
+  { id: 'sharp', label: 'Sharp' },
+  { id: 'soft', label: 'Soft' },
+  { id: 'round', label: 'Round' },
+];
+const GLASS_OPTIONS: { id: GlassLevel; label: string }[] = [
+  { id: 'off', label: 'Off' },
+  { id: 'low', label: 'Low' },
+  { id: 'full', label: 'Full' },
+];
+const MOTION_OPTIONS: { id: MotionLevel; label: string }[] = [
+  { id: 'full', label: 'Full' },
+  { id: 'calm', label: 'Calm' },
+  { id: 'off', label: 'Off' },
 ];
 
 function CardShell({ icon: Icon, title, hint, children, className }: {
@@ -129,29 +144,118 @@ function AppearanceCard() {
   const setSetting = useNexus((s) => s.setSetting);
 
   return (
-    <CardShell icon={Palette} title="Appearance" hint="Four hand-tuned themes">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {THEME_PREVIEWS.map((t) => (
+    <CardShell icon={Palette} title="Appearance" hint={`${THEMES.length} hand-tuned moods`}>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {THEMES.map((t) => (
           <button
             key={t.id}
             onClick={() => setSetting({ theme: t.id })}
             aria-pressed={theme === t.id}
             className={cn(
-              'rounded-xl border p-3 text-left transition-all',
+              'rounded-xl border p-2.5 text-left transition-all',
               theme === t.id
                 ? 'border-primary/60 ring-2 ring-primary'
                 : 'border-border/60 hover:border-primary/30',
             )}
           >
-            <div className="flex gap-1.5">
-              {t.swatches.map((c) => (
-                <span key={c} className="h-6 w-6 rounded-full border border-white/10" style={{ backgroundColor: c }} aria-hidden="true" />
-              ))}
-            </div>
+            {/* A miniature of the mood: stock, ink bar, secondary rule. */}
+            <span
+              className="flex h-12 flex-col justify-between overflow-hidden rounded-lg border p-2"
+              style={{ backgroundColor: t.swatches[0], borderColor: t.swatches[2] }}
+              aria-hidden="true"
+            >
+              <span className="block h-1.5 w-8 rounded-full" style={{ backgroundColor: t.swatches[1], opacity: 0.85 }} />
+              <span className="block h-1.5 w-11 rounded-full" style={{ backgroundColor: t.swatches[2] }} />
+            </span>
             <p className="mt-2 text-[11px] font-medium leading-tight">{t.label}</p>
+            <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">{t.blurb}</p>
           </button>
         ))}
       </div>
+    </CardShell>
+  );
+}
+
+// ─── Feel: density, corners, glass, motion, click feedback ────────────────────
+function LeverRow<T extends string>({
+  label,
+  hint,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  value: T;
+  options: { id: T; label: string }[];
+  onChange: (id: T) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-medium">{label}</p>
+        <p className="text-[10px] text-muted-foreground">{hint}</p>
+      </div>
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-border/50 bg-muted/20 p-1">
+        {options.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            onClick={() => onChange(option.id)}
+            aria-pressed={value === option.id}
+            className={cn(
+              'rounded-lg px-2 py-1.5 text-[11px] transition-colors',
+              value === option.id
+                ? 'bg-foreground text-background'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FeelCard() {
+  const settings = useNexus((s) => s.settings);
+  const setSetting = useNexus((s) => s.setSetting);
+  const { density, radius, glass, motion } = settings;
+
+  return (
+    <CardShell icon={SlidersHorizontal} title="Feel" hint="Density, corners, glass, motion and click feedback">
+      <LeverRow label="Density" hint="spacing only" value={density} options={DENSITY_OPTIONS} onChange={(id) => setSetting({ density: id })} />
+      <LeverRow label="Corners" hint="radius scale" value={radius} options={RADIUS_OPTIONS} onChange={(id) => setSetting({ radius: id })} />
+      <LeverRow label="Glass" hint="blur depth" value={glass} options={GLASS_OPTIONS} onChange={(id) => setSetting({ glass: id })} />
+      <LeverRow label="Motion" hint="full · calm · off" value={motion} options={MOTION_OPTIONS} onChange={(id) => setSetting({ motion: id })} />
+
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-xs font-medium">Click sounds</p>
+          <p className="text-[11px] text-muted-foreground">A short synthesized tick on each press. Starts on the press itself.</p>
+        </div>
+        <Switch
+          checked={settings.pressSounds}
+          onCheckedChange={(v) => setSetting({ pressSounds: v })}
+          aria-label="Toggle click sounds"
+        />
+      </div>
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
+        <div className="min-w-0">
+          <p className="text-xs font-medium">Haptics</p>
+          <p className="text-[11px] text-muted-foreground">A light tap on press, heavier for destructive actions.</p>
+        </div>
+        <Switch
+          checked={settings.haptics}
+          onCheckedChange={(v) => setSetting({ haptics: v })}
+          aria-label="Toggle haptics"
+        />
+      </div>
+
+      <Button asChild variant="outline" size="sm" className="w-full rounded-xl text-xs">
+        <a href="/motion-gallery">Open the press gallery</a>
+      </Button>
     </CardShell>
   );
 }
@@ -549,6 +653,7 @@ export default function SettingsModule() {
         <ProfileCard />
         <AccountCard />
         <AppearanceCard />
+        <FeelCard />
         <PreferencesCard />
         <MoodCard />
         <AiCard />

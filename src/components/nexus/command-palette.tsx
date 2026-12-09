@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Search, Timer, Download, Braces, Moon, Sun, MonitorSmartphone, Palette,
+  Search, Timer, Download, Braces, Moon, Sun,
   Plus, FileText, Sparkles, ListChecks, Mic, CornerDownLeft, type LucideIcon,
 } from 'lucide-react';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import type { NexusData, ThemeId } from '@/lib/nexus/types';
 import { MODULE_NAV } from '@/lib/nexus/constants';
 import { NAV_ICONS } from './nav-icons';
+import { THEMES } from '@/lib/nexus/themes';
 import { downloadJSON } from '@/lib/nexus/utils';
 import { buildSanitizedBackupPayload } from '@/lib/nexus/backup';
 import {
@@ -18,12 +19,11 @@ import {
 
 interface Action { id: string; label: string; icon: LucideIcon; run: () => void; keywords?: string; hint?: string }
 
-const THEMES: { id: ThemeId; label: string; icon: LucideIcon }[] = [
-  { id: 'dark', label: 'Obsidian Dark', icon: Moon },
-  { id: 'light', label: 'Daylight', icon: Sun },
-  { id: 'oled', label: 'OLED Black', icon: MonitorSmartphone },
-  { id: 'cyberpunk', label: 'Graphite Fog', icon: Palette },
-];
+const THEMES_UI: { id: ThemeId; label: string; icon: LucideIcon }[] = THEMES.map((t) => ({
+  id: t.id,
+  label: t.label,
+  icon: t.dark ? Moon : Sun,
+}));
 
 export default function CommandPalette() {
   const open = useUI((s) => s.paletteOpen);
@@ -79,7 +79,7 @@ export default function CommandPalette() {
       run: () => { window.dispatchEvent(new CustomEvent('nexus:voice-open')); close(); },
     },
     { id: 'toggle-dsa', label: 'Toggle DSA mode', icon: Braces, keywords: 'unlock data structures algorithms', run: () => { toggleDsa(); close(); } },
-    ...THEMES.map((t) => ({
+    ...THEMES_UI.map((t) => ({
       id: `theme-${t.id}`, label: `Theme: ${t.label}`, icon: t.icon, keywords: 'appearance switch',
       run: () => { setSetting({ theme: t.id }); close(); },
     })),

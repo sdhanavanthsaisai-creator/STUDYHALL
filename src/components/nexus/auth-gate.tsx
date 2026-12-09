@@ -17,7 +17,9 @@ import { friendlyAccountError } from '@/lib/account/messages';
 import type { NexusData } from '@/lib/nexus/types';
 import { useNexus } from '@/lib/nexus/store';
 import { buildSeed } from '@/lib/nexus/seed';
+import { applyThemeToDocument } from '@/lib/nexus/themes';
 import { acceptedCurrentPolicy } from '@/lib/legal/config';
+import { withFeelDefaults } from '@/lib/nexus/motion';
 
 type GateStatus = 'checking' | 'auth' | 'policy' | 'onboarding' | 'ready';
 
@@ -66,10 +68,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       root.classList.add('dark');
       root.style.colorScheme = 'dark';
     } else {
-      const theme = useNexus.getState().settings.theme;
-      root.setAttribute('data-theme', theme);
-      root.classList.toggle('dark', ['dark', 'oled', 'cyberpunk'].includes(theme));
-      root.style.colorScheme = ['dark', 'oled', 'cyberpunk'].includes(theme) ? 'dark' : 'light';
+      applyThemeToDocument(useNexus.getState().settings.theme);
     }
   }, [gate, demo]);
 
@@ -157,13 +156,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         // The cloud copy never carries provider keys (they are device config), so
         // keep whatever this device already holds instead of blanking them.
         const deviceKeys = useNexus.getState().settings;
+        // A cloud payload can predate the Feel levers, and this `setState`
+        // bypasses the store's load-time defaults, so fill them here too.
         useNexus.setState({
           ...payload,
-          settings: {
+          settings: withFeelDefaults({
             ...payload.settings,
             geminiKey: deviceKeys?.geminiKey ?? '',
             openaiKey: deviceKeys?.openaiKey ?? '',
-          },
+          }),
         });
         revisionRef.current = String(cloudRow.revision);
         dirtyRef.current = false;

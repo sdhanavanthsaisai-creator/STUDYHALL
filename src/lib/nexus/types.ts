@@ -1,9 +1,13 @@
 // ─── Study Hall core domain types ────────────────────────────────────────────────
 import type { CoachProfileContext, OnboardingPlan } from './onboarding/types';
+import type { Density, GlassLevel, MotionLevel, RadiusScale } from './motion';
 
 export type ID = string;
 
-export type ThemeId = 'dark' | 'light' | 'oled' | 'cyberpunk';
+export type ThemeId =
+  | 'dark' | 'light' | 'oled' | 'cyberpunk'
+  | 'paper' | 'phosphor' | 'sakura' | 'deepsea' | 'lamp'
+  | 'blueprint' | 'riso' | 'newsprint' | 'arcade' | 'clay';
 export type ModuleId =
   | 'dashboard' | 'tracker' | 'sessions' | 'tasks' | 'habits' | 'analytics'
   | 'roadmap' | 'dsa' | 'calendar' | 'timetable' | 'notes' | 'reports' | 'settings'
@@ -257,6 +261,18 @@ export interface Settings {
   gpayNumber: string;
   /** Version of the one-time "what this app does" notice the user has seen. */
   featureTourSeen: string;
+  /** Spacing scale — scales every rem-based size, text stays put. */
+  density: Density;
+  /** Corner radius scale. */
+  radius: RadiusScale;
+  /** Frosted-glass depth; `off` is the low-end-phone mode. */
+  glass: GlassLevel;
+  /** Decorative motion level: full / calm / off. */
+  motion: MotionLevel;
+  /** Synthesized click ticks on press. */
+  pressSounds: boolean;
+  /** Vibration on press, where the device supports it. */
+  haptics: boolean;
 }
 
 /** The full persisted data shape. */

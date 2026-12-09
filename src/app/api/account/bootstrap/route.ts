@@ -24,7 +24,8 @@ export const dynamic = 'force-dynamic';
  * this route.
  */
 
-const THEMES = new Set(['dark', 'light', 'oled', 'cyberpunk']);
+// The manifest is the whitelist: a theme added there is accepted here too.
+import { isThemeId } from '@/lib/nexus/themes';
 
 function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -194,7 +195,7 @@ export async function POST(request: Request) {
     semester: Math.round(numberIn(body.semester, 1, 8, 1)),
     daily_target_hours: numberIn(body.dailyTargetHours, 0, 24, 4),
     weekly_coding_target_hours: numberIn(body.weeklyCodingTargetHours, 0, 168, 15),
-    theme_preference: THEMES.has(theme) ? theme : 'dark',
+    theme_preference: isThemeId(theme) ? theme : 'dark',
     dsa_active: body.dsaActive === true,
     onboarding_completed: true,
   };

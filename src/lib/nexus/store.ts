@@ -13,6 +13,7 @@ import { buildSeed, buildTimetableSeed } from './seed';
 import { INK_VARS, DASHBOARD_WIDGETS_DEFAULT, POPUP_DEFAULTS } from './constants';
 import { parseTimetableImport } from './timetable';
 import { GEMINI_DEFAULT_MODEL as DEFAULT_GEMINI_MODEL, RETIRED_GEMINI_MODELS } from './ai-providers';
+import { FEEL_DEFAULTS, withFeelDefaults } from './motion';
 import { addDays, addDaysKey, dateKey, todayKey, uid } from './utils';
 
 const STORAGE_KEY = 'nexusos-data-v1';
@@ -88,6 +89,7 @@ const emptyState: NexusData = {
   profile: { name: 'Student', university: '', degree: '', semester: 1, dailyTargetHours: 4, weeklyCodingTargetHours: 15 },
   settings: {
     theme: 'dark', confettiEnabled: true, reduce3d: false,
+    ...FEEL_DEFAULTS,
     aiProvider: 'nexus', geminiKey: '', geminiModel: DEFAULT_GEMINI_MODEL,
     openaiKey: '', openaiModel: '', openaiBaseUrl: '',
     dashboardWidgets: [...DASHBOARD_WIDGETS_DEFAULT],
@@ -625,6 +627,17 @@ export const useNexus = create<NexusStore>()(
           s.settings.openaiKey = '';
         }
         return s;
+      },
+      // The one place feel settings are filled in: every load of saved data
+      // passes through here, so a snapshot written before density/radius/glass/
+      // motion existed never leaves `<html>` with `data-motion="undefined"`.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<NexusStore>;
+        return {
+          ...current,
+          ...saved,
+          settings: withFeelDefaults({ ...current.settings, ...(saved.settings ?? {}) }),
+        } as NexusStore;
       },
       partialize: (s) => {
         const { _hydrated: _h, setHydrated: _sh, ...rest } = s;
