@@ -5,12 +5,11 @@ import {
   ExternalLink, Link2, NotebookPen, Pin, Plus, Search, Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import type { Note, Resource } from '@/lib/nexus/types';
 import { useNexus } from '@/lib/nexus/store';
 import { moduleMeta } from '@/lib/nexus/constants';
 import { ModuleHeader, EmptyState } from '../ui-bits';
+import { MarkdownMath } from '../markdown-math';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -101,7 +100,7 @@ function NoteEditor({ note, onDelete }: { note: Note; onDelete: () => void }) {
       ) : (
         <div className={cn('slim-scroll max-h-[560px] min-h-[420px] overflow-y-auto rounded-xl border border-border/60 bg-background/40 p-4', PREVIEW_CLASS)}>
           {note.content.trim() ? (
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{note.content}</ReactMarkdown>
+            <MarkdownMath content={note.content} />
           ) : (
             <p className="text-xs text-muted-foreground">Nothing to preview yet — switch to Write and start typing.</p>
           )}

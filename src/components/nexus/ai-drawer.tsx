@@ -6,12 +6,6 @@
  */
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
-import remarkBreaks from 'remark-breaks';
-import rehypeKatex from 'rehype-katex';
-import 'katex/dist/katex.min.css';
 import { toast } from 'sonner';
 import { Loader2, Mic, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -20,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
 import { useNexus, useUI } from '@/lib/nexus/store';
+import { MarkdownMath } from './markdown-math';
 import { buildAiStats, mockCoachReply } from '@/lib/nexus/ai-context';
 import { cn } from '@/lib/utils';
 import { createRecognizer, isTrustedWebActivity, probeMicrophone, speechSupported } from '@/lib/nexus/voice';
@@ -46,33 +41,10 @@ const MD_STYLES = [
   '[&_p]:my-2 [&_p]:first:mt-0 [&_p]:last:mb-0',
   '[&_strong]:font-semibold [&_strong]:text-primary',
   '[&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-4',
-  // Math typeset by KaTeX: display blocks can be wider than the bubble.
-  '[&_.katex]:text-[1.02em]',
-  '[&_.katex-display]:my-2 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-0.5',
 ].join(' ');
 
-/** `$5 and $6` is money, not math: escape a dollar sign that opens a number. */
-const CURRENCY_DOLLAR = /(?<!\\)\$(?=\d)/g;
-function protectCurrency(text: string): string {
-  return text.replace(CURRENCY_DOLLAR, '\\$');
-}
-
-/**
- * Coach replies arrive as Markdown with LaTeX math (`$x$`, `$$…$$`). Math
- * plugins run before KaTeX, and `remarkBreaks` keeps the model's single line
- * breaks — without it every line of a worked example collapsed into one block.
- */
 function Markdown({ content }: { content: string }) {
-  return (
-    <div className={MD_STYLES}>
-      <ReactMarkdown
-        remarkPlugins={[remarkMath, remarkGfm, remarkBreaks]}
-        rehypePlugins={[rehypeKatex]}
-      >
-        {protectCurrency(content)}
-      </ReactMarkdown>
-    </div>
-  );
+  return <MarkdownMath content={content} className={MD_STYLES} />;
 }
 
 function EmptyChatState() {
