@@ -189,7 +189,7 @@ export async function POST(req: Request) {
 
   const system = context
     ? buildSystemPrompt(context)
-    : 'You are Study Hall Coach, a concise, encouraging study coach. Answer in under 200 words with markdown.';
+    : 'You are Study Hall Coach, a concise, encouraging study coach. Answer in under 200 words with markdown. For any maths, write LaTeX: $x^2$ inline, or $$…$$ on its own lines for a display formula.';
 
   const provider = body.provider === 'gemini' ? 'gemini' : body.provider === 'openai' ? 'openai' : 'nexus';
   const { key } = normalizeApiKey(body.apiKey ?? '');

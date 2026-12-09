@@ -360,7 +360,9 @@ export default function AIDrawer() {
                         : 'glass rounded-2xl rounded-bl-md',
                     )}
                   >
-                    {m.role === 'assistant' ? <Markdown content={m.content} /> : <p className="whitespace-pre-wrap">{m.content}</p>}
+                    {/* The user's own question can hold maths too, so both sides
+                        go through the same Markdown + KaTeX renderer. */}
+                    <Markdown content={m.content} />
                     {m.role === 'assistant' && (m.provider === 'mock' || m.provider === 'offline') && (
                       <Badge variant="outline" className="mt-2 text-[9px] uppercase tracking-wider text-muted-foreground">
                         offline mode
