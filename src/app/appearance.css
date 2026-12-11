@@ -891,3 +891,96 @@ html[data-motion='off'] *::after {
     animation: none !important;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Streak tick — decorative extras only (the flame, digits and ring are in JS)
+   ───────────────────────────────────────────────────────────────────────────── */
+
+@keyframes nxs-ember-rise {
+  0% { opacity: 0; transform: translate3d(0, 2px, 0) scale(0.5); }
+  30% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate3d(var(--nxs-x, 0px), -13px, 0) scale(1); }
+}
+
+@keyframes nxs-streak-ring {
+  0% { opacity: 0.55; transform: scale(0.65); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+
+.nxs-ember {
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  height: 3px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 9999px;
+  background: currentColor;
+  pointer-events: none;
+  animation: nxs-ember-rise 900ms ease-out forwards;
+}
+
+.nxs-streak-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 1px solid currentColor;
+  pointer-events: none;
+  animation: nxs-streak-ring 900ms ease-out forwards;
+}
+
+/* Calm and off keep the number, drop the decoration. */
+html[data-motion='calm'] .nxs-ember,
+html[data-motion='calm'] .nxs-streak-ring {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nxs-ember,
+  .nxs-streak-ring {
+    display: none !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Interactive details — habit dots, checkbox ticks, focus dial
+   ───────────────────────────────────────────────────────────────────────────── */
+
+@keyframes nxs-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes nxs-dial-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.012); }
+}
+
+.nxs-pop {
+  display: inline-flex;
+  animation: nxs-pop 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nxs-dial-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nxs-dial-breathe 4.5s ease-in-out infinite;
+}
+
+/* Radix checkboxes get the same pop when their indicator mounts. */
+html[data-motion='full'] [role='checkbox'][data-state='checked'] svg {
+  animation: nxs-pop 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-motion='calm'] .nxs-pop,
+html[data-motion='calm'] .nxs-dial-breathe {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nxs-pop,
+  .nxs-dial-breathe {
+    animation: none !important;
+  }
+}

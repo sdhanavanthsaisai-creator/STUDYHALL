@@ -34,7 +34,9 @@ import SettingsModule from './modules/settings';
 import PopupHost from './popup-host';
 import WhatsNew from './whats-new';
 import MotionDirector from './motion-director';
+import StreakProvider from './streak-provider';
 import { applyThemeToDocument, isDarkTheme } from '@/lib/nexus/themes';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
 const MODULES: Record<ModuleId, ComponentType> = {
   dashboard: DashboardModule,
@@ -76,6 +78,7 @@ export default function NexusApp() {
   const active = useUI((s) => s.activeModule);
   const setActiveModule = useUI((s) => s.setActiveModule);
   const setPaletteOpen = useUI((s) => s.setPaletteOpen);
+  const motionLevel = useEffectiveMotion();
 
   // Apply the mood, then the design levers, onto the document root. The store
   // fills any lever a saved snapshot predates with its default on load.
@@ -161,9 +164,9 @@ export default function NexusApp() {
                 rAF (background tab) could leave the old module mounted forever. */}
             <motion.div
               key={active}
-              initial={{ opacity: 0, y: 16, scale: 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ type: 'spring', stiffness: 260, damping: 26, mass: 0.9 }}
+              initial={motionLevel === 'off' ? false : motionLevel === 'calm' ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.985 }}
+              animate={motionLevel === 'calm' ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              transition={motionLevel === 'calm' ? { duration: 0.18, ease: 'easeOut' } : { type: 'spring', stiffness: 260, damping: 26, mass: 0.9 }}
               className="mx-auto w-full max-w-7xl"
             >
               <ActiveModule />
@@ -183,6 +186,7 @@ export default function NexusApp() {
       <PopupHost />
       <DynamicIsland />
       <MotionDirector />
+      <StreakProvider />
       <Toaster position="bottom-right" richColors closeButton theme={isDarkTheme(theme) ? 'dark' : 'light'} />
     </div>
   );

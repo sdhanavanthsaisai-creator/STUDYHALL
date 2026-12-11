@@ -79,6 +79,7 @@ export function createEmptySnapshot(): NexusData {
     dsaTopics: seed.dsaTopics.map((topic) => ({ ...topic, problemsSolved: 0, mastery: 0 })),
     chat: [],
     celebrated: [],
+    streakTickedOn: null,
     friends: [],
   };
 }

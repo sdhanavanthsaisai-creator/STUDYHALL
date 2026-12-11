@@ -1,6 +1,7 @@
 'use client';
 
-import { type ReactNode, type ComponentType } from 'react';
+import { useId, type ReactNode, type ComponentType } from 'react';
+import { motion } from 'framer-motion';
 import { Download, type LucideProps } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { EChart, baseTooltip, useChartTheme } from './echarts-wrapper';
 import { RANGE_KEYS, RANGE_LABELS, downloadCSV, type RangeKey, clamp } from '@/lib/nexus/utils';
 import type { EChartsOption } from 'echarts';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
 // ─── Module header ────────────────────────────────────────────────────────────
 export function ModuleHeader({
@@ -187,6 +189,9 @@ export function Segmented<T extends string>({
   className?: string;
   size?: 'sm' | 'default';
 }) {
+  const mode = useEffectiveMotion();
+  // One indicator per instance: several Segmented controls can be on screen.
+  const layoutScope = useId();
   return (
     <div className={cn('inline-flex flex-wrap items-center gap-1 rounded-xl bg-muted/70 p-1', className)} role="tablist">
       {options.map((o) => (
@@ -196,12 +201,23 @@ export function Segmented<T extends string>({
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            'rounded-lg px-2.5 font-medium transition-all',
+            'relative rounded-lg px-2.5 font-medium transition-colors',
             size === 'sm' ? 'py-1 text-[11px]' : 'py-1.5 text-xs',
-            value === o.value ? 'bg-background text-foreground shadow-sm glow-soft' : 'text-muted-foreground hover:text-foreground',
+            value === o.value ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
-          {o.label}
+          {value === o.value && mode === 'full' && (
+            <motion.span
+              layoutId={`segmented-${layoutScope}`}
+              transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              className="absolute inset-0 rounded-lg bg-background shadow-sm glow-soft"
+              aria-hidden="true"
+            />
+          )}
+          {value === o.value && mode !== 'full' && (
+            <span className="absolute inset-0 rounded-lg bg-background shadow-sm" aria-hidden="true" />
+          )}
+          <span className="relative z-10">{o.label}</span>
         </button>
       ))}
     </div>

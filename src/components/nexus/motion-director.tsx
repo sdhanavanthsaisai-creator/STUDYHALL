@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useNexus } from '@/lib/nexus/store';
 import { intentFor, presetFor } from '@/lib/nexus/motion';
 import { clickTone, hapticPulse, primeAudio } from '@/lib/nexus/feedback';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
 /**
  * One place that gives every button its own press animation.
@@ -13,7 +14,8 @@ import { clickTone, hapticPulse, primeAudio } from '@/lib/nexus/feedback';
  * yet, so a re-render never re-randomises what the user just learned.
  */
 export default function MotionDirector() {
-  const motion = useNexus((s) => s.settings.motion);
+  // Effective, not raw: the OS reduced-motion preference caps the app setting.
+  const motion = useEffectiveMotion();
   const pressSounds = useNexus((s) => s.settings.pressSounds);
   const haptics = useNexus((s) => s.settings.haptics);
 

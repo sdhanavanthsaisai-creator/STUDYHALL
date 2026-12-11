@@ -6,6 +6,7 @@ import { Flame, Timer, Command, Database } from 'lucide-react';
 import { useNexus, useUI, useTimerTick } from '@/lib/nexus/store';
 import { useCloudSyncState } from './cloud-context';
 import { todayKey, dayTotalMinutes, minutesToHM, secondsToClock, computeStreak } from '@/lib/nexus/utils';
+import { RollingNumber } from './motion/rolling-number';
 
 export default function StatusBar() {
   const syncState = useCloudSyncState();
@@ -43,7 +44,7 @@ export default function StatusBar() {
         </span>
         <span className="hidden items-center gap-1 sm:flex" title="Current streak">
           <Flame className="h-3 w-3 text-foreground" aria-hidden="true" />
-          <b className="font-mono tabular-nums text-foreground/85">{streak}d streak</b>
+          <b className="font-mono tabular-nums text-foreground/85"><RollingNumber value={streak} suffix="d streak" /></b>
         </span>
         {timerActive && (
           <motion.span

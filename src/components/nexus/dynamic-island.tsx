@@ -256,7 +256,7 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
         animate={pulse}
         whileTap={{ scale: 0.97 }}
         transition={SPRING}
-        className="island-shell pointer-events-auto flex h-11 w-[min(288px,calc(100vw-8rem))] max-w-[calc(100vw-8rem)] cursor-pointer items-center overflow-hidden rounded-full pl-3 pr-1 text-foreground md:hidden"
+        className="island-shell pointer-events-auto flex h-11 w-[min(288px,calc(100vw-12rem))] max-w-[calc(100vw-12rem)] cursor-pointer items-center overflow-hidden rounded-full pl-3 pr-1 text-foreground whitespace-nowrap md:hidden"
       >
         <button
           type="button"

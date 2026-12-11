@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import {
   Settings2, Hexagon, PanelLeftClose, PanelLeftOpen, Lock,
 } from 'lucide-react';
@@ -9,6 +10,7 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import { MODULE_GROUPS, NAV_MODULES, moduleMeta, type ModuleNavEntry } from '@/lib/nexus/constants';
 import { NAV_ICONS } from './nav-icons';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
 interface NavRowProps {
   entry: ModuleNavEntry;
@@ -16,11 +18,14 @@ interface NavRowProps {
   active: boolean;
   badge?: number | null;
   locked?: boolean;
+  /** Unique per NavList so the desktop rail and the mobile sheet never share a layout id. */
+  scope: string;
   onSelect: () => void;
 }
 
-function NavRow({ entry, collapsed, active: isActive, badge, locked, onSelect }: NavRowProps) {
+function NavRow({ entry, collapsed, active: isActive, badge, locked, scope, onSelect }: NavRowProps) {
   const Icon = NAV_ICONS[entry.id];
+  const mode = useEffectiveMotion();
 
   const btn = (
     <motion.button
@@ -30,25 +35,36 @@ function NavRow({ entry, collapsed, active: isActive, badge, locked, onSelect }:
         'group relative flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-sm will-change-transform',
         collapsed && 'justify-center px-0',
         isActive
-          ? 'bg-primary/10 font-medium text-primary glow-soft'
+          ? 'font-medium text-primary glow-soft'
           : 'text-muted-foreground hover:bg-accent hover:text-foreground',
       )}
       whileHover={{ x: 3 }}
       whileTap={{ scale: 0.97 }}
       transition={{ type: 'spring', stiffness: 400, damping: 25 }}
     >
+      {isActive && mode === 'full' && (
+        <motion.span
+          layoutId={`${scope}-nav-pill`}
+          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+          className="absolute inset-0 rounded-xl bg-primary/10"
+          aria-hidden="true"
+        />
+      )}
+      {isActive && mode !== 'full' && (
+        <span className="absolute inset-0 rounded-xl bg-primary/10" aria-hidden="true" />
+      )}
       {isActive && (
         <motion.span
-          layoutId="nav-active-glow"
+          layoutId={`${scope}-nav-active-glow`}
           className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-primary"
           aria-hidden="true"
         />
       )}
-      <Icon className={cn('h-4 w-4 shrink-0 transition-transform group-hover:scale-110')} aria-hidden="true" />
-      {!collapsed && <span className="flex-1 truncate text-left">{entry.label}</span>}
-      {!collapsed && locked && <Lock className="h-3 w-3 text-muted-foreground/70" aria-hidden="true" />}
+      <Icon className={cn('relative h-4 w-4 shrink-0 transition-transform group-hover:scale-110')} aria-hidden="true" />
+      {!collapsed && <span className="relative flex-1 truncate text-left">{entry.label}</span>}
+      {!collapsed && locked && <Lock className="relative h-3 w-3 text-muted-foreground/70" aria-hidden="true" />}
       {!collapsed && badge ? (
-        <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
+        <span className="relative rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
           {badge}
         </span>
       ) : null}
@@ -83,6 +99,7 @@ export function NavList({
   const setActive = useUI((s) => s.setActiveModule);
   const dsaActive = useNexus((s) => s.dsaActive);
   const pendingTasks = useNexus((s) => s.tasks.filter((t) => t.status !== 'done').length);
+  const scope = useId();
 
   const rowFor = (entry: ModuleNavEntry) => (
     <NavRow
@@ -92,6 +109,7 @@ export function NavList({
       active={active === entry.id}
       badge={entry.id === 'tasks' && pendingTasks > 0 ? pendingTasks : null}
       locked={entry.id === 'dsa' && !dsaActive}
+      scope={scope}
       onSelect={() => { setActive(entry.id); onNavigate?.(); }}
     />
   );

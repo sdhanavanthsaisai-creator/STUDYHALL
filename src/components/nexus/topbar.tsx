@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import {
-  Search, Bell, Sparkles, Flame, Menu, Sun, Moon, MonitorSmartphone, Mic,
+  Search, Bell, Sparkles, Menu, Sun, Moon, MonitorSmartphone, Mic,
   Palette, AlertTriangle, CalendarClock, CircleHelp, type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -10,13 +10,14 @@ import { motion } from 'framer-motion';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import type { ThemeId } from '@/lib/nexus/types';
 import { moduleMeta } from '@/lib/nexus/constants';
-import { todayKey, fmtDayFull, isOverdue, computeStreak } from '@/lib/nexus/utils';
+import { todayKey, fmtDayFull, isOverdue, computeStreak, dayTotalMinutes } from '@/lib/nexus/utils';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { NavList } from './sidebar';
+import StreakPill from './streak-pill';
 
 const THEME_OPTIONS: { id: ThemeId; label: string; icon: LucideIcon }[] = [
   { id: 'dark', label: 'Obsidian Cyber Glass', icon: Moon },
@@ -43,6 +44,7 @@ export default function Topbar() {
   const activeModule = useUI((s) => s.activeModule);
 
   const streakCount = useMemo(() => computeStreak(dailyLogs).current, [dailyLogs]);
+  const todayMinutes = useMemo(() => dayTotalMinutes(dailyLogs[todayKey()]), [dailyLogs]);
 
   const notifications = useMemo<Notification[]>(() => {
     const today = todayKey();
@@ -68,7 +70,7 @@ export default function Topbar() {
   const moduleLabel = moduleMeta(activeModule).label;
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-0 px-3 md:glass md:border-x-0 md:border-t-0 md:px-5 max-md:pt-[env(safe-area-inset-top,0px)]">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-0 px-3 md:glass md:border-x-0 md:border-t-0 md:px-5 max-md:pt-[env(safe-area-inset-top,0px)] max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-1 max-sm:pb-1.5">
       {/* Mobile nav */}
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <SheetTrigger asChild>
@@ -125,8 +127,12 @@ export default function Topbar() {
         </Button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1 max-sm:hidden">
-        <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="How Study Hall works" className="shrink-0">
+      {/* Right-hand utilities. On phones the island capsule owns the middle of
+          the bar and the mic/search pair owns the right edge, so this cluster
+          drops its buttons there and keeps only the streak pill — the primary
+          streak animation — on a slim second line. */}
+      <div className="flex shrink-0 items-center gap-1 max-sm:order-last max-sm:w-full">
+        <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="How Study Hall works" className="shrink-0 max-sm:hidden">
           <CircleHelp className="h-4.5 w-4.5" aria-hidden="true" />
         </Button>
         {/* Compact glass search trigger (lg+ — the slot and cluster come first) */}
@@ -142,20 +148,14 @@ export default function Topbar() {
           <span className="kbd">⌘K</span>
         </motion.button>
 
-        {/* Streak pill */}
-        <div
-          className="glass-chip hidden shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-foreground xl:flex"
-          title="Current study streak"
-        >
-          <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-          {streakCount}d
-        </div>
+        {/* Streak pill — the primary streak animation (flame, digits, ring). */}
+        <StreakPill count={streakCount} todayMinutes={todayMinutes} />
 
         {/* Notifications */}
         <Popover>
           <PopoverTrigger asChild>
             <motion.div
-              className="inline-flex"
+              className="inline-flex max-sm:hidden"
               whileTap={{ scale: 0.9 }}
               transition={{ type: 'spring', stiffness: 400, damping: 25 }}
             >
@@ -227,7 +227,7 @@ export default function Topbar() {
 
         {/* AI Coach */}
         <motion.div
-          className="rounded-xl"
+          className="rounded-xl max-sm:hidden"
           whileHover={{ scale: 1.04, transition: { type: 'spring', stiffness: 400, damping: 25 } }}
           whileTap={{ scale: 0.96, transition: { type: 'spring', stiffness: 400, damping: 25 } }}
           animate={{

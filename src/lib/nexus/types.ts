@@ -295,6 +295,12 @@ export interface NexusData {
   dsaTopics: DsaTopic[];
   chat: ChatMessage[];
   celebrated: number[]; // streak milestones already celebrated
+  /**
+   * Local date key whose daily streak tick was already played. Claimed once per
+   * achievement day and synced, so a reload, a second tab or another device
+   * cannot replay the flame.
+   */
+  streakTickedOn?: string | null;
   friends: Friend[];
   /**
    * The adaptive-onboarding plan, mirrored from `profiles.onboarding` so the

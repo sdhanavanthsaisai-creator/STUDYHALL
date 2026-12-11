@@ -318,6 +318,7 @@ export function buildSeed(): NexusData {
     dsaTopics,
     chat: [],
     celebrated: [],
+    streakTickedOn: null,
     friends: FRIEND_SEED.map((f) => ({ ...f, weekMinutes: [...f.weekMinutes] })),
   };
 }

@@ -26,6 +26,9 @@ import {
 } from '@/lib/nexus/constants';
 import { NAV_ICONS } from '../nav-icons';
 import StartHere from '../start-here';
+import StreakPill from '../streak-pill';
+import { RollingNumber } from '../motion/rolling-number';
+import { Reveal } from '../motion/reveal';
 import {
   baseTooltip, ChartCard, EmptyState, KpiCard, ModuleHeader, RingProgress,
   useChartTheme, type EChartsOption,
@@ -379,7 +382,11 @@ export default function DashboardModule() {
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background/85 via-background/25 to-transparent" aria-hidden="true" />
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-5 md:p-6">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-muted-foreground">{dateLabel}</p>
+          <div className="flex items-center gap-2">
+            <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-muted-foreground">{dateLabel}</p>
+            {/* Mirrors the top-bar tick: number and ring only, no second burst. */}
+            <StreakPill variant="mirror" count={streak.current} todayMinutes={todayMin} />
+          </div>
           <h2 className="text-gradient mt-1.5 text-2xl font-black tracking-tight md:text-4xl">
             {greeting}, {profile.name}
           </h2>
@@ -410,46 +417,54 @@ export default function DashboardModule() {
   const renderKpis = () => (
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
-        <KpiCard
-          icon={Clock}
-          label="Today's study"
-          value={minutesToHM(todayMin)}
-          sub={`${todayPct}% of ${profile.dailyTargetHours}h target`}
-          tone="cyan"
-          progress={todayPct}
-          onNavigate={() => setActiveModule('tracker')}
-          navigateLabel="Open Daily Tracker"
-        />
-        <KpiCard
-          icon={CalendarDays}
-          label="Last 7 days"
-          value={minutesToHM(weekMin)}
-          sub={`Avg ${minutesToHM(Math.round(weekMin / 7))}/day`}
-          tone="violet"
-          progress={pct(weekMin, targetMin * 7)}
-          onNavigate={() => setActiveModule('analytics')}
-          navigateLabel="Open Analytics"
-        />
-        <KpiCard
-          icon={ListTodo}
-          label="Tasks"
-          value={`${tasksDone}/${tasks.length}`}
-          sub={`${tasksPending} pending`}
-          tone="emerald"
-          progress={pct(tasksDone, tasks.length)}
-          onNavigate={() => setActiveModule('tasks')}
-          navigateLabel="Open Tasks"
-        />
-        <KpiCard
-          icon={Check}
-          label="Habits done today"
-          value={`${habitScore}%`}
-          sub={`${habitsDone}/${activeHabits.length} habits today`}
-          tone="pink"
-          progress={habitScore}
-          onNavigate={() => setActiveModule('habits')}
-          navigateLabel="Open Habits"
-        />
+        <Reveal index={0}>
+          <KpiCard
+            icon={Clock}
+            label="Today's study"
+            value={minutesToHM(todayMin)}
+            sub={`${todayPct}% of ${profile.dailyTargetHours}h target`}
+            tone="cyan"
+            progress={todayPct}
+            onNavigate={() => setActiveModule('tracker')}
+            navigateLabel="Open Daily Tracker"
+          />
+        </Reveal>
+        <Reveal index={1}>
+          <KpiCard
+            icon={CalendarDays}
+            label="Last 7 days"
+            value={minutesToHM(weekMin)}
+            sub={`Avg ${minutesToHM(Math.round(weekMin / 7))}/day`}
+            tone="violet"
+            progress={pct(weekMin, targetMin * 7)}
+            onNavigate={() => setActiveModule('analytics')}
+            navigateLabel="Open Analytics"
+          />
+        </Reveal>
+        <Reveal index={2}>
+          <KpiCard
+            icon={ListTodo}
+            label="Tasks"
+            value={`${tasksDone}/${tasks.length}`}
+            sub={`${tasksPending} pending`}
+            tone="emerald"
+            progress={pct(tasksDone, tasks.length)}
+            onNavigate={() => setActiveModule('tasks')}
+            navigateLabel="Open Tasks"
+          />
+        </Reveal>
+        <Reveal index={3}>
+          <KpiCard
+            icon={Check}
+            label="Habits done today"
+            value={`${habitScore}%`}
+            sub={`${habitsDone}/${activeHabits.length} habits today`}
+            tone="pink"
+            progress={habitScore}
+            onNavigate={() => setActiveModule('habits')}
+            navigateLabel="Open Habits"
+          />
+        </Reveal>
       </div>
 
       <div>
@@ -473,7 +488,7 @@ export default function DashboardModule() {
           <KpiCard
             icon={Flame}
             label="Current streak"
-            value={`${streak.current}d`}
+            value={<><RollingNumber value={streak.current} /><span className="ml-0.5 text-sm">d</span></>}
             sub={`Best: ${streak.best}d`}
             tone="amber"
             onNavigate={() => setActiveModule('analytics')}

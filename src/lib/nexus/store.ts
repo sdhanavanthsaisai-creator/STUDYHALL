@@ -80,6 +80,8 @@ export interface NexusStore extends NexusData {
   addChat: (msg: Omit<ChatMessage, 'id' | 'ts'> & { ts?: number }) => void;
   clearChat: () => void;
   celebrate: (milestone: number) => void;
+  /** Claim the daily streak tick for a local date key (idempotent). */
+  markStreakTick: (date: string) => void;
   importData: (json: unknown) => { ok: boolean; error?: string };
   resetToSeed: () => void;
   clearAllData: () => void;
@@ -101,6 +103,7 @@ const emptyState: NexusData = {
   exams: [],
   timetable: { ...buildTimetableSeed(), events: [] },
   dsaActive: false, dsaTopics: [], chat: [], celebrated: [], friends: [],
+  streakTickedOn: null,
 };
 
 export const useNexus = create<NexusStore>()(
@@ -503,6 +506,8 @@ export const useNexus = create<NexusStore>()(
       clearChat: () => set({ chat: [] }),
       celebrate: (milestone) =>
         set((s) => ({ celebrated: s.celebrated.includes(milestone) ? s.celebrated : [...s.celebrated, milestone] })),
+      markStreakTick: (date) =>
+        set((s) => (s.streakTickedOn === date ? s : { streakTickedOn: date })),
 
       // ── data management ──
       importData: (json) => {
@@ -532,6 +537,7 @@ export const useNexus = create<NexusStore>()(
             timetable: parsedTimetable?.ok ? parsedTimetable.data : cur.timetable,
             chat: data.chat ?? cur.chat,
             celebrated: data.celebrated ?? cur.celebrated,
+            streakTickedOn: typeof data.streakTickedOn === 'string' ? data.streakTickedOn : cur.streakTickedOn ?? null,
             friends: Array.isArray(data.friends) ? data.friends : cur.friends,
           });
           return { ok: true };

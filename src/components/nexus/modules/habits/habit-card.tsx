@@ -174,9 +174,11 @@ export default function HabitCard({ habit, records, onEdit }: HabitCardProps) {
                 style={done ? { backgroundColor: habit.color } : undefined}
               >
                 {done ? (
-                  <Check className="h-3.5 w-3.5 text-background" aria-hidden="true" />
+                  <span key="done" className="nxs-pop">
+                    <Check className="h-3.5 w-3.5 text-background" aria-hidden="true" />
+                  </span>
                 ) : (
-                  <span className="text-[9px] font-medium">{WEEKDAYS[(parseKey(k).getDay() + 6) % 7][0]}</span>
+                  <span key="todo" className="text-[9px] font-medium">{WEEKDAYS[(parseKey(k).getDay() + 6) % 7][0]}</span>
                 )}
               </button>
             );

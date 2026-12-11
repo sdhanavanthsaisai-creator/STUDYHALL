@@ -6,9 +6,9 @@
 // derived transform from elapsed seconds — there is no animation loop, and
 // reduced motion simply removes the one-second easing.
 
-import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { ClockStyle } from '@/lib/nexus/types';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
 const SIZE = 320;
 const C = SIZE / 2;
@@ -52,15 +52,10 @@ export default function FocusClock({
   style?: ClockStyle;
   className?: string;
 }) {
-  const [reduced, setReduced] = useState(false);
-
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReduced(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
+  // One source of truth: the app level, already capped by the OS preference.
+  const mode = useEffectiveMotion();
+  const reduced = mode === 'off';
+  const live = mode === 'full' && running && !paused;
 
   const total = Math.max(1, referenceMinutes * 60);
   const progress = Math.min(1, elapsedSeconds / total);
@@ -76,8 +71,15 @@ export default function FocusClock({
       aria-hidden="true"
       focusable="false"
     >
-      {/* ambient halo */}
-      <circle cx={C} cy={C} r={156} fill="url(#focus-halo)" opacity={running ? 0.9 : 0.55} />
+      {/* ambient halo — breathes only while the block is live */}
+      <circle
+        cx={C}
+        cy={C}
+        r={156}
+        fill="url(#focus-halo)"
+        opacity={running ? 0.9 : 0.55}
+        className={cn(live && 'nxs-dial-breathe')}
+      />
 
       {/* outer bezel */}
       {!minimal && (
