@@ -404,7 +404,7 @@ const OWNER_LINES: string[] = [
 
 const OWNER_IDS = OWNER_LINES.map((_, index) => `owner-cookie-${index}`);
 
-export type UnderDevFeature = 'friends' | 'voice';
+export type UnderDevFeature = 'friends' | 'voice' | 'lecture';
 
 const UNDER_DEV: Record<UnderDevFeature, { region: string; text: string; detail: string }> = {
   friends: {
@@ -416,6 +416,11 @@ const UNDER_DEV: Record<UnderDevFeature, { region: string; text: string; detail:
     region: 'Voice mode',
     text: 'Voice mode is under development — donate to the owner so he builds it faster.',
     detail: 'Commands already work offline with no key. The tip is optional.',
+  },
+  lecture: {
+    region: 'Lecture Mode',
+    text: 'Lecture Mode is under development — donate to the owner so he builds it faster.',
+    detail: 'Watch a YouTube lecture here and ask the coach about that moment. The tip is optional.',
   },
 };
 

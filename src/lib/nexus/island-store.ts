@@ -9,6 +9,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useNexus } from './store';
 import { todayKey } from './utils';
+import { hapticPulse } from './feedback';
 
 export type IslandModule = 'timer' | 'stats' | 'music';
 export type PomoPhase = 'idle' | 'focus' | 'break' | 'longBreak';
@@ -178,8 +179,8 @@ export const useIsland = create<IslandState>()(
             energy: 4,
             tags: ['pomodoro'],
           });
-          // Haptic pattern (mobile browsers) — two short + one long pulse.
-          try { navigator.vibrate?.([110, 60, 110, 60, 220]); } catch { /* unsupported */ }
+          // A finished focus block gets the success beat, through the shared guard.
+          hapticPulse('success');
           const cycles = pomo.cycles + 1;
           const isLong = cycles % 4 === 0;
           if (pomo.autoStartBreak) {

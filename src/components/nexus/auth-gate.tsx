@@ -20,6 +20,7 @@ import { buildSeed } from '@/lib/nexus/seed';
 import { applyThemeToDocument } from '@/lib/nexus/themes';
 import { acceptedCurrentPolicy } from '@/lib/legal/config';
 import { withFeelDefaults } from '@/lib/nexus/motion';
+import { withEggDefaults } from '@/lib/nexus/easter-eggs';
 
 type GateStatus = 'checking' | 'auth' | 'policy' | 'onboarding' | 'ready';
 
@@ -165,6 +166,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             geminiKey: deviceKeys?.geminiKey ?? '',
             openaiKey: deviceKeys?.openaiKey ?? '',
           }),
+          easterEggs: withEggDefaults(payload.easterEggs),
         });
         revisionRef.current = String(cloudRow.revision);
         dirtyRef.current = false;

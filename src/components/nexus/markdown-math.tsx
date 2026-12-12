@@ -17,34 +17,7 @@ import remarkBreaks from 'remark-breaks';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { cn } from '@/lib/utils';
-
-/** `$5 and $6` is money, not math: escape a dollar sign that opens a number. */
-const CURRENCY_DOLLAR = /(?<!\\)\$(?=\d)/g;
-function protectCurrency(text: string): string {
-  return text.replace(CURRENCY_DOLLAR, '\\$');
-}
-
-// remark-math only knows `$…$` and `$$…$$`. Some content uses the LaTeX
-// delimiters `\(…\)` (inline) and `\[…\]` (display). Turn those into dollar
-// form so one parser handles both styles.
-const INLINE_DELIMITED = /\\\(([\s\S]*?)\\\)/g;
-const DISPLAY_DELIMITED = /\\\[([\s\S]*?)\\\]/g;
-
-/** Leave code alone: a fence or an inline span may contain `\(` as text. */
-function mapOutsideCode(text: string, fn: (chunk: string) => string): string {
-  return text
-    .split(/(^```[\s\S]*?^```)/m)
-    .map((part) => (part.startsWith('```') ? part : part.split(/(`[^`\n]*`)/).map((s) => (s.startsWith('`') ? s : fn(s))).join('')))
-    .join('');
-}
-
-function normalizeLatexDelimiters(text: string): string {
-  return mapOutsideCode(text, (chunk) =>
-    chunk
-      .replace(DISPLAY_DELIMITED, (_m, body: string) => `\n\n$$\n${body.trim()}\n$$\n\n`)
-      .replace(INLINE_DELIMITED, (_m, body: string) => `$${body.trim()}$`),
-  );
-}
+import { prepareMathText } from '@/lib/nexus/math-text';
 
 // A display formula is centred with a 1em margin by KaTeX; tighten it for a
 // chat bubble and let a wide one scroll instead of overflowing the card.
@@ -57,7 +30,7 @@ export function MarkdownMath({ content, className }: { content: string; classNam
         remarkPlugins={[remarkMath, remarkGfm, remarkBreaks]}
         rehypePlugins={[rehypeKatex]}
       >
-        {normalizeLatexDelimiters(protectCurrency(content))}
+        {prepareMathText(content)}
       </ReactMarkdown>
     </div>
   );

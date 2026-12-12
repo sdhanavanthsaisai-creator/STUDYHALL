@@ -10,6 +10,9 @@ import { EChart, baseTooltip, useChartTheme } from './echarts-wrapper';
 import { RANGE_KEYS, RANGE_LABELS, downloadCSV, type RangeKey, clamp } from '@/lib/nexus/utils';
 import type { EChartsOption } from 'echarts';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
+import { MODULE_NAV } from '@/lib/nexus/constants';
+import { eggForModule } from '@/lib/nexus/easter-eggs';
+import { useEggTaps } from './easter-egg';
 
 // ─── Module header ────────────────────────────────────────────────────────────
 export function ModuleHeader({
@@ -20,13 +23,21 @@ export function ModuleHeader({
   subtitle?: string;
   actions?: ReactNode;
 }) {
+  // The page logo is also a secret: five quick taps open the module's egg.
+  const moduleId = MODULE_NAV.find((m) => m.label === title)?.id;
+  const onEggTap = useEggTaps(moduleId ? eggForModule(moduleId) : null);
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex items-center gap-3">
         {Icon && (
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary glow-soft">
+          <button
+            type="button"
+            onClick={onEggTap}
+            aria-label={`${title} logo`}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary glow-soft transition-transform duration-150 active:scale-95"
+          >
             <Icon className="h-5 w-5" aria-hidden="true" />
-          </span>
+          </button>
         )}
         <div>
           <h1 className="text-lg font-semibold tracking-tight md:text-xl">{title}</h1>

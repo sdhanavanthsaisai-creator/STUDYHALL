@@ -73,15 +73,21 @@ interface SupportFormProps {
   youpiAvailable?: boolean;
   /** Razorpay credentials are present, so cards and net banking can be offered. */
   razorpayAvailable?: boolean;
+  /** Amount carried over from the in-app supporter hub (`/support?amount=199`). */
+  initialAmount?: number;
 }
 
 export default function SupportForm({
   youpiAvailable = false,
   razorpayAvailable = true,
+  initialAmount,
 }: SupportFormProps) {
-  const [presetId, setPresetId] = useState<string>(CONTRIBUTION.presets[1].id);
-  const [custom, setCustom] = useState('');
-  const [useCustom, setUseCustom] = useState(false);
+  // A carried amount wins: a matching preset is selected, anything else fills
+  // the custom field, so the number the student picked is the number they pay.
+  const carriedPreset = CONTRIBUTION.presets.find((p) => p.amountInr === initialAmount);
+  const [presetId, setPresetId] = useState<string>(carriedPreset?.id ?? CONTRIBUTION.presets[1].id);
+  const [custom, setCustom] = useState(initialAmount && !carriedPreset ? String(initialAmount) : '');
+  const [useCustom, setUseCustom] = useState(Boolean(initialAmount && !carriedPreset));
   const [method, setMethod] = useState<Method>(youpiAvailable ? 'youpi' : 'razorpay');
   const [paidWith, setPaidWith] = useState<Method>(youpiAvailable ? 'youpi' : 'razorpay');
   const [status, setStatus] = useState<Status>('idle');

@@ -50,6 +50,8 @@ function Button({
   return (
     <Comp
       data-slot="button"
+      // Filled buttons get the one-pass specular sweep; quiet variants stay flat.
+      data-sheen={variant === undefined || variant === 'default' ? '' : undefined}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

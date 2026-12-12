@@ -57,13 +57,6 @@ export function RollingNumber({
       {text.split('').map((char, index) => {
         // Key by place from the right, so a tens column survives 9 → 10.
         const place = text.length - index;
-        if (!/\d/.test(char)) {
-          return (
-            <span key={`sep-${place}`} aria-hidden="true" className="inline-block">
-              {char}
-            </span>
-          );
-        }
         return (
           <span
             key={place}

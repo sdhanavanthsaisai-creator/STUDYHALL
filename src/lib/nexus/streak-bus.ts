@@ -37,33 +37,21 @@ function clearTimerNow() {
   }
 }
 
-export function clearStreakTick(): void {
-  clearTimerNow();
-  if (!current) return;
-  current = null;
-  notify();
-}
-
-export function emitStreakTick(input: Omit<StreakTickEvent, 'seq'>): StreakTickEvent {
+export function emitStreakTick(input: Omit<StreakTickEvent, 'seq'>): void {
   clearTimerNow();
   seq += 1;
+
+  // A hidden tab must not hold a decorative timer, and must not queue the
+  // celebration either: the user did not see it, and a replay on focus is noise.
+  if (typeof document !== 'undefined' && document.hidden) return;
+
   current = { ...input, seq };
   notify();
-
-  // A hidden tab must not hold a decorative timer. It also must not queue the
-  // celebration: the user did not see it, and replays on focus would be noise.
-  if (typeof document !== 'undefined' && document.hidden) {
-    clearStreakTick();
-    return { ...current, seq };
-  }
-
   clearTimer = setTimeout(() => {
     clearTimer = null;
     current = null;
     notify();
   }, STREAK_TICK_MS);
-
-  return { ...current, seq };
 }
 
 export function subscribeStreakTick(listener: () => void): () => void {

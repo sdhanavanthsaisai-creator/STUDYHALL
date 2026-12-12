@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Textarea } from '@/components/ui/textarea';
 import { useNexus, useUI } from '@/lib/nexus/store';
+import { useEggTaps } from './easter-egg';
 import { MarkdownMath } from './markdown-math';
 import { buildAiStats, mockCoachReply } from '@/lib/nexus/ai-context';
 import { cn } from '@/lib/utils';
@@ -48,11 +49,18 @@ function Markdown({ content }: { content: string }) {
 }
 
 function EmptyChatState() {
+  // Five quick taps on the spark are a hidden discovery.
+  const onEggTap = useEggTaps('ai-coach');
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-      <span className="glow-soft flex h-14 w-14 items-center justify-center rounded-2xl bg-foreground/[0.08] text-foreground">
+      <button
+        type="button"
+        onClick={onEggTap}
+        aria-label="Study Hall Coach logo"
+        className="glow-soft flex h-14 w-14 items-center justify-center rounded-2xl bg-foreground/[0.08] text-foreground transition-transform duration-150 active:scale-95"
+      >
         <Sparkles className="h-6 w-6" aria-hidden="true" />
-      </span>
+      </button>
       <div>
         <p className="text-sm font-semibold">Meet Study Hall Coach</p>
         <p className="mt-1 text-xs text-muted-foreground">A coach that actually knows your live stats.</p>
@@ -62,6 +70,9 @@ function EmptyChatState() {
         <li className="flex items-start gap-2"><span className="text-primary" aria-hidden="true">•</span> Build tomorrow&rsquo;s study plan around your targets</li>
         <li className="flex items-start gap-2"><span className="text-primary" aria-hidden="true">•</span> Suggest focus, habit and DSA improvements</li>
       </ul>
+      <p className="mt-2 max-w-[19rem] rounded-md border border-border/60 bg-muted/40 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+        Study Hall Coach is still in development, so it may make mistakes. Check its advice before you use it.
+      </p>
     </div>
   );
 }

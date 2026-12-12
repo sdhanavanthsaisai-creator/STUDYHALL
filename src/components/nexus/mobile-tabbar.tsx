@@ -9,7 +9,7 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  BookOpenCheck, Flame, LayoutDashboard, ListChecks, Lock, MoreHorizontal,
+  BookOpenCheck, Flame, Heart, LayoutDashboard, ListChecks, Lock, MoreHorizontal,
   Plus, Sparkles, Timer, X, type LucideIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,6 +18,7 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import type { ModuleId } from '@/lib/nexus/types';
 import { MODULE_GROUPS, NAV_MODULES, moduleMeta } from '@/lib/nexus/constants';
 import { NAV_ICONS } from './nav-icons';
+import { openSupporterHub } from './donate-dialog';
 
 const TAB_IDS: ModuleId[] = ['dashboard', 'tracker', 'tasks', 'analytics'];
 
@@ -35,6 +36,7 @@ export default function MobileTabBar() {
   const setActive = useUI((s) => s.setActiveModule);
   const [moreOpen, setMoreOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
+
   const dsaActive = useNexus((s) => s.dsaActive);
   const allTasks = useNexus((s) => s.tasks);
   const pendingTasks = useMemo(() => allTasks.filter((t) => t.status !== 'done').length, [allTasks]);
@@ -227,6 +229,23 @@ export default function MobileTabBar() {
                     <Sparkles className="h-5 w-5" aria-hidden="true" />
                     <span className="text-[11px] font-medium leading-tight">AI Coach</span>
                     <span className="text-[9px] leading-tight text-muted-foreground">Study coach</span>
+                  </motion.button>
+                </li>
+                <li>
+                  <motion.button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      // One shared hub instance, hosted by the app shell.
+                      openSupporterHub();
+                    }}
+                    whileTap={{ scale: 0.95 }}
+                    aria-label="Donate — support the features still in development"
+                    className="glass flex min-h-[72px] w-full flex-col items-center justify-center gap-1 rounded-2xl px-2 py-3 text-center"
+                  >
+                    <Heart className="h-5 w-5" aria-hidden="true" />
+                    <span className="text-[11px] font-medium leading-tight">Donate</span>
+                    <span className="text-[9px] leading-tight text-muted-foreground">What is coming</span>
                   </motion.button>
                 </li>
               </ul>

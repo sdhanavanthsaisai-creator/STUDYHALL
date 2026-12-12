@@ -35,6 +35,8 @@ import PopupHost from './popup-host';
 import WhatsNew from './whats-new';
 import MotionDirector from './motion-director';
 import StreakProvider from './streak-provider';
+import EasterEggHost from './easter-egg';
+import { SupporterHubHost } from './donate-dialog';
 import { applyThemeToDocument, isDarkTheme } from '@/lib/nexus/themes';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
@@ -187,6 +189,8 @@ export default function NexusApp() {
       <DynamicIsland />
       <MotionDirector />
       <StreakProvider />
+      <EasterEggHost />
+      <SupporterHubHost />
       <Toaster position="bottom-right" richColors closeButton theme={isDarkTheme(theme) ? 'dark' : 'light'} />
     </div>
   );

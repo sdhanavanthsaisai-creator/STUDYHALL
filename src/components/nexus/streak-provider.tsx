@@ -55,7 +55,7 @@ export default function StreakProvider() {
           primeAudio();
           clickTone(milestone ? 'success' : 'glass');
         }
-        if (s.settings.haptics) hapticPulse(milestone ? 'success' : 'light');
+        if (s.settings.haptics) hapticPulse(milestone ? 'milestone' : 'celebrate');
         emitStreakTick({
           date: today,
           count: streak.current,

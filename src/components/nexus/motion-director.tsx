@@ -71,7 +71,15 @@ export default function MotionDirector() {
         clickTone(intent === 'destructive' ? 'error' : target.dataset.press === 'tick' ? 'glass' : 'wood');
       }
       if (haptics) {
-        hapticPulse(intent === 'destructive' ? 'heavy' : intent === 'commit' ? 'medium' : 'light');
+        // Each intent gets its own beat, so the hand can tell a save from a
+        // delete without looking at the screen.
+        hapticPulse(
+          intent === 'destructive' ? 'error'
+            : intent === 'commit' ? 'medium'
+              : intent === 'toggle' ? 'toggle'
+                : intent === 'navigate' || intent === 'cancel' ? 'tap'
+                  : 'light',
+        );
       }
     };
 

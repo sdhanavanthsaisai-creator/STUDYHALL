@@ -56,20 +56,51 @@ export function clickTone(tone: FeedbackTone = 'wood'): void {
   osc.stop(now + spec.decay + 0.02);
 }
 
-export type HapticWeight = 'light' | 'medium' | 'heavy' | 'error' | 'success';
+/**
+ * Haptic vocabulary. Short single beats for presses, two-beat patterns for
+ * answers, and two longer signatures for the streak.
+ *
+ * A phone motor reads a number as one buzz in milliseconds, and an array as
+ * buzz · pause · buzz. Keep every beat under 30 ms: longer reads as a rattle,
+ * not as a tap.
+ */
+export type HapticWeight =
+  | 'tap' | 'light' | 'medium' | 'heavy'
+  | 'toggle' | 'success' | 'error' | 'celebrate' | 'milestone';
 
 const PATTERNS: Record<HapticWeight, number | number[]> = {
-  light: 8,
-  medium: 16,
+  tap: 5,
+  light: 9,
+  medium: 15,
   heavy: 26,
-  error: [18, 40, 18],
-  success: [10, 30, 14],
+  toggle: [7, 22, 7],
+  success: [9, 26, 13],
+  error: [16, 34, 16],
+  // The daily streak: a soft beat, a lift, then a settle.
+  celebrate: [10, 42, 14, 48, 24],
+  // A milestone day: the same shape, one beat longer.
+  milestone: [12, 30, 12, 30, 12, 64, 34],
 };
 
+let lastWeight: HapticWeight | null = null;
+let lastAt = 0;
+
+/**
+ * One pulse. Silent on devices without a vibration motor (iOS Safari, desktop),
+ * in a hidden tab, and when the same pulse repeats inside 45 ms — a chip inside
+ * a card must not buzz twice for one press.
+ */
 export function hapticPulse(weight: HapticWeight = 'light'): void {
-  if (typeof navigator === 'undefined') return;
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  if (typeof document !== 'undefined' && document.hidden) return;
+
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (weight === lastWeight && now - lastAt < 45) return;
+  lastWeight = weight;
+  lastAt = now;
+
   try {
-    navigator.vibrate?.(PATTERNS[weight]);
+    navigator.vibrate(PATTERNS[weight]);
   } catch {
     /* no haptics available */
   }

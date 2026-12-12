@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight, Braces, CircleHelp, FileText, GraduationCap, LogOut, Palette, Pencil, Plus, RotateCcw, Settings2,
-  SlidersHorizontal, Trash2, TriangleAlert, User,
+  SlidersHorizontal, Trash2, TriangleAlert, Trophy, User,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Settings, Subject, SubjectCategory } from '@/lib/nexus/types';
@@ -13,12 +13,14 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import { CATEGORY_META, INK_VARS, moduleMeta } from '@/lib/nexus/constants';
 import { clamp } from '@/lib/nexus/utils';
 import { ModuleHeader } from '../ui-bits';
+import { EGG_DEFS, EGG_FLAIRS, EGG_TOTAL, withEggDefaults } from '@/lib/nexus/easter-eggs';
 import MoodCard from './settings-mood';
 import PersonalizationCard from './settings-personalization';
 import { useAccountSession } from '../account-context';
 import AiCard from './settings-ai-card';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { hapticPulse } from '@/lib/nexus/feedback';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
@@ -244,13 +246,30 @@ function FeelCard() {
       <div className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
         <div className="min-w-0">
           <p className="text-xs font-medium">Haptics</p>
-          <p className="text-[11px] text-muted-foreground">A light tap on press, heavier for destructive actions.</p>
+          <p className="text-[11px] text-muted-foreground">
+            A short beat per press: light for taps, two beats for a save, three for a delete, and a
+            longer pattern when the daily streak lands. Phones with a vibration motor only.
+          </p>
         </div>
-        <Switch
-          checked={settings.haptics}
-          onCheckedChange={(v) => setSetting({ haptics: v })}
-          aria-label="Toggle haptics"
-        />
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 rounded-lg px-2 text-[11px]"
+            onClick={() => {
+              hapticPulse('success');
+              toast.info('Haptics test', { description: 'A phone with a vibration motor buzzes twice.' });
+            }}
+          >
+            Test
+          </Button>
+          <Switch
+            checked={settings.haptics}
+            onCheckedChange={(v) => setSetting({ haptics: v })}
+            aria-label="Toggle haptics"
+          />
+        </div>
       </div>
 
       <Button asChild variant="outline" size="sm" className="w-full rounded-xl text-xs">
@@ -288,6 +307,73 @@ function PreferencesCard() {
           onCheckedChange={(v) => setSetting({ reduce3d: v })}
           aria-label="Toggle reduced 3D motion"
         />
+      </div>
+    </CardShell>
+  );
+}
+
+// ─── Explorer (hidden discoveries) ─────────────────———————————————
+function ExplorerCard() {
+  const raw = useNexus((s) => s.easterEggs);
+  const setEquippedFlair = useNexus((s) => s.setEquippedFlair);
+  const eggs = withEggDefaults(raw);
+  const found = eggs.discoveredIds.length;
+
+  return (
+    <CardShell icon={Trophy} title="Explorer" hint="Hidden secrets & rewards">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs font-medium">{found} / {EGG_TOTAL} hidden secrets found</p>
+        <span className="font-mono text-xs text-muted-foreground">{eggs.xp} XP</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={found} aria-valuemin={0} aria-valuemax={EGG_TOTAL}>
+        <div className="h-full rounded-full bg-foreground/70 transition-all duration-700" style={{ width: `${Math.round((found / EGG_TOTAL) * 100)}%` }} />
+      </div>
+
+      <ul className="space-y-1">
+        {EGG_DEFS.map((egg) => {
+          const unlocked = eggs.discoveredIds.includes(egg.id);
+          return (
+            <li key={egg.id} className="flex items-start gap-2 text-[11px]">
+              <span aria-hidden="true" className={cn('mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full', unlocked ? 'bg-foreground' : 'bg-muted-foreground/30')} />
+              <span className="min-w-0">
+                <span className={cn('font-medium', !unlocked && 'text-muted-foreground')}>{unlocked ? egg.title : 'Hidden secret'}</span>
+                <span className="text-muted-foreground"> · {egg.feature}</span>
+                {unlocked && <span className="block text-muted-foreground">{egg.secret}</span>}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div>
+        <p className="mb-1.5 text-xs font-medium">Frame for your streak pill</p>
+        <div className="flex flex-wrap gap-1.5">
+          {EGG_FLAIRS.map((f) => {
+            const locked = f.id !== 'none' && !eggs.grandRewardUnlocked;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                disabled={locked}
+                data-flair={f.id === 'none' ? undefined : f.id}
+                onClick={() => setEquippedFlair(f.id)}
+                aria-pressed={eggs.equippedFlair === f.id}
+                className={cn(
+                  'rounded-lg border border-border/60 px-2.5 py-1.5 text-[11px] font-medium transition-colors',
+                  locked ? 'cursor-not-allowed opacity-40' : 'hover:bg-muted/50',
+                  eggs.equippedFlair === f.id && 'bg-muted',
+                )}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          {eggs.grandRewardUnlocked
+            ? 'Pick any frame. It is saved with your workspace and synced like every other setting.'
+            : 'Find all eight secrets to unlock the Founder’s Gold, Holo and Neon frames.'}
+        </p>
       </div>
     </CardShell>
   );
@@ -655,6 +741,7 @@ export default function SettingsModule() {
         <AppearanceCard />
         <FeelCard />
         <PreferencesCard />
+        <ExplorerCard />
         <MoodCard />
         <AiCard />
         <DsaCard />

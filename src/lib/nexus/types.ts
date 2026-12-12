@@ -275,6 +275,20 @@ export interface Settings {
   haptics: boolean;
 }
 
+// ─── Hidden feature discoveries (easter eggs) ────────────────────────────────
+/** Visual frame a completed explorer can wear on the streak pill. */
+export type EggFlair = 'none' | 'gold' | 'holo' | 'neon';
+
+export interface EasterEggProgress {
+  /** Feature ids already discovered, e.g. ['habits', 'focus']. */
+  discoveredIds: string[];
+  /** +50 per discovery, +250 for finding every one. */
+  xp: number;
+  grandRewardUnlocked: boolean;
+  equippedFlair: EggFlair;
+  lastDiscoveredAt?: string;
+}
+
 /** The full persisted data shape. */
 export interface NexusData {
   profile: UserProfile;
@@ -308,6 +322,8 @@ export interface NexusData {
    * truth; this is a cache of the last confirmed save.
    */
   onboarding?: OnboardingPlan;
+  /** Hidden-feature discoveries, XP and the founder flair. */
+  easterEggs: EasterEggProgress;
 }
 
 /** Compact stats snapshot sent to the AI coach. */

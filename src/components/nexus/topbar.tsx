@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import {
-  Search, Bell, Sparkles, Menu, Sun, Moon, MonitorSmartphone, Mic,
+  Search, Bell, Sparkles, Menu, Sun, Moon, MonitorSmartphone,
   Palette, AlertTriangle, CalendarClock, CircleHelp, type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -17,7 +17,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { NavList } from './sidebar';
-import StreakPill from './streak-pill';
+import StreakPopover from './streak-popover';
+import StreakAnnouncer from './motion/streak-announcer';
 
 const THEME_OPTIONS: { id: ThemeId; label: string; icon: LucideIcon }[] = [
   { id: 'dark', label: 'Obsidian Cyber Glass', icon: Moon },
@@ -43,8 +44,6 @@ export default function Topbar() {
   const setMobileNavOpen = useUI((s) => s.setMobileNavOpen);
   const activeModule = useUI((s) => s.activeModule);
 
-  const streakCount = useMemo(() => computeStreak(dailyLogs).current, [dailyLogs]);
-  const todayMinutes = useMemo(() => dayTotalMinutes(dailyLogs[todayKey()]), [dailyLogs]);
 
   const notifications = useMemo<Notification[]>(() => {
     const today = todayKey();
@@ -70,7 +69,7 @@ export default function Topbar() {
   const moduleLabel = moduleMeta(activeModule).label;
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-0 px-3 md:glass md:border-x-0 md:border-t-0 md:px-5 max-md:pt-[env(safe-area-inset-top,0px)] max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-1 max-sm:pb-1.5">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-0 px-3 md:glass md:border-x-0 md:border-t-0 md:px-5 max-md:pt-[env(safe-area-inset-top,0px)]">
       {/* Mobile nav */}
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <SheetTrigger asChild>
@@ -110,29 +109,16 @@ export default function Topbar() {
         className="hidden min-w-0 flex-1 items-center justify-center px-2 md:flex"
       />
 
-      {/* Phones get one search button here; from sm up the ⌘K chip below replaces it. */}
-      <div className="ml-auto flex items-center gap-1 sm:hidden">
-        {/* Phones had no visible way into voice — it lived behind ⌘K and a mic
-            inside the AI drawer. One tap here opens the same panel. */}
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => window.dispatchEvent(new CustomEvent('nexus:voice-open'))}
-          aria-label="Voice command — add to your schedule by speaking"
-        >
-          <Mic className="h-4.5 w-4.5" aria-hidden="true" />
-        </Button>
-        <Button variant="ghost" size="icon" onClick={() => setPaletteOpen(true)} aria-label="Search and commands">
-          <Search className="h-4.5 w-4.5" aria-hidden="true" />
-        </Button>
+      {/* Streak pill — the primary streak animation (flame, digits, ring).
+          On phones the row is menu, island, pill: the island needs the width,
+          and search and voice are in the nav sheet and the ⌘K palette. */}
+      <div className="ml-auto flex shrink-0">
+        <StreakPopover />
       </div>
+      <StreakAnnouncer />
 
-      {/* Right-hand utilities. On phones the island capsule owns the middle of
-          the bar and the mic/search pair owns the right edge, so this cluster
-          drops its buttons there and keeps only the streak pill — the primary
-          streak animation — on a slim second line. */}
-      <div className="flex shrink-0 items-center gap-1 max-sm:order-last max-sm:w-full">
-        <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="How Study Hall works" className="shrink-0 max-sm:hidden">
+      <div className="flex shrink-0 items-center gap-1 max-sm:hidden">
+        <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="How Study Hall works" className="shrink-0">
           <CircleHelp className="h-4.5 w-4.5" aria-hidden="true" />
         </Button>
         {/* Compact glass search trigger (lg+ — the slot and cluster come first) */}
@@ -148,14 +134,11 @@ export default function Topbar() {
           <span className="kbd">⌘K</span>
         </motion.button>
 
-        {/* Streak pill — the primary streak animation (flame, digits, ring). */}
-        <StreakPill count={streakCount} todayMinutes={todayMinutes} />
-
         {/* Notifications */}
         <Popover>
           <PopoverTrigger asChild>
             <motion.div
-              className="inline-flex max-sm:hidden"
+              className="inline-flex"
               whileTap={{ scale: 0.9 }}
               transition={{ type: 'spring', stiffness: 400, damping: 25 }}
             >
@@ -227,7 +210,7 @@ export default function Topbar() {
 
         {/* AI Coach */}
         <motion.div
-          className="rounded-xl max-sm:hidden"
+          className="rounded-xl"
           whileHover={{ scale: 1.04, transition: { type: 'spring', stiffness: 400, damping: 25 } }}
           whileTap={{ scale: 0.96, transition: { type: 'spring', stiffness: 400, damping: 25 } }}
           animate={{

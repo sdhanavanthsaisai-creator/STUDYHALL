@@ -4,11 +4,12 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useEffect, useState } from 'react';
 import type {
-  ChatMessage, DailyLog, ExamEvent, Friend, Habit, HabitRecords, ID, ModuleId, NexusData, Note,
-  Project, Recurrence, Settings, StudySession, Subject, SubjectCategory,
-  Subtask, Task, TaskArea, TaskPriority, TaskStatus, TimetableCategory, TimetableDay,
-  TimetableEvent, TimetableSettings, UserProfile,
+  ChatMessage, DailyLog, EasterEggProgress, EggFlair, ExamEvent, Friend, Habit, HabitRecords, ID,
+  ModuleId, NexusData, Note, Project, Recurrence, Settings, Skill, StudySession, Subject,
+  SubjectCategory, Subtask, Task, TaskArea, TaskPriority, TaskStatus, TimetableCategory,
+  TimetableDay, TimetableEvent, TimetableSettings, UserProfile,
 } from './types';
+import { EGG_GRAND_XP, EGG_IDS, EGG_TOTAL, EGG_XP, emptyEasterEggs, withEggDefaults } from './easter-eggs';
 import { buildSeed, buildTimetableSeed } from './seed';
 import { INK_VARS, DASHBOARD_WIDGETS_DEFAULT, POPUP_DEFAULTS } from './constants';
 import { parseTimetableImport } from './timetable';
@@ -48,6 +49,7 @@ export interface NexusStore extends NexusData {
   updateHabit: (id: ID, patch: Partial<Habit>) => void;
   deleteHabit: (id: ID) => void;
   toggleHabitDate: (habitId: ID, date: string) => void;
+  addSkill: (input: Partial<Skill> & { name: string }) => void;
   updateSkill: (id: ID, patch: Partial<NexusData['skills'][number]>) => void;
   addProject: (input: Partial<Project> & { name: string }) => void;
   updateProject: (id: ID, patch: Partial<Project>) => void;
@@ -82,6 +84,9 @@ export interface NexusStore extends NexusData {
   celebrate: (milestone: number) => void;
   /** Claim the daily streak tick for a local date key (idempotent). */
   markStreakTick: (date: string) => void;
+  /** Record a hidden feature discovery once; later calls are no-ops. */
+  discoverEgg: (id: string) => void;
+  setEquippedFlair: (flair: EggFlair) => void;
   importData: (json: unknown) => { ok: boolean; error?: string };
   resetToSeed: () => void;
   clearAllData: () => void;
@@ -104,6 +109,7 @@ const emptyState: NexusData = {
   timetable: { ...buildTimetableSeed(), events: [] },
   dsaActive: false, dsaTopics: [], chat: [], celebrated: [], friends: [],
   streakTickedOn: null,
+  easterEggs: emptyEasterEggs(),
 };
 
 export const useNexus = create<NexusStore>()(
@@ -187,6 +193,7 @@ export const useNexus = create<NexusStore>()(
           createdAt: new Date().toISOString(),
         };
         set((s) => ({ sessions: [session, ...s.sessions] }));
+        get().discoverEgg('focus');
         // also merge minutes into the daily log so tracker & analytics stay in sync
         get().setDayMinutes(session.date, session.subjectId, (get().dailyLogs[session.date]?.minutes?.[session.subjectId] ?? 0) + session.durationMin);
         return session;
@@ -252,6 +259,7 @@ export const useNexus = create<NexusStore>()(
             ],
           }));
         }
+        get().discoverEgg('tasks');
       },
       reopenTask: (id) =>
         set((s) => ({
@@ -294,15 +302,30 @@ export const useNexus = create<NexusStore>()(
           const { [id]: _drop, ...restRecords } = s.habitRecords;
           return { habits: s.habits.filter((x) => x.id !== id), habitRecords: restRecords };
         }),
-      toggleHabitDate: (habitId, date) =>
+      toggleHabitDate: (habitId, date) => {
         set((s) => {
           const rec = { ...(s.habitRecords[habitId] ?? {}) };
           if (rec[date]) delete rec[date];
           else rec[date] = true;
           return { habitRecords: { ...s.habitRecords, [habitId]: rec } };
-        }),
+        });
+        if (get().habitRecords[habitId]?.[date]) get().discoverEgg('habits');
+      },
 
       // ── skills & projects ──
+      addSkill: (input) =>
+        set((s) => ({
+          skills: [
+            ...s.skills,
+            {
+              id: uid(), name: input.name, color: input.color ?? 'var(--primary)',
+              status: input.status ?? 'active', currentLevel: input.currentLevel ?? 0,
+              targetLevel: input.targetLevel ?? 100, weeklyHoursGoal: input.weeklyHoursGoal ?? 5,
+              nextMilestone: input.nextMilestone ?? '', resources: input.resources ?? '',
+              notes: input.notes ?? '', targetDate: input.targetDate ?? null,
+            },
+          ],
+        })),
       updateSkill: (id, patch) =>
         set((s) => ({ skills: s.skills.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
       addProject: (input) =>
@@ -334,6 +357,7 @@ export const useNexus = create<NexusStore>()(
           updatedAt: new Date().toISOString(),
         };
         set((s) => ({ notes: [note, ...s.notes] }));
+        get().discoverEgg('notes');
         return note;
       },
       updateNote: (id, patch) =>
@@ -395,6 +419,7 @@ export const useNexus = create<NexusStore>()(
           createdAt: new Date().toISOString(),
         };
         set((s) => ({ timetable: { ...s.timetable, events: [...s.timetable.events, event] } }));
+        get().discoverEgg('timetable');
         return event;
       },
       updateTimetableEvent: (id, patch) =>
@@ -499,15 +524,39 @@ export const useNexus = create<NexusStore>()(
       deleteFriend: (id) => set((s) => ({ friends: s.friends.filter((f) => f.id !== id) })),
 
       // ── chat ──
-      addChat: (msg) =>
+      addChat: (msg) => {
         set((s) => ({
           chat: [...s.chat, { id: uid(), ts: msg.ts ?? Date.now(), role: msg.role, content: msg.content, provider: msg.provider }],
-        })),
+        }));
+        if (msg.role === 'user') get().discoverEgg('ai-coach');
+      },
       clearChat: () => set({ chat: [] }),
       celebrate: (milestone) =>
         set((s) => ({ celebrated: s.celebrated.includes(milestone) ? s.celebrated : [...s.celebrated, milestone] })),
       markStreakTick: (date) =>
         set((s) => (s.streakTickedOn === date ? s : { streakTickedOn: date })),
+      discoverEgg: (id) => {
+        if (!EGG_IDS.includes(id)) return;
+        const current: EasterEggProgress = withEggDefaults(get().easterEggs);
+        if (current.discoveredIds.includes(id)) return;
+        const discoveredIds = [...current.discoveredIds, id];
+        const grand = discoveredIds.length >= EGG_TOTAL && !current.grandRewardUnlocked;
+        set({
+          easterEggs: {
+            discoveredIds,
+            xp: current.xp + EGG_XP + (grand ? EGG_GRAND_XP : 0),
+            grandRewardUnlocked: current.grandRewardUnlocked || grand,
+            equippedFlair: grand ? 'gold' : current.equippedFlair,
+            lastDiscoveredAt: new Date().toISOString(),
+          },
+        });
+        useUI.getState().revealEgg(id, grand);
+      },
+      setEquippedFlair: (flair) => {
+        const eggs = get().easterEggs;
+        if (flair !== 'none' && !eggs.grandRewardUnlocked) return;
+        set({ easterEggs: { ...eggs, equippedFlair: flair } });
+      },
 
       // ── data management ──
       importData: (json) => {
@@ -539,6 +588,7 @@ export const useNexus = create<NexusStore>()(
             celebrated: data.celebrated ?? cur.celebrated,
             streakTickedOn: typeof data.streakTickedOn === 'string' ? data.streakTickedOn : cur.streakTickedOn ?? null,
             friends: Array.isArray(data.friends) ? data.friends : cur.friends,
+            easterEggs: withEggDefaults(data.easterEggs ?? cur.easterEggs),
           });
           return { ok: true };
         } catch (e) {
@@ -551,7 +601,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 8,
+      version: 9,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -632,6 +682,10 @@ export const useNexus = create<NexusStore>()(
           s.settings.geminiKey = '';
           s.settings.openaiKey = '';
         }
+        if (version < 9) {
+          // v9 — hidden feature discoveries. Existing users start with none.
+          s.easterEggs = withEggDefaults(s.easterEggs);
+        }
         return s;
       },
       // The one place feel settings are filled in: every load of saved data
@@ -643,6 +697,7 @@ export const useNexus = create<NexusStore>()(
           ...current,
           ...saved,
           settings: withFeelDefaults({ ...current.settings, ...(saved.settings ?? {}) }),
+          easterEggs: withEggDefaults(saved.easterEggs),
         } as NexusStore;
       },
       partialize: (s) => {
@@ -684,6 +739,10 @@ interface UIStore {
   mobileNavOpen: boolean;
   paletteOpen: boolean;
   aiOpen: boolean;
+  /** The discovery card to show, if any. */
+  eggReveal: { id: string; grand: boolean } | null;
+  revealEgg: (id: string, grand: boolean) => void;
+  dismissEggReveal: () => void;
   helpOpen: boolean;
   timer: TimerState;
   setActiveModule: (m: UIStore['activeModule']) => void;
@@ -710,12 +769,21 @@ export const useUI = create<UIStore>((set, get) => ({
   mobileNavOpen: false,
   paletteOpen: false,
   aiOpen: false,
+  eggReveal: null,
+  revealEgg: (id, grand) => set({ eggReveal: { id, grand } }),
+  dismissEggReveal: () => set({ eggReveal: null }),
   helpOpen: false,
   timer: initialTimer,
-  setActiveModule: (m) => set({ activeModule: m, mobileNavOpen: false }),
+  setActiveModule: (m) => {
+    set({ activeModule: m, mobileNavOpen: false });
+    if (m === 'analytics' || m === 'reports') useNexus.getState().discoverEgg('reports');
+  },
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
   setMobileNavOpen: (v) => set({ mobileNavOpen: v }),
-  setPaletteOpen: (v) => set({ paletteOpen: v }),
+  setPaletteOpen: (v) => {
+    set({ paletteOpen: v });
+    if (v) useNexus.getState().discoverEgg('command');
+  },
   setAiOpen: (v) => set({ aiOpen: v }),
   setHelpOpen: (v) => set({ helpOpen: v }),
   startTimer: (subjectId) =>

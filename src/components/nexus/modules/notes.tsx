@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ExternalLink, Link2, NotebookPen, Pin, Plus, Search, Trash2,
+  Construction, ExternalLink, Link2, NotebookPen, Pin, Play, Plus, Search, Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Note, Resource } from '@/lib/nexus/types';
@@ -10,6 +10,15 @@ import { useNexus } from '@/lib/nexus/store';
 import { moduleMeta } from '@/lib/nexus/constants';
 import { ModuleHeader, EmptyState } from '../ui-bits';
 import { MarkdownMath } from '../markdown-math';
+import { WatchView, type WatchTarget } from '../watch-view';
+import UnderDevDonateBanner from '../under-dev-donate-banner';
+import { youTubeId } from '@/lib/nexus/youtube';
+
+/**
+ * Lecture Mode is not shipped yet: the player spike is built, but the real
+ * YouTube frame is unproven. Flip this to `true` to bring the Watch button back.
+ */
+const LECTURE_MODE_LIVE = false;
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -181,6 +190,7 @@ export default function NotesModule() {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [resourceOpen, setResourceOpen] = useState(false);
+  const [watching, setWatching] = useState<WatchTarget | null>(null);
   const [deletingResource, setDeletingResource] = useState<Resource | null>(null);
   const [confirmDeleteNote, setConfirmDeleteNote] = useState(false);
 
@@ -353,6 +363,7 @@ export default function NotesModule() {
                 <Plus className="h-3.5 w-3.5" /> Add Resource
               </Button>
             </div>
+            <UnderDevDonateBanner feature="lecture" />
             {resources.length === 0 ? (
               <EmptyState
                 icon={Link2}
@@ -381,7 +392,24 @@ export default function NotesModule() {
                       <span className="truncate">{r.url.replace(/^https?:\/\//, '')}</span>
                     </a>
                     {r.notes && <p className="line-clamp-2 text-[11px] text-muted-foreground">{r.notes}</p>}
-                    <div className="flex justify-end border-t border-border/50 pt-2">
+                    <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
+                      {/* A YouTube link will play here instead of in a new tab. */}
+                      {youTubeId(r.url) ? (
+                        LECTURE_MODE_LIVE ? (
+                          <Button
+                            variant="ghost" size="sm" className="h-7 gap-1 text-[11px] text-foreground hover:bg-foreground/[0.06]"
+                            onClick={() => setWatching({ videoId: youTubeId(r.url) as string, title: r.title, url: r.url })}
+                          >
+                            <Play className="h-3 w-3" /> Watch
+                          </Button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-[3px] text-[10px] text-muted-foreground">
+                            <Construction className="h-3 w-3" aria-hidden="true" /> Lecture Mode · coming soon
+                          </span>
+                        )
+                      ) : (
+                        <span />
+                      )}
                       <Button
                         variant="ghost" size="icon" className="h-7 w-7 text-foreground hover:bg-foreground/[0.06] hover:text-foreground"
                         onClick={() => setDeletingResource(r)}
@@ -399,6 +427,7 @@ export default function NotesModule() {
       </Tabs>
 
       {/* Dialogs */}
+      {LECTURE_MODE_LIVE && watching && <WatchView video={watching} onClose={() => setWatching(null)} />}
       {resourceOpen && <ResourceDialog onClose={() => setResourceOpen(false)} />}
       {deletingResource && (
         <AlertDialog open onOpenChange={(o) => !o && setDeletingResource(null)}>

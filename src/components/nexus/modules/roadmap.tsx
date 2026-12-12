@@ -45,21 +45,26 @@ const PROJECT_STATUS: Record<Project['status'], { label: string; cls: string }> 
 const hostOf = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/+$/, '');
 
 // ─── Skill edit dialog ────────────────────────────────────────────────────────
-function SkillDialog({ skill, onClose }: { skill: Skill; onClose: () => void }) {
+function SkillDialog({ skill, onClose }: { skill: Skill | null; onClose: () => void }) {
+  const addSkill = useNexus((s) => s.addSkill);
   const updateSkill = useNexus((s) => s.updateSkill);
-  const [name, setName] = useState(skill.name);
-  const [status, setStatus] = useState<Skill['status']>(skill.status);
-  const [current, setCurrent] = useState(skill.currentLevel);
-  const [target, setTarget] = useState(skill.targetLevel);
-  const [weeklyGoal, setWeeklyGoal] = useState(String(skill.weeklyHoursGoal));
-  const [milestone, setMilestone] = useState(skill.nextMilestone);
-  const [resources, setResources] = useState(skill.resources);
-  const [notes, setNotes] = useState(skill.notes);
-  const [targetDate, setTargetDate] = useState(skill.targetDate ?? '');
+  const [name, setName] = useState(skill?.name ?? '');
+  const [status, setStatus] = useState<Skill['status']>(skill?.status ?? 'active');
+  const [current, setCurrent] = useState(skill?.currentLevel ?? 0);
+  const [target, setTarget] = useState(skill?.targetLevel ?? 100);
+  const [weeklyGoal, setWeeklyGoal] = useState(String(skill?.weeklyHoursGoal ?? 5));
+  const [milestone, setMilestone] = useState(skill?.nextMilestone ?? '');
+  const [resources, setResources] = useState(skill?.resources ?? '');
+  const [notes, setNotes] = useState(skill?.notes ?? '');
+  const [targetDate, setTargetDate] = useState(skill?.targetDate ?? '');
 
   const save = () => {
-    const finalName = name.trim() || skill.name;
-    updateSkill(skill.id, {
+    const finalName = name.trim();
+    if (!finalName) {
+      toast.error('Give the skill a name first');
+      return;
+    }
+    const patch = {
       name: finalName,
       status,
       currentLevel: current,
@@ -69,8 +74,14 @@ function SkillDialog({ skill, onClose }: { skill: Skill; onClose: () => void }) 
       resources: resources.trim(),
       notes,
       targetDate: targetDate || null,
-    });
-    toast.success(`Skill "${finalName}" updated`);
+    };
+    if (skill) {
+      updateSkill(skill.id, patch);
+      toast.success(`Skill "${finalName}" updated`);
+    } else {
+      addSkill(patch);
+      toast.success(`Skill "${finalName}" added`);
+    }
     onClose();
   };
 
@@ -78,7 +89,7 @@ function SkillDialog({ skill, onClose }: { skill: Skill; onClose: () => void }) 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="slim-scroll max-h-[88vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Edit skill — {skill.name}</DialogTitle>
+          <DialogTitle>{skill ? `Edit skill — ${skill.name}` : 'Add skill'}</DialogTitle>
           <DialogDescription>Progress, weekly goal and learning resources.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -141,7 +152,7 @@ function SkillDialog({ skill, onClose }: { skill: Skill; onClose: () => void }) 
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={save}>Save changes</Button>
+          <Button onClick={save}>{skill ? 'Save changes' : 'Add skill'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -382,6 +393,7 @@ export default function RoadmapModule() {
   const theme = useChartTheme();
 
   const [editingSkill, setEditingSkill] = useState<Skill | null>(null);
+  const [addingSkill, setAddingSkill] = useState(false);
   const [projectDialog, setProjectDialog] = useState<{ open: boolean; project: Project | null }>({ open: false, project: null });
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
 
@@ -445,10 +457,15 @@ export default function RoadmapModule() {
 
       {/* Skills */}
       <section className="space-y-3">
-        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-          <Target className="h-4 w-4 text-primary" /> Skills
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{skills.length}</span>
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+            <Target className="h-4 w-4 text-primary" /> Skills
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">{skills.length}</span>
+          </h2>
+          <Button size="sm" onClick={() => setAddingSkill(true)}>
+            <Plus className="h-3.5 w-3.5" /> Add skill
+          </Button>
+        </div>
         {skills.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-border/70 p-6 text-center text-xs text-muted-foreground">
             No skills yet — add the skill you want to build and set a weekly hours goal.
@@ -500,6 +517,7 @@ export default function RoadmapModule() {
 
       {/* Dialogs */}
       {editingSkill && <SkillDialog skill={editingSkill} onClose={() => setEditingSkill(null)} />}
+      {addingSkill && <SkillDialog skill={null} onClose={() => setAddingSkill(false)} />}
       {projectDialog.open && (
         <ProjectDialog key={projectDialog.project?.id ?? 'new'} project={projectDialog.project} onClose={() => setProjectDialog({ open: false, project: null })} />
       )}

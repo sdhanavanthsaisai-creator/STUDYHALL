@@ -11,6 +11,7 @@ import { MODULE_GROUPS, NAV_MODULES, moduleMeta, type ModuleNavEntry } from '@/l
 import { NAV_ICONS } from './nav-icons';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
+import { useEggTaps } from './easter-egg';
 
 interface NavRowProps {
   entry: ModuleNavEntry;
@@ -154,6 +155,7 @@ export default function Sidebar() {
   const setActive = useUI((s) => s.setActiveModule);
   const profile = useNexus((s) => s.profile);
   const semester = profile.semester;
+  const onEggTap = useEggTaps('command');
   const settings = moduleMeta('settings');
   const settingsActive = active === 'settings';
 
@@ -168,14 +170,17 @@ export default function Sidebar() {
     >
       {/* Brand */}
       <div className={cn('flex items-center gap-2.5 px-4 pb-2 pt-4', collapsed && 'justify-center px-0')}>
-        <motion.div
-          className="relative flex h-8 w-8 items-center justify-center"
+        <motion.button
+          type="button"
+          onClick={onEggTap}
+          aria-label="Study Hall logo"
+          className="relative flex h-8 w-8 shrink-0 items-center justify-center"
           animate={{ rotate: [0, 8, -8, 0] }}
           transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
         >
           <Hexagon className="h-8 w-8 text-primary" strokeWidth={1.5} aria-hidden="true" />
           <span className="absolute text-[11px] font-black text-primary">S</span>
-        </motion.div>
+        </motion.button>
         {!collapsed && (
           <div className="min-w-0">
             <p className="truncate text-sm font-black tracking-tight text-gradient">STUDY HALL</p>

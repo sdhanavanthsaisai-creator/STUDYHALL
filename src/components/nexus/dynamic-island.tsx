@@ -250,17 +250,20 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
     <>
       {/* Phones: compact tappable capsule, horizontally scrollable metric strip.
           Shows two metrics at once (timer state + focus minutes), swipe for
-          Pomodoro, habit score and the lo-fi mini player. */}
+          Pomodoro, habit score and the lo-fi mini player.
+          Left offset 4rem clears the menu button. The width leaves 9.5rem for
+          that offset plus the streak pill, the 8 px gap and the header padding,
+          so the capsule never reaches the pill, at 320 px and up. */}
       <motion.div
         layoutId="island-pod"
         animate={pulse}
         whileTap={{ scale: 0.97 }}
         transition={SPRING}
-        className="island-shell pointer-events-auto flex h-11 w-[min(288px,calc(100vw-12rem))] max-w-[calc(100vw-12rem)] cursor-pointer items-center overflow-hidden rounded-full pl-3 pr-1 text-foreground whitespace-nowrap md:hidden"
+        className="island-shell pointer-events-auto ml-[4rem] flex h-11 w-[min(288px,calc(100vw-9.5rem))] cursor-pointer items-center self-start overflow-hidden rounded-full pl-3 pr-1 text-foreground whitespace-nowrap md:hidden"
       >
         <button
           type="button"
-          className="pointer-events-auto flex h-full max-w-[44%] shrink-0 cursor-pointer items-center gap-2 overflow-hidden pr-1"
+          className="pointer-events-auto flex h-full max-w-[58%] shrink-0 cursor-pointer items-center gap-2 overflow-hidden pr-1"
           onClick={() => useIsland.getState().expand()}
           aria-label="Open Dynamic Island"
         >
@@ -280,8 +283,9 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
                   timer.running ? 'island-live-dot animate-pulse bg-[var(--primary)]' : 'bg-white/40'
                 }`}
               />
-              <span className="font-mono text-[11px] tabular-nums">{secondsToClock(timerElapsedMs(timer) / 1000)}</span>
-              {subjectLabel && <span className="max-w-[72px] truncate text-[10px] text-white/50">{subjectLabel}</span>}
+              {/* No subject label here: at 320 px the clock needs the room, and
+                  the expanded island and the timer view still name it. */}
+              <span className="shrink-0 font-mono text-[11px] tabular-nums">{secondsToClock(timerElapsedMs(timer) / 1000)}</span>
             </>
           ) : pomoActive ? (
             <>
@@ -290,7 +294,7 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
                   pomo.phase === 'focus' ? 'bg-foreground' : 'bg-foreground/55'
                 }`}
               />
-              <span className="font-mono text-[11px] tabular-nums">{fmtMs(pomoLeft)}</span>
+              <span className="shrink-0 font-mono text-[11px] tabular-nums">{fmtMs(pomoLeft)}</span>
               <span className="text-[10px] text-white/55">
                 {pomo.phase === 'focus' ? 'Focus' : pomo.phase === 'longBreak' ? 'Long break' : 'Break'}
               </span>

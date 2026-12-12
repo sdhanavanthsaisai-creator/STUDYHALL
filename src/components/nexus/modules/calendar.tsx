@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Flame, Plus, Timer, Trash2,
 } from 'lucide-react';
@@ -163,6 +164,8 @@ export default function CalendarModule() {
     return { dayExams: cellExams, minutes, perfect, visibleTasks, overflow };
   };
 
+  const [importOpen, setImportOpen] = useState(false);
+
   return (
     <div className="space-y-5">
       <ModuleHeader
@@ -180,6 +183,10 @@ export default function CalendarModule() {
             <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={openExamDialog}>
               <Plus className="h-3.5 w-3.5" /> Add event
             </Button>
+            <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setImportOpen(true)}>
+              <CalendarDays className="h-3.5 w-3.5" /> Import Google Calendar
+              <Badge variant="outline" className="ml-0.5 px-1 py-0 text-[9px] font-medium">Soon</Badge>
+            </Button>
             <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Previous month" onClick={() => navMonth(-1)}>
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -192,6 +199,30 @@ export default function CalendarModule() {
           </>
         }
       />
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Import from Google Calendar</DialogTitle>
+            <DialogDescription>Coming in a future update.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 text-xs leading-relaxed text-muted-foreground">
+            <p>
+              When this lands, you connect a Google account and pull your events into this calendar.
+              Study Hall will only read them — it will not change anything in your Google Calendar.
+            </p>
+            <p>
+              Until then, add events here with <span className="font-medium text-foreground">Add event</span>.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setImportOpen(false)}>Close</Button>
+            <Button asChild>
+              <Link href="/support">Donate to speed it up</Link>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* ── Month grid ─────────────────────────────────────────────────── */}

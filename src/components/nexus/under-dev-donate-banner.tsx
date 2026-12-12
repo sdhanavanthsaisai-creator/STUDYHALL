@@ -22,7 +22,7 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import { resolveGpayNumber } from '@/lib/nexus/popups';
 import { cn } from '@/lib/utils';
 
-export type UnderDevFeature = 'friends' | 'voice';
+export type UnderDevFeature = 'friends' | 'voice' | 'lecture';
 
 const COPY: Record<UnderDevFeature, { region: string; headline: string; helper: string }> = {
   friends: {
@@ -34,6 +34,11 @@ const COPY: Record<UnderDevFeature, { region: string; headline: string; helper: 
     region: 'Voice mode under development',
     headline: 'Voice mode is currently under development — donate to the owner so he builds it faster!',
     helper: 'Commands already work offline with no key. The tip is optional.',
+  },
+  lecture: {
+    region: 'Lecture Mode under development',
+    headline: 'Lecture Mode is currently under development — donate to the owner so he builds it faster!',
+    helper: 'Lecture Mode plays a YouTube lecture inside Study Hall and asks the coach about that moment. The tip is optional.',
   },
 };
 

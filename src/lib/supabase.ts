@@ -4,6 +4,7 @@ import { createBrowserClient } from '@supabase/ssr';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { NexusData } from '@/lib/nexus/types';
 import { buildSeed } from '@/lib/nexus/seed';
+import { emptyEasterEggs } from '@/lib/nexus/easter-eggs';
 
 let client: SupabaseClient | null = null;
 
@@ -81,5 +82,6 @@ export function createEmptySnapshot(): NexusData {
     celebrated: [],
     streakTickedOn: null,
     friends: [],
+    easterEggs: emptyEasterEggs(),
   };
 }

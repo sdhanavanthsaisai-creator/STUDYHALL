@@ -583,6 +583,9 @@
   -ms-overflow-style: none;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
+  /* Fade the last few pixels: the next metric peeks in, no glyph is cut dead. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 10px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 10px), transparent 100%);
 }
 .island-metric-strip::-webkit-scrollbar {
   display: none;
@@ -790,5 +793,170 @@
     width: max(100%, 44px);
     height: max(100%, 44px);
     transform: translate(-50%, -50%);
+  }
+}
+
+/* ─── Explorer flair frames ──────────────────────────────────────────────────
+   Worn on the streak pill after all eight hidden secrets are found. Pure ink
+   plus one warm accent, so every theme keeps its own contrast. */
+[data-flair='gold'] {
+  box-shadow: 0 0 0 1px rgba(255, 214, 120, 0.75), 0 0 14px rgba(255, 214, 120, 0.28);
+}
+[data-flair='holo'] {
+  background-image: linear-gradient(120deg, rgba(140, 210, 255, 0.28), rgba(220, 160, 255, 0.28), rgba(150, 255, 210, 0.28));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+[data-flair='neon'] {
+  box-shadow: 0 0 0 1px rgba(120, 255, 190, 0.85), 0 0 16px rgba(120, 255, 190, 0.35);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-flair='gold'],
+  [data-flair='holo'],
+  [data-flair='neon'] {
+    box-shadow: 0 0 0 1px currentColor;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════
+   Universal tactile baseline
+   ─────────────────────────────────────────────────────────────────────────────
+   Every button and [role="button"] gets a small lift on hover, a crisp press,
+   and a matching focus ring — including the quiet close, edit and chevron
+   controls that used to feel dead. `translate` and `scale` are used instead of
+   `transform` so a button that already carries a layout transform (a centred
+   FAB, a slidden sheet control) keeps it.
+
+   Two guards keep this honest: motion must be `full` (calm and off never see
+   displacement), and hover motion only runs on a real pointer, so a phone never
+   sticks in a lifted state after a tap. `data-press-lock="off"` opts out.
+   ══════════════════════════════════════════════════════════════════════════════ */
+:root {
+  --nxs-glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --nxs-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+html[data-motion='full'] button,
+html[data-motion='full'] [role='button'] {
+  transition:
+    translate 180ms var(--nxs-glide),
+    scale 180ms var(--nxs-glide),
+    filter 180ms var(--nxs-glide),
+    background-color 180ms var(--nxs-glide),
+    border-color 180ms var(--nxs-glide),
+    color 180ms var(--nxs-glide),
+    box-shadow 180ms var(--nxs-glide);
+}
+
+/* A pointer that can hover, so touch devices are left alone. */
+@media (hover: hover) and (pointer: fine) {
+  html[data-motion='full'] button:not([data-press-lock='off']):not(:disabled):hover,
+  html[data-motion='full'] [role='button']:not([data-press-lock='off']):hover {
+    translate: 0 -1px;
+    scale: 1.012;
+    filter: brightness(1.07);
+  }
+
+  /* Icons answer to the pointer: arrows point, refresh turns, trash tilts. */
+  html[data-motion='full'] button .lucide,
+  html[data-motion='full'] [role='button'] .lucide {
+    transition: transform 200ms var(--nxs-glide);
+  }
+  html[data-motion='full'] button:hover .lucide-arrow-right,
+  html[data-motion='full'] button:hover .lucide-chevron-right,
+  html[data-motion='full'] button:hover .lucide-arrow-up-right,
+  html[data-motion='full'] [role='button']:hover .lucide-arrow-right,
+  html[data-motion='full'] [role='button']:hover .lucide-chevron-right {
+    transform: translateX(2px);
+  }
+  html[data-motion='full'] button:hover .lucide-arrow-left,
+  html[data-motion='full'] button:hover .lucide-chevron-left {
+    transform: translateX(-2px);
+  }
+  html[data-motion='full'] button:hover .lucide-chevron-down {
+    transform: translateY(2px);
+  }
+  html[data-motion='full'] button:hover .lucide-plus {
+    transform: translate(1px, -1px);
+  }
+  html[data-motion='full'] button:hover .lucide-refresh-cw,
+  html[data-motion='full'] button:hover .lucide-rotate-cw {
+    transform: rotate(50deg);
+  }
+  html[data-motion='full'] button:hover .lucide-trash,
+  html[data-motion='full'] button:hover .lucide-trash-2 {
+    transform: rotate(-8deg);
+  }
+  html[data-motion='full'] button:hover .lucide-copy {
+    transform: translateY(-1px);
+  }
+}
+
+/* Press compression stays even on coarse pointers: it is the tap's answer. */
+html[data-motion='full'] button:not([data-press-lock='off']):not(:disabled):active,
+html[data-motion='full'] [role='button']:not([data-press-lock='off']):active {
+  scale: 0.955;
+  translate: 0 0;
+  filter: brightness(0.97);
+  transition-duration: 110ms;
+}
+
+/* One clean keyboard ring. Shadcn buttons already draw a [data-slot] ring, so
+   they are skipped to avoid a double outline; everything else gets this one. */
+button:focus-visible:not([data-slot='button']),
+[role='button']:focus-visible:not([data-slot='button']) {
+  outline: 2px solid color-mix(in oklab, var(--foreground) 55%, transparent);
+  outline-offset: 2px;
+}
+
+/* Reduced motion: no lift, no press depth, colour only. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion='full'] button,
+  html[data-motion='full'] [role='button'] {
+    transition: background-color 120ms linear, border-color 120ms linear, color 120ms linear;
+  }
+  html[data-motion='full'] button:hover,
+  html[data-motion='full'] [role='button']:hover,
+  html[data-motion='full'] button:active,
+  html[data-motion='full'] [role='button']:active {
+    translate: 0 0;
+    scale: 1;
+    filter: none;
+  }
+  html[data-motion='full'] button:hover .lucide,
+  html[data-motion='full'] [role='button']:hover .lucide {
+    transform: none;
+  }
+}
+
+/* ─── Specular sweep on filled buttons ────────────────────────────────────────
+   A single pass of light across a dark primary button on hover. It lives in a
+   pseudo-element, so text and icons are untouched and nothing reflows. */
+[data-sheen] {
+  position: relative;
+  overflow: hidden;
+}
+[data-sheen]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.22) 46%,
+    rgba(255, 255, 255, 0.06) 54%,
+    transparent 66%
+  );
+  transform: translateX(-130%);
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-motion='full'] [data-sheen]::after {
+    transition: transform 620ms var(--nxs-glide), opacity 180ms linear;
+  }
+  html[data-motion='full'] [data-sheen]:hover::after {
+    transform: translateX(130%);
+    opacity: 1;
   }
 }
