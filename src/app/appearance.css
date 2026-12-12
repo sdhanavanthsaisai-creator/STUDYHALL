@@ -638,6 +638,244 @@ html[data-theme='clay'] .glass-chip {
     -10px -10px 24px rgba(255, 255, 255, 0.85);
 }
 
+/* Comic Hero — newsprint cream stock, bold red ink, halftone panels */
+html[data-theme='comic'] {
+  --ink-1: rgba(20, 18, 16, 1);
+  --ink-2: rgba(20, 18, 16, 0.9);
+  --ink-3: rgba(20, 18, 16, 0.76);
+  --ink-4: rgba(20, 18, 16, 0.64);
+  --ink-5: rgba(20, 18, 16, 0.54);
+  --ink-6: rgba(20, 18, 16, 0.44);
+  --ink-7: rgba(20, 18, 16, 0.34);
+  --ink-8: rgba(20, 18, 16, 0.26);
+  --ink-9: rgba(20, 18, 16, 0.18);
+  --ink-10: rgba(20, 18, 16, 0.12);
+  --background: #f3ece0;
+  --foreground: #141210;
+  --card: #fdf8ef;
+  --card-foreground: #141210;
+  --popover: #fdf8ef;
+  --popover-foreground: #141210;
+  --primary: #e23636;
+  --primary-foreground: #fff8f2;
+  --secondary: rgba(11, 108, 240, 0.1);
+  --secondary-foreground: #0b5fd0;
+  --muted: rgba(20, 18, 16, 0.05);
+  --muted-foreground: rgba(20, 18, 16, 0.62);
+  --accent: rgba(226, 54, 54, 0.12);
+  --accent-foreground: #141210;
+  --destructive: #b42318;
+  --border: rgba(20, 18, 16, 0.75);
+  --input: rgba(20, 18, 16, 0.8);
+  --ring: rgba(226, 54, 54, 0.85);
+  --chart-1: #e23636;
+  --chart-2: #0b6cf0;
+  --chart-3: rgba(20, 18, 16, 0.72);
+  --chart-4: rgba(226, 54, 54, 0.5);
+  --chart-5: rgba(11, 108, 240, 0.45);
+  --sidebar: #ece2d3;
+  --sidebar-foreground: #141210;
+  --sidebar-primary: #e23636;
+  --sidebar-primary-foreground: #fff8f2;
+  --sidebar-accent: rgba(226, 54, 54, 0.1);
+  --sidebar-accent-foreground: #141210;
+  --sidebar-border: rgba(20, 18, 16, 0.6);
+  --sidebar-ring: rgba(226, 54, 54, 0.8);
+  --aur-base: #f3ece0;
+  --aur-1: rgba(226, 54, 54, 0.28);
+  --aur-2: rgba(11, 108, 240, 0.22);
+  --aur-3: rgba(20, 18, 16, 0.05);
+  --aur-4: rgba(255, 252, 245, 0.7);
+  --aur-op: 0.36;
+  --star-op: 0.06;
+  --glass-bg: rgba(253, 248, 239, 0.82);
+  --glass-bg-strong: rgba(253, 248, 239, 0.95);
+  --glass-border: rgba(20, 18, 16, 0.55);
+  --glass-border-strong: rgba(20, 18, 16, 0.85);
+  --glass-hi: rgba(255, 255, 255, 0.9);
+}
+
+/* Halftone: red dots over blue dots, offset like a misregistered print. */
+html[data-theme='comic'] .aurora-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(rgba(226, 54, 54, 0.22) 1.1px, transparent 1.3px),
+    radial-gradient(rgba(11, 108, 240, 0.16) 1.1px, transparent 1.3px);
+  background-size: 6px 6px, 6px 6px;
+  background-position: 0 0, 3px 3px;
+  opacity: 0.55;
+}
+
+/* Thick black rules and a hard panel shadow. No blur, no glass. */
+html[data-theme='comic'] .glass,
+html[data-theme='comic'] .glass-strong,
+html[data-theme='comic'] .glass-chip {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-width: 2px;
+  box-shadow: 4px 4px 0 rgba(20, 18, 16, 0.85);
+}
+
+html[data-theme='comic'] h1,
+html[data-theme='comic'] h2,
+html[data-theme='comic'] .text-gradient {
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  text-shadow: 2px 2px 0 rgba(226, 54, 54, 0.35);
+}
+
+/* Panel slam — the theme's press. Hits the surface, overshoots, settles. */
+@keyframes nxs-panel-slam {
+  0% { transform: scale(1) rotate(0deg); }
+  30% { transform: scale(0.93) rotate(-0.6deg); }
+  60% { transform: scale(1.03) rotate(0.3deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+/* A pinned press effect from the gallery wins here too: the director marks
+   those buttons with `data-press-pin`, so the theme's own press only covers
+   the Mixed default. */
+html[data-theme='comic'] [data-press]:not([data-press-pin]):active {
+  animation: nxs-panel-slam 200ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+/* Holo HUD — deep navy, cyan ink, thin rings and corner brackets */
+html[data-theme='hud'] {
+  --ink-1: rgba(215, 243, 255, 1);
+  --ink-2: rgba(215, 243, 255, 0.9);
+  --ink-3: rgba(215, 243, 255, 0.76);
+  --ink-4: rgba(215, 243, 255, 0.64);
+  --ink-5: rgba(215, 243, 255, 0.54);
+  --ink-6: rgba(215, 243, 255, 0.44);
+  --ink-7: rgba(215, 243, 255, 0.34);
+  --ink-8: rgba(215, 243, 255, 0.26);
+  --ink-9: rgba(215, 243, 255, 0.18);
+  --ink-10: rgba(215, 243, 255, 0.1);
+  --background: #060b14;
+  --foreground: #d7f3ff;
+  --card: #0a1421;
+  --card-foreground: #d7f3ff;
+  --popover: #0c1926;
+  --popover-foreground: #d7f3ff;
+  --primary: #5ff0ff;
+  --primary-foreground: #041019;
+  --secondary: rgba(95, 240, 255, 0.09);
+  --secondary-foreground: #a9edff;
+  --muted: rgba(95, 240, 255, 0.07);
+  --muted-foreground: rgba(215, 243, 255, 0.6);
+  --accent: rgba(95, 240, 255, 0.13);
+  --accent-foreground: #effcff;
+  --destructive: #ff8f9e;
+  --border: rgba(95, 240, 255, 0.22);
+  --input: rgba(95, 240, 255, 0.26);
+  --ring: rgba(95, 240, 255, 0.8);
+  --chart-1: #5ff0ff;
+  --chart-2: #7fb2ff;
+  --chart-3: rgba(215, 243, 255, 0.82);
+  --chart-4: rgba(95, 240, 255, 0.52);
+  --chart-5: rgba(127, 178, 255, 0.4);
+  --sidebar: #050a12;
+  --sidebar-foreground: #d7f3ff;
+  --sidebar-primary: #5ff0ff;
+  --sidebar-primary-foreground: #041019;
+  --sidebar-accent: rgba(95, 240, 255, 0.11);
+  --sidebar-accent-foreground: #effcff;
+  --sidebar-border: rgba(95, 240, 255, 0.18);
+  --sidebar-ring: rgba(95, 240, 255, 0.75);
+  --aur-base: #060b14;
+  --aur-1: rgba(95, 240, 255, 0.4);
+  --aur-2: rgba(40, 96, 160, 0.45);
+  --aur-3: rgba(95, 240, 255, 0.16);
+  --aur-4: rgba(24, 66, 120, 0.4);
+  --aur-op: 0.18;
+  --star-op: 0.42;
+  --glass-bg: rgba(95, 240, 255, 0.035);
+  --glass-bg-strong: rgba(10, 20, 33, 0.82);
+  --glass-border: rgba(95, 240, 255, 0.16);
+  --glass-border-strong: rgba(95, 240, 255, 0.26);
+  --glass-hi: rgba(215, 243, 255, 0.07);
+}
+
+/* Thin rings: two slow radar sweeps behind the aurora. */
+html[data-theme='hud'] .aurora-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-radial-gradient(circle at 84% 16%, transparent 0 78px, rgba(95, 240, 255, 0.1) 78px 79px),
+    repeating-radial-gradient(circle at 10% 90%, transparent 0 118px, rgba(95, 240, 255, 0.08) 118px 119px);
+  opacity: 0.9;
+}
+
+/* Thin rim on every glass panel. */
+html[data-theme='hud'] .glass,
+html[data-theme='hud'] .glass-strong,
+html[data-theme='hud'] .glass-chip {
+  position: relative;
+  border-color: rgba(95, 240, 255, 0.24);
+  box-shadow:
+    0 0 0 1px rgba(95, 240, 255, 0.06),
+    0 18px 46px -22px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(95, 240, 255, 0.12);
+}
+
+/* Corner brackets, drawn with eight hairlines. */
+html[data-theme='hud'] .glass::before,
+html[data-theme='hud'] .glass-strong::before,
+html[data-theme='hud'] .glass-chip::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(var(--primary), var(--primary)) left top / 12px 1px no-repeat,
+    linear-gradient(var(--primary), var(--primary)) left top / 1px 12px no-repeat,
+    linear-gradient(var(--primary), var(--primary)) right top / 12px 1px no-repeat,
+    linear-gradient(var(--primary), var(--primary)) right top / 1px 12px no-repeat,
+    linear-gradient(var(--primary), var(--primary)) left bottom / 12px 1px no-repeat,
+    linear-gradient(var(--primary), var(--primary)) left bottom / 1px 12px no-repeat,
+    linear-gradient(var(--primary), var(--primary)) right bottom / 12px 1px no-repeat,
+    linear-gradient(var(--primary), var(--primary)) right bottom / 1px 12px no-repeat;
+  opacity: 0.55;
+}
+
+/* Mono labels read as instrument readouts. */
+html[data-theme='hud'] .font-mono {
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Theme switch reveal
+
+   The new mood is clipped to a circle that opens from the swatch the student
+   tapped. `--nxs-reveal-*` is set on <html> by `revealThemeSwitch`. The old
+   frame stays underneath, so the wipe reads as one surface changing, not a cut.
+   Motion off, reduced motion and browsers without View Transitions never reach
+   this rule: `revealThemeSwitch` swaps at once for all three.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+@keyframes nxs-theme-wipe {
+  from {
+    clip-path: circle(0% at var(--nxs-reveal-x, 50%) var(--nxs-reveal-y, 50%));
+  }
+  to {
+    clip-path: circle(var(--nxs-reveal-r, 150vmax) at var(--nxs-reveal-x, 50%) var(--nxs-reveal-y, 50%));
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: nxs-theme-wipe 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* ─────────────────────────────────────────────────────────────────────────────
    2. Design levers (density, corner radius, glass depth, motion level)
    ───────────────────────────────────────────────────────────────────────────── */

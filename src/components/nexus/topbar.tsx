@@ -3,13 +3,14 @@
 import { useMemo } from 'react';
 import {
   Search, Bell, Sparkles, Menu, Sun, Moon, MonitorSmartphone,
-  Palette, AlertTriangle, CalendarClock, CircleHelp, type LucideIcon,
+  Palette, AlertTriangle, CalendarClock, CircleHelp, Zap, Radar, type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { motion } from 'framer-motion';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import type { ThemeId } from '@/lib/nexus/types';
 import { moduleMeta } from '@/lib/nexus/constants';
+import { revealThemeSwitch } from '@/lib/nexus/themes';
 import { todayKey, fmtDayFull, isOverdue, computeStreak, dayTotalMinutes } from '@/lib/nexus/utils';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -21,7 +22,9 @@ import StreakPopover from './streak-popover';
 import StreakAnnouncer from './motion/streak-announcer';
 import { ModeSwitcherPill } from './ModeSwitcher';
 
-const THEME_OPTIONS: { id: ThemeId; label: string; icon: LucideIcon }[] = [
+const THEME_OPTIONS: { id: ThemeId; label: string; icon: LucideIcon; isNew?: boolean }[] = [
+  { id: 'comic', label: 'Comic Hero', icon: Zap, isNew: true },
+  { id: 'hud', label: 'Holo HUD', icon: Radar, isNew: true },
   { id: 'dark', label: 'Obsidian Cyber Glass', icon: Moon },
   { id: 'light', label: 'Frost Light', icon: Sun },
   { id: 'oled', label: 'OLED Void', icon: MonitorSmartphone },
@@ -201,10 +204,13 @@ export default function Topbar() {
             {THEME_OPTIONS.map((t) => (
               <DropdownMenuItem
                 key={t.id}
-                onClick={() => setSetting({ theme: t.id })}
+                onClick={(event) =>
+                  revealThemeSwitch(t.id, () => setSetting({ theme: t.id }), { x: event.clientX, y: event.clientY })
+                }
                 className={cn('gap-2 text-xs', theme === t.id && 'bg-primary/10 text-primary')}
               >
                 <t.icon className="h-3.5 w-3.5" aria-hidden="true" /> {t.label}
+                {t.isNew && <Badge variant="secondary" className="px-1 py-0 text-[9px]">New</Badge>}
                 {theme === t.id && <Badge variant="secondary" className="ml-auto px-1 py-0 text-[9px]">on</Badge>}
               </DropdownMenuItem>
             ))}

@@ -9,7 +9,7 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import type { NexusData, ThemeId } from '@/lib/nexus/types';
 import { MODULE_NAV } from '@/lib/nexus/constants';
 import { NAV_ICONS } from './nav-icons';
-import { THEMES } from '@/lib/nexus/themes';
+import { THEMES, revealThemeSwitch } from '@/lib/nexus/themes';
 import { downloadJSON } from '@/lib/nexus/utils';
 import { buildSanitizedBackupPayload } from '@/lib/nexus/backup';
 import {
@@ -21,7 +21,7 @@ interface Action { id: string; label: string; icon: LucideIcon; run: () => void;
 
 const THEMES_UI: { id: ThemeId; label: string; icon: LucideIcon }[] = THEMES.map((t) => ({
   id: t.id,
-  label: t.label,
+  label: t.isNew ? `${t.label} (new)` : t.label,
   icon: t.dark ? Moon : Sun,
 }));
 
@@ -89,7 +89,7 @@ export default function CommandPalette() {
     { id: 'toggle-dsa', label: 'Toggle DSA mode', icon: Braces, keywords: 'unlock data structures algorithms', run: () => { toggleDsa(); close(); } },
     ...THEMES_UI.map((t) => ({
       id: `theme-${t.id}`, label: `Theme: ${t.label}`, icon: t.icon, keywords: 'appearance switch',
-      run: () => { setSetting({ theme: t.id }); close(); },
+      run: () => { revealThemeSwitch(t.id, () => setSetting({ theme: t.id })); close(); },
     })),
   ];
 

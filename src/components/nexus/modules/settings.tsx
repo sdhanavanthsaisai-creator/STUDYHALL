@@ -7,8 +7,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Settings, Subject, SubjectCategory } from '@/lib/nexus/types';
-import { THEMES } from '@/lib/nexus/themes';
-import type { Density, GlassLevel, MotionLevel, RadiusScale } from '@/lib/nexus/motion';
+import { THEMES, revealThemeSwitch } from '@/lib/nexus/themes';
+import type { Density, GlassLevel, MotionLevel, PressStyle, RadiusScale } from '@/lib/nexus/motion';
+import { PRESS_PRESETS } from '@/lib/nexus/motion';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { CATEGORY_META, INK_VARS, moduleMeta } from '@/lib/nexus/constants';
 import { clamp } from '@/lib/nexus/utils';
@@ -151,7 +152,9 @@ function AppearanceCard() {
         {THEMES.map((t) => (
           <button
             key={t.id}
-            onClick={() => setSetting({ theme: t.id })}
+            onClick={(event) =>
+              revealThemeSwitch(t.id, () => setSetting({ theme: t.id }), { x: event.clientX, y: event.clientY })
+            }
             aria-pressed={theme === t.id}
             className={cn(
               'rounded-xl border p-2.5 text-left transition-all',
@@ -169,7 +172,14 @@ function AppearanceCard() {
               <span className="block h-1.5 w-8 rounded-full" style={{ backgroundColor: t.swatches[1], opacity: 0.85 }} />
               <span className="block h-1.5 w-11 rounded-full" style={{ backgroundColor: t.swatches[2] }} />
             </span>
-            <p className="mt-2 text-[11px] font-medium leading-tight">{t.label}</p>
+            <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium leading-tight">
+              {t.label}
+              {t.isNew && (
+                <span className="rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary-foreground">
+                  New
+                </span>
+              )}
+            </p>
             <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">{t.blurb}</p>
           </button>
         ))}
@@ -224,6 +234,7 @@ function FeelCard() {
   const settings = useNexus((s) => s.settings);
   const setSetting = useNexus((s) => s.setSetting);
   const { density, radius, glass, motion } = settings;
+  const pressDef = PRESS_PRESETS.find((p) => p.id === settings.press) ?? null;
 
   return (
     <CardShell icon={SlidersHorizontal} title="Feel" hint="Density, corners, glass, motion and click feedback">
@@ -231,6 +242,50 @@ function FeelCard() {
       <LeverRow label="Corners" hint="radius scale" value={radius} options={RADIUS_OPTIONS} onChange={(id) => setSetting({ radius: id })} />
       <LeverRow label="Glass" hint="blur depth" value={glass} options={GLASS_OPTIONS} onChange={(id) => setSetting({ glass: id })} />
       <LeverRow label="Motion" hint="full · calm · off" value={motion} options={MOTION_OPTIONS} onChange={(id) => setSetting({ motion: id })} />
+
+      <div className="space-y-1.5 rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-xs font-medium">Press effect</p>
+          <p className="text-[10px] text-muted-foreground">used by every button</p>
+        </div>
+        <div
+          role="group"
+          aria-label="Press effect"
+          className="slim-scroll grid max-h-44 grid-cols-3 gap-1 overflow-y-auto rounded-lg border border-border/40 p-1"
+        >
+          <button
+            type="button"
+            onClick={() => setSetting({ press: 'auto' })}
+            aria-pressed={settings.press === 'auto'}
+            className={cn(
+              'col-span-3 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors',
+              settings.press === 'auto' ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            Mixed (each label its own)
+          </button>
+          {PRESS_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => setSetting({ press: preset.id })}
+              aria-pressed={settings.press === preset.id}
+              title={preset.note}
+              className={cn(
+                'rounded-md px-1.5 py-1.5 text-[11px] transition-colors',
+                settings.press === preset.id
+                  ? 'bg-foreground text-background'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          {pressDef ? `${pressDef.note} Tap any button below to feel it.` : 'Each label picks its own effect. Tap one to use it everywhere.'}
+        </p>
+      </div>
 
       <div className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
         <div className="min-w-0">

@@ -59,6 +59,14 @@ export const PRESS_PRESETS: PressPresetDef[] = [
   { id: 'tick', label: 'Tick', note: 'Almost still — the click is the feedback.' },
 ];
 
+/**
+ * `auto` lets every label pick its own effect. Any preset pins that one effect
+ * to every button in the app — the choice from the press gallery.
+ */
+export type PressStyle = PressPreset | 'auto';
+
+export const PRESS_STYLES: readonly PressStyle[] = ['auto', ...PRESS_PRESETS.map((p) => p.id)];
+
 export type PressIntent = 'commit' | 'cancel' | 'destructive' | 'navigate' | 'toggle' | 'run';
 
 /** Which effects suit which intent. Order matters: the first unused one wins. */
@@ -138,6 +146,8 @@ export interface FeelSettings {
   radius: RadiusScale;
   glass: GlassLevel;
   motion: MotionLevel;
+  /** The press effect used by every button; `auto` gives each label its own. */
+  press: PressStyle;
   pressSounds: boolean;
   haptics: boolean;
 }
@@ -147,6 +157,7 @@ export const FEEL_DEFAULTS: FeelSettings = {
   radius: 'soft',
   glass: 'full',
   motion: 'full',
+  press: 'auto',
   pressSounds: false,
   haptics: true,
 };
@@ -168,6 +179,7 @@ export function withFeelDefaults<T extends Partial<FeelSettings>>(settings: T): 
     radius: oneOf(settings.radius, RADIUS_SCALES) ?? FEEL_DEFAULTS.radius,
     glass: oneOf(settings.glass, GLASS_LEVELS) ?? FEEL_DEFAULTS.glass,
     motion: oneOf(settings.motion, MOTION_LEVELS) ?? FEEL_DEFAULTS.motion,
+    press: oneOf(settings.press, PRESS_STYLES) ?? FEEL_DEFAULTS.press,
     pressSounds: typeof settings.pressSounds === 'boolean' ? settings.pressSounds : FEEL_DEFAULTS.pressSounds,
     haptics: typeof settings.haptics === 'boolean' ? settings.haptics : FEEL_DEFAULTS.haptics,
   };

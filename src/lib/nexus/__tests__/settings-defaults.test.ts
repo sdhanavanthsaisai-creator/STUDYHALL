@@ -8,6 +8,7 @@ const FEEL = {
   radius: 'soft',
   glass: 'full',
   motion: 'full',
+  press: 'auto',
   pressSounds: false,
   haptics: true,
 };
@@ -31,6 +32,7 @@ describe('feel defaults', () => {
       radius: snapshot.settings.radius,
       glass: snapshot.settings.glass,
       motion: snapshot.settings.motion,
+      press: snapshot.settings.press,
       pressSounds: snapshot.settings.pressSounds,
       haptics: snapshot.settings.haptics,
     }).toEqual(FEEL);
@@ -77,14 +79,16 @@ describe('feel defaults', () => {
       radius: merged.radius,
       glass: merged.glass,
       motion: merged.motion,
+      press: merged.press,
       pressSounds: merged.pressSounds,
       haptics: merged.haptics,
     }).toEqual(FEEL);
   });
 
   test('a stored value that is not a known level falls back', () => {
-    const merged = withFeelDefaults({ density: 'comfy', motion: 'undefined' } as never);
+    const merged = withFeelDefaults({ density: 'comfy', motion: 'undefined', press: 'wobble' } as never);
     expect(merged.motion).toBe('full');
+    expect(merged.press).toBe('auto');
     expect(merged.density).toBe('comfy');
   });
 

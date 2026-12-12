@@ -1,6 +1,6 @@
 // ─── Study Hall core domain types ────────────────────────────────────────────────
 import type { CoachProfileContext, OnboardingPlan } from './onboarding/types';
-import type { Density, GlassLevel, MotionLevel, RadiusScale } from './motion';
+import type { Density, GlassLevel, MotionLevel, PressStyle, RadiusScale } from './motion';
 import type { AvatarConfig } from './wardrobe-catalog';
 
 export type ID = string;
@@ -8,7 +8,8 @@ export type ID = string;
 export type ThemeId =
   | 'dark' | 'light' | 'oled' | 'cyberpunk'
   | 'paper' | 'phosphor' | 'sakura' | 'deepsea' | 'lamp'
-  | 'blueprint' | 'riso' | 'newsprint' | 'arcade' | 'clay';
+  | 'blueprint' | 'riso' | 'newsprint' | 'arcade' | 'clay'
+  | 'comic' | 'hud';
 export type ModuleId =
   | 'dashboard' | 'tracker' | 'sessions' | 'tasks' | 'habits' | 'analytics'
   | 'roadmap' | 'dsa' | 'calendar' | 'timetable' | 'notes' | 'reports' | 'settings'
@@ -280,6 +281,8 @@ export interface Settings {
   glass: GlassLevel;
   /** Decorative motion level: full / calm / off. */
   motion: MotionLevel;
+  /** Press effect for every button; `auto` gives each label its own. */
+  press: PressStyle;
   /** Synthesized click ticks on press. */
   pressSounds: boolean;
   /** Vibration on press, where the device supports it. */
