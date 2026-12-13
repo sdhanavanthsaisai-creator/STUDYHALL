@@ -64,6 +64,13 @@ const REQUIRED_TABLES: { table: string; columns: string[] }[] = [
     table: 'support_youpi_contributions',
     columns: ['youpi_payment_id', 'order_id', 'amount_paise', 'currency', 'status', 'utr', 'updated_at'],
   },
+  // Study worlds (Game Mode): 6-char invite-code rooms with one durable timer
+  // row so every client counts down from the same timestamp.
+  {
+    table: 'study_rooms',
+    columns: ['id', 'room_code', 'host_user_id', 'name', 'timer_phase', 'timer_duration_sec', 'break_duration_sec', 'timer_started_at', 'is_public', 'created_at'],
+  },
+  { table: 'study_room_members', columns: ['room_id', 'user_id', 'display_name', 'avatar_preset', 'joined_at'] },
 ];
 
 export async function GET(request: Request) {
