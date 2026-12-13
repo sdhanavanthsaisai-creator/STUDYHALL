@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Search, Timer, Download, Braces, Moon, Sun,
+  Search, Timer, Download, Braces, Moon, Sun, Boxes, Gamepad2,
   Plus, FileText, Sparkles, ListChecks, Mic, CornerDownLeft, type LucideIcon,
 } from 'lucide-react';
 import { useNexus, useUI } from '@/lib/nexus/store';
@@ -38,6 +38,7 @@ export default function CommandPalette() {
   const notes = useNexus((s) => s.notes);
   const setSetting = useNexus((s) => s.setSetting);
   const toggleDsa = useNexus((s) => s.toggleDsa);
+  const workspaceMode = useNexus((s) => s.settings.workspaceMode);
 
   const [query, setQuery] = useState('');
 
@@ -64,6 +65,13 @@ export default function CommandPalette() {
       },
     },
     { id: 'ai-coach', label: 'Ask the AI Coach', icon: Sparkles, keywords: 'chat assistant help advice', run: () => { setAiOpen(true); close(); } },
+    {
+      id: 'mode-switch',
+      label: workspaceMode === 'app' ? 'Enter Game Mode (voxel campus)' : 'Back to App Mode',
+      icon: workspaceMode === 'app' ? Boxes : Gamepad2,
+      keywords: 'game campus voxel world 3d studycraft mode switch',
+      run: () => { setSetting({ workspaceMode: workspaceMode === 'app' ? 'game' : 'app' }); close(); },
+    },
     {
       id: 'export', label: 'Export JSON backup', icon: Download, keywords: 'backup save download',
       run: () => {

@@ -12,6 +12,7 @@ import { addDays, dateKey, pad2, todayKey, uid } from './utils';
 import { GEMINI_DEFAULT_MODEL } from './ai-providers';
 import { FEEL_DEFAULTS } from './motion';
 import { emptyEasterEggs } from './easter-eggs';
+import { emptyWardrobe } from './wardrobe-catalog';
 
 /** Deterministic PRNG so seed data looks natural and stable. */
 function mulberry32(seed: number) {
@@ -292,6 +293,7 @@ export function buildSeed(): NexusData {
       theme: 'dark',
       confettiEnabled: true,
       reduce3d: false,
+      workspaceMode: 'app',
       ...FEEL_DEFAULTS,
       aiProvider: 'nexus',
       geminiKey: '',
@@ -322,5 +324,7 @@ export function buildSeed(): NexusData {
     streakTickedOn: null,
     friends: FRIEND_SEED.map((f) => ({ ...f, weekMinutes: [...f.weekMinutes] })),
     easterEggs: emptyEasterEggs(),
+    wardrobe: emptyWardrobe(),
+    campusCelebrated: [],
   };
 }

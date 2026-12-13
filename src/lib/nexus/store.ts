@@ -15,7 +15,12 @@ import { INK_VARS, DASHBOARD_WIDGETS_DEFAULT, POPUP_DEFAULTS } from './constants
 import { parseTimetableImport } from './timetable';
 import { GEMINI_DEFAULT_MODEL as DEFAULT_GEMINI_MODEL, RETIRED_GEMINI_MODELS } from './ai-providers';
 import { FEEL_DEFAULTS, withFeelDefaults } from './motion';
-import { addDays, addDaysKey, dateKey, todayKey, uid } from './utils';
+import { addDays, addDaysKey, computeStreak, dateKey, todayKey, uid } from './utils';
+import { personaFor } from './campus-evolution';
+import {
+  emptyWardrobe, sanitizeAvatarConfig, sessionClaimKey, starterOutfitFor, streakClaimKey,
+  STREAK_BONUS_AT, wardrobePrice, withWardrobeDefaults, bundledSkinPrice, type AvatarConfig,
+} from './wardrobe-catalog';
 
 const STORAGE_KEY = 'nexusos-data-v1';
 const SUBTASK: (t: string) => Subtask = (title) => ({ id: uid(), title, done: false });
@@ -87,6 +92,20 @@ export interface NexusStore extends NexusData {
   /** Record a hidden feature discovery once; later calls are no-ops. */
   discoverEgg: (id: string) => void;
   setEquippedFlair: (flair: EggFlair) => void;
+  /** Idempotently mint Focus Coins behind a deterministic claim key. */
+  grantFocusCoins: (input: { key: string; amount: number }) => void;
+  /** Unlock a boutique item with Focus Coins (price + ownership validated). */
+  purchaseWardrobe: (itemId: string) => { ok: boolean; error?: string };
+  /** Equip an owned (or free) boutique item into one of the five slots. */
+  equipWardrobe: (patch: Partial<AvatarConfig>) => void;
+  /** Unlock a bundled .mcpack skin with Focus Coins (idempotent). */
+  purchaseSkin: (skinId: string) => { ok: boolean; error?: string };
+  /** Equip a Bedrock skin (bundled or `custom:` import) or null for the anime avatar. */
+  equipSkin: (skinId: string | null) => void;
+  /** Mint everything the current data legitimately earns (runs after hydration, imports, cloud restores). */
+  reconcileWardrobe: () => void;
+  /** Mark campus evolution milestones as celebrated so they fire once. */
+  claimCampusMilestones: (keys: string[]) => void;
   importData: (json: unknown) => { ok: boolean; error?: string };
   resetToSeed: () => void;
   clearAllData: () => void;
@@ -96,6 +115,7 @@ const emptyState: NexusData = {
   profile: { name: 'Student', university: '', degree: '', semester: 1, dailyTargetHours: 4, weeklyCodingTargetHours: 15 },
   settings: {
     theme: 'dark', confettiEnabled: true, reduce3d: false,
+    workspaceMode: 'app',
     ...FEEL_DEFAULTS,
     aiProvider: 'nexus', geminiKey: '', geminiModel: DEFAULT_GEMINI_MODEL,
     openaiKey: '', openaiModel: '', openaiBaseUrl: '',
@@ -110,6 +130,8 @@ const emptyState: NexusData = {
   dsaActive: false, dsaTopics: [], chat: [], celebrated: [], friends: [],
   streakTickedOn: null,
   easterEggs: emptyEasterEggs(),
+  wardrobe: emptyWardrobe(),
+  campusCelebrated: [],
 };
 
 export const useNexus = create<NexusStore>()(
@@ -194,6 +216,8 @@ export const useNexus = create<NexusStore>()(
         };
         set((s) => ({ sessions: [session, ...s.sessions] }));
         get().discoverEgg('focus');
+        // Mint this session's Focus Coins (idempotent by session id).
+        get().grantFocusCoins({ key: sessionClaimKey(session.id), amount: session.durationMin });
         // also merge minutes into the daily log so tracker & analytics stay in sync
         get().setDayMinutes(session.date, session.subjectId, (get().dailyLogs[session.date]?.minutes?.[session.subjectId] ?? 0) + session.durationMin);
         return session;
@@ -558,6 +582,121 @@ export const useNexus = create<NexusStore>()(
         set({ easterEggs: { ...eggs, equippedFlair: flair } });
       },
 
+      // ── wardrobe & Focus Coins ──
+      grantFocusCoins: ({ key, amount }) => {
+        if (!key || !Number.isFinite(amount) || amount <= 0) return;
+        const w = get().wardrobe;
+        if (w.claimed.includes(key)) return; // already honored — never mint twice
+        const coins = w.coins + Math.floor(amount);
+        set({
+          wardrobe: {
+            ...w,
+            coins,
+            lifetimeEarned: w.lifetimeEarned + Math.floor(amount),
+            claimed: [...w.claimed, key],
+          },
+        });
+      },
+      purchaseWardrobe: (itemId) => {
+        const price = wardrobePrice(itemId);
+        if (price == null) return { ok: false, error: 'Unknown item.' };
+        const w = get().wardrobe;
+        if (price === 0 || w.owned.includes(itemId)) return { ok: true };
+        if (w.coins < price) return { ok: false, error: `Need ${price - w.coins} more Focus Coins.` };
+        set({ wardrobe: { ...w, coins: w.coins - price, owned: [...w.owned, itemId] } });
+        return { ok: true };
+      },
+      equipWardrobe: (patch) => {
+        const w = get().wardrobe;
+        const next = sanitizeAvatarConfig({ ...w.equipped, ...patch });
+        // Every equipped id must be free or owned.
+        const needs: string[] = [next.character, next.outfit, next.hair, next.hairColor, next.accessory];
+        const locked = needs.some((id) => (wardrobePrice(id) ?? 0) > 0 && !w.owned.includes(id));
+        if (locked) return;
+        set({ wardrobe: { ...w, equipped: next } });
+      },
+      purchaseSkin: (skinId) => {
+        const price = bundledSkinPrice(skinId);
+        if (price == null) return { ok: false, error: 'Unknown skin.' };
+        const w = get().wardrobe;
+        if (price === 0 || w.ownedSkins.includes(skinId)) return { ok: true }; // idempotent
+        if (w.coins < price) return { ok: false, error: `Need ${price - w.coins} more Focus Coins.` };
+        set({ wardrobe: { ...w, coins: w.coins - price, ownedSkins: [...w.ownedSkins, skinId] } });
+        return { ok: true };
+      },
+      equipSkin: (skinId) => {
+        const w = get().wardrobe;
+        if (skinId == null || skinId === '') {
+          set({ wardrobe: { ...w, skinId: null } }); // back to the procedural avatar
+          return;
+        }
+        if (skinId.startsWith('custom:')) {
+          // Device-local import — the renderer falls back gracefully if the
+          // texture is gone (cleared storage, another device).
+          set({ wardrobe: { ...w, skinId } });
+          return;
+        }
+        const price = bundledSkinPrice(skinId);
+        if (price == null) return; // unknown catalog id — refuse silently
+        if (price > 0 && !w.ownedSkins.includes(skinId)) return;
+        set({ wardrobe: { ...w, skinId } });
+      },
+      reconcileWardrobe: () => {
+        const s = get();
+        let { coins, lifetimeEarned, owned } = s.wardrobe;
+        const claimed = new Set(s.wardrobe.claimed);
+        const newKeys: string[] = [];
+
+        // 1. Sessions: 1 focused minute = 1 coin (covers restored/imported data).
+        for (const sess of s.sessions) {
+          const key = sessionClaimKey(sess.id);
+          if (claimed.has(key)) continue;
+          claimed.add(key);
+          newKeys.push(key);
+          coins += Math.max(0, Math.floor(sess.durationMin));
+          lifetimeEarned += Math.max(0, Math.floor(sess.durationMin));
+        }
+
+        // 2. Streak milestones: +50 each, once ever.
+        const streak = computeStreak(s.dailyLogs);
+        for (const m of STREAK_BONUS_AT) {
+          const key = streakClaimKey(m);
+          if (streak.current >= m && !claimed.has(key)) {
+            claimed.add(key);
+            newKeys.push(key);
+            coins += 50;
+            lifetimeEarned += 50;
+          }
+        }
+
+        // 3. Persona-adaptive starter outfit — applied (and gifted) exactly once.
+        let equipped = s.wardrobe.equipped;
+        let personaStyled = s.wardrobe.personaStyled;
+        if (!personaStyled) {
+          personaStyled = true;
+          const starter = starterOutfitFor(personaFor(s));
+          equipped = sanitizeAvatarConfig({ ...equipped, outfit: starter });
+          if (!owned.includes(starter)) owned = [...owned, starter]; // welcome gift
+        }
+
+        if (newKeys.length === 0 && personaStyled === s.wardrobe.personaStyled) return;
+        set({
+          wardrobe: {
+            ...s.wardrobe,
+            coins,
+            lifetimeEarned,
+            owned,
+            equipped,
+            personaStyled,
+            claimed: newKeys.length > 0 ? [...s.wardrobe.claimed, ...newKeys] : s.wardrobe.claimed,
+          },
+        });
+      },
+      claimCampusMilestones: (keys) =>
+        set((s) => ({
+          campusCelebrated: keys.length > 0 ? [...s.campusCelebrated, ...keys] : s.campusCelebrated,
+        })),
+
       // ── data management ──
       importData: (json) => {
         try {
@@ -589,7 +728,11 @@ export const useNexus = create<NexusStore>()(
             streakTickedOn: typeof data.streakTickedOn === 'string' ? data.streakTickedOn : cur.streakTickedOn ?? null,
             friends: Array.isArray(data.friends) ? data.friends : cur.friends,
             easterEggs: withEggDefaults(data.easterEggs ?? cur.easterEggs),
+            wardrobe: withWardrobeDefaults(data.wardrobe ?? cur.wardrobe),
+            campusCelebrated: Array.isArray(data.campusCelebrated) ? data.campusCelebrated : cur.campusCelebrated,
           });
+          // Imported sessions/streaks may not have been minted on this device.
+          get().reconcileWardrobe();
           return { ok: true };
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : 'Import failed' };
@@ -601,7 +744,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 9,
+      version: 12,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -686,6 +829,27 @@ export const useNexus = create<NexusStore>()(
           // v9 — hidden feature discoveries. Existing users start with none.
           s.easterEggs = withEggDefaults(s.easterEggs);
         }
+        if (version < 10) {
+          // v10 — the voxel campus. Existing users keep booting into the app
+          // shell; the mode is opt-in from the launcher card, the switcher pill
+          // or the ⌘K palette.
+          const settings = { ...s.settings } as Partial<Settings>;
+          if (settings.workspaceMode !== 'game') settings.workspaceMode = 'app';
+          s.settings = settings as Settings;
+        }
+        if (version < 11) {
+          // v11 — the Study Boutique economy. Existing users start with a fresh
+          // wallet; the first reconcile mints coins for every focused minute
+          // they have already logged (streak bonuses included).
+          s.wardrobe = withWardrobeDefaults(s.wardrobe);
+          s.campusCelebrated = Array.isArray(s.campusCelebrated) ? s.campusCelebrated : [];
+        }
+        if (version < 12) {
+          // v12 — Bedrock .mcpack skins: equipped skin id + unlocked bundled
+          // skins. withWardrobeDefaults heals both fields (null / [] for
+          // existing users); custom imports are device-local and never sync.
+          s.wardrobe = withWardrobeDefaults(s.wardrobe);
+        }
         return s;
       },
       // The one place feel settings are filled in: every load of saved data
@@ -698,6 +862,8 @@ export const useNexus = create<NexusStore>()(
           ...saved,
           settings: withFeelDefaults({ ...current.settings, ...(saved.settings ?? {}) }),
           easterEggs: withEggDefaults(saved.easterEggs),
+          wardrobe: withWardrobeDefaults(saved.wardrobe),
+          campusCelebrated: Array.isArray(saved.campusCelebrated) ? saved.campusCelebrated : [],
         } as NexusStore;
       },
       partialize: (s) => {
@@ -712,6 +878,9 @@ export const useNexus = create<NexusStore>()(
       },
       onRehydrateStorage: () => (state) => {
         state?.setHydrated(true);
+        // Hydration is the main reconcile trigger: sessions restored from
+        // storage (or written by another tab) mint their coins exactly once.
+        if (state) state.reconcileWardrobe();
       },
     },
   ),

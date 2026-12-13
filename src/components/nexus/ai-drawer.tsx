@@ -17,6 +17,7 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import { useEggTaps } from './easter-egg';
 import { MarkdownMath } from './markdown-math';
 import { buildAiStats, mockCoachReply } from '@/lib/nexus/ai-context';
+import { STATIONS, isStationId, type StationId } from '@/lib/nexus/station-personas';
 import { cn } from '@/lib/utils';
 import { createRecognizer, isTrustedWebActivity, probeMicrophone, speechSupported } from '@/lib/nexus/voice';
 import {
@@ -90,9 +91,12 @@ export default function AIDrawer() {
   const [providerError, setProviderError] = useState<{ code: ProviderErrorCode; message: string } | null>(null);
   const [dictating, setDictating] = useState(false);
   const [preparing, setPreparing] = useState(false);
+  /** Active campus specialist persona (set by station buttons in Game Mode). */
+  const [station, setStation] = useState<StationId | null>(null);
   const dictRef = useRef<{ start: () => void; stop: () => void; abort: () => void } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const offlineToastedRef = useRef(false);
+  const sendRef = useRef<(raw?: string) => Promise<void>>(() => Promise.resolve());
 
   const providerLabel =
     settings.aiProvider === 'gemini'
@@ -115,6 +119,39 @@ export default function AIDrawer() {
     if (!open) return;
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [chat.length, loading, open]);
+
+  // Keep the latest send reachable from event handlers.
+  useEffect(() => {
+    sendRef.current = send;
+  });
+
+  // ─── Campus specialist stations ─────────────────────────────────────────────
+  // Building lecterns (and HUD buttons) dispatch `nexus:ai-station`; the
+  // drawer opens with the persona engaged and asks the station's opening
+  // question. Everything still rides the single BYOK coach pipeline.
+  useEffect(() => {
+    let askTimer = 0;
+    const onStation = (e: Event) => {
+      const detail = (e as CustomEvent<{ station: string }>).detail;
+      if (!detail || !isStationId(detail.station)) return;
+      setStation(detail.station);
+      useUI.getState().setAiOpen(true);
+      window.clearTimeout(askTimer);
+      askTimer = window.setTimeout(() => {
+        void sendRef.current(STATIONS[detail.station as StationId].question);
+      }, 420);
+    };
+    window.addEventListener('nexus:ai-station', onStation);
+    return () => {
+      window.removeEventListener('nexus:ai-station', onStation);
+      window.clearTimeout(askTimer);
+    };
+  }, []);
+
+  // Leaving the drawer drops the persona — the next manual chat is general.
+  useEffect(() => {
+    if (!open) setStation(null);
+  }, [open]);
 
   const send = async (raw?: string) => {
     const content = (raw ?? input).trim();
@@ -150,6 +187,7 @@ export default function AIDrawer() {
           apiKey: isOpenAi ? settings.openaiKey || undefined : settings.geminiKey || undefined,
           model: isOpenAi ? settings.openaiModel : settings.geminiModel,
           baseUrl: isOpenAi ? settings.openaiBaseUrl || DEFAULT_OPENAI_BASE : undefined,
+          ...(station ? { station } : {}),
         }),
       });
       const data = (await res.json().catch(() => null)) as {
@@ -299,8 +337,12 @@ export default function AIDrawer() {
               <Sparkles className="h-5 w-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="text-sm font-semibold tracking-tight">Study Hall Coach</p>
-              <p className="truncate text-[11px] text-muted-foreground">{providerLabel}</p>
+              <p className="text-sm font-semibold tracking-tight">
+                {station ? STATIONS[station].label : 'Study Hall Coach'}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {station ? `${STATIONS[station].short} station · ` : ''}{providerLabel}
+              </p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">

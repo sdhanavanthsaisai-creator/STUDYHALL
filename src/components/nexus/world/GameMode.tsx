@@ -1,0 +1,265 @@
+'use client';
+
+// ─── Game Mode orchestrator ───────────────────────────────────────────────────
+// The single component the app shell lazy-loads when workspaceMode === 'game'.
+// Decides between the full 3D voxel campus and the 2.5D isometric fallback,
+// owns the optional study-room lifecycle (URL ?room=, invite modal, leave), and
+// wires realtime pomodoro sync + presence status into the shared island store.
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { toast } from 'sonner';
+import { getSupabaseClient } from '@/lib/supabase';
+import { useNexus } from '@/lib/nexus/store';
+import { useIsland } from '@/lib/nexus/island-store';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
+import { clickTone } from '@/lib/nexus/feedback';
+import {
+  campusMilestoneKeys, deriveCampusState,
+} from '@/lib/nexus/campus-evolution';
+import { resolveAvatarConfig } from '@/lib/nexus/wardrobe-catalog';
+import {
+  joinStudyRoom, leaveStudyRoom, useStudyRoom,
+  type PomodoroSyncEvent, type StudyRoom, type PeerPose,
+} from '@/lib/nexus/world-multiplayer';
+import { useWorldUI } from './world-store';
+import { celebrationBurst } from './voxel-effects';
+import WorldHud from './WorldHud';
+import WardrobeShopModal from './WardrobeShopModal';
+import IsometricFallbackMap from './IsometricFallbackMap';
+
+const VoxelCampus = dynamic(() => import('./VoxelCampus'), {
+  ssr: false,
+  loading: () => <div className="grid-bg absolute inset-0 bg-background" aria-hidden="true" />,
+});
+
+function webglAvailable(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    return Boolean(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+export default function GameMode() {
+  const motionLevel = useEffectiveMotion();
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const profile = useNexus((s) => s.profile);
+  const webglFailed = useWorldUI((s) => s.webglFailed);
+  const roomCode = useWorldUI((s) => s.roomCode);
+  const setRoomCode = useWorldUI((s) => s.setRoomCode);
+  const shopOpen = useWorldUI((s) => s.shopOpen);
+  const setShopOpen = useWorldUI((s) => s.setShopOpen);
+  const pressSounds = useNexus((s) => s.settings.pressSounds);
+  const wardrobeEquipped = useNexus((s) => s.wardrobe.equipped);
+  const wardrobeSkinId = useNexus((s) => s.wardrobe.skinId);
+
+  const [room, setRoom] = useState<StudyRoom | null>(null);
+  const [myUserId, setMyUserId] = useState<string | null>(null);
+  // Probe once per mount, not per render.
+  const [glOk] = useState(webglAvailable);
+
+  const calmMode = motionLevel === 'off' || reduce3d;
+  const use3D = !calmMode && !webglFailed && glOk;
+  const fallbackReason: 'motion' | 'webgl' = calmMode ? 'motion' : 'webgl';
+
+  // Who am I (for host checks)?
+  useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client) return;
+    let alive = true;
+    void client.auth.getUser().then(({ data }) => {
+      if (alive) setMyUserId(data.user?.id ?? null);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  // ── Realtime room ──
+  const onPomodoroSync = useCallback((event: PomodoroSyncEvent) => {
+    const island = useIsland.getState();
+    switch (event.kind) {
+      case 'start_focus':
+        island.setPomo({
+          phase: 'focus', cycles: 0, endsAt: event.endsAt, pausedRemainingMs: null,
+          phaseStartedAt: event.endsAt - event.durationMin * 60000, subjectId: event.subjectId,
+        });
+        break;
+      case 'start_break':
+        island.setPomo({
+          phase: event.durationMin >= 10 ? 'longBreak' : 'break',
+          endsAt: event.endsAt, pausedRemainingMs: null,
+          phaseStartedAt: event.endsAt - event.durationMin * 60000,
+        });
+        break;
+      case 'pause':
+        island.pausePomodoro();
+        break;
+      case 'resume':
+        island.setPomo({ endsAt: event.endsAt, pausedRemainingMs: null });
+        break;
+      case 'reset':
+        island.stopPomodoro();
+        break;
+      default:
+        break;
+    }
+  }, []);
+
+  const multiplayer = useStudyRoom({
+    room,
+    displayName: profile.name || 'Student',
+    avatarPreset: 'oak',
+    avatarConfig: resolveAvatarConfig(wardrobeEquipped),
+    enabled: room !== null,
+    onPomodoroSync,
+  });
+
+  // ── Living Campus celebrations ──
+  // Entering the campus after real study progress pushed a building to a new
+  // stage (or unlocked an expansion wing) fires the golden celebration once.
+  const celebratedRef = useRef(false);
+  useEffect(() => {
+    if (celebratedRef.current) return; // once per campus entry
+    celebratedRef.current = true;
+    const state = useNexus.getState();
+    const campus = deriveCampusState(state);
+    const milestones = campusMilestoneKeys(campus);
+    const fresh = milestones.filter((k) => !state.campusCelebrated.includes(k));
+    if (fresh.length === 0) return;
+    state.claimCampusMilestones(fresh);
+    const names: string[] = [];
+    fresh.forEach((key) => {
+      if (key.startsWith('b:')) {
+        const [, id, tier] = key.split(':');
+        const b = campus.buildings[id as keyof typeof campus.buildings];
+        if (b && Number(tier) >= 2) names.push(`${b.name} → ${b.stageName}`);
+      } else if (key.startsWith('x:')) {
+        const exp = campus.expansions.find((e) => `x:${e.id}` === key);
+        if (exp) names.push(`${exp.name} unlocked`);
+      }
+    });
+    // Give the canvas a beat to mount, then celebrate.
+    const t = window.setTimeout(() => {
+      celebrationBurst();
+      if (pressSounds) {
+        clickTone('success');
+        window.setTimeout(() => clickTone('glass'), 200);
+        window.setTimeout(() => clickTone('success'), 420);
+      }
+      toast.success('The campus grew while you studied', {
+        description: names.slice(0, 3).join(' · ') + (names.length > 3 ? ` +${names.length - 3} more` : ''),
+      });
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  // ── Presence: status + anime avatar + pose ──
+  const apiRef = useRef(multiplayer);
+  useEffect(() => {
+    apiRef.current = multiplayer;
+    const unsubIsland = useIsland.subscribe((s, prev) => {
+      if (s.pomo.phase === prev.pomo.phase) return;
+      const status = s.pomo.phase === 'focus' ? 'focusing' : s.pomo.phase === 'idle' ? 'exploring' : 'break';
+      apiRef.current?.broadcastStatus(status, null);
+    });
+    const unsubWorld = useWorldUI.subscribe((s, prev) => {
+      if (s.openBuilding === prev.openBuilding) return;
+      apiRef.current?.broadcastStatus(s.openBuilding ? 'in_building' : 'exploring', s.openBuilding);
+    });
+    return () => { unsubIsland(); unsubWorld(); };
+  }, [multiplayer]);
+
+  // Re-announce the equipped look whenever the wardrobe changes (also covers
+  // the very first announce after joining a room). Bundled .mcpack skins ride
+  // presence as a catalog id; custom imports stay local (presenceSkinId
+  // strips them so peers see the procedural fallback).
+  useEffect(() => {
+    const phase = useIsland.getState().pomo.phase;
+    const pose: PeerPose = phase === 'focus' ? 'studying'
+      : (phase === 'break' || phase === 'longBreak') && useWorldUI.getState().hangoutOpen ? 'singing'
+      : 'idle';
+    if (room) apiRef.current?.broadcastAvatar(resolveAvatarConfig(wardrobeEquipped), pose, wardrobeSkinId);
+  }, [wardrobeEquipped, wardrobeSkinId, room]);
+
+  // Join from the invite modal (custom event keeps the modal dumb).
+  useEffect(() => {
+    const onJoined = (e: Event) => {
+      const detail = (e as CustomEvent<StudyRoom>).detail;
+      if (!detail) return;
+      setRoom(detail);
+      setRoomCode(detail.room_code);
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', detail.room_code);
+      window.history.replaceState(null, '', url);
+      toast.success(`Joined ${detail.name}`, { description: `Room ${detail.room_code} — share the code with friends.` });
+    };
+    window.addEventListener('nexus:world-room-joined', onJoined);
+    return () => window.removeEventListener('nexus:world-room-joined', onJoined);
+  }, [setRoomCode]);
+
+  // Auto-join from an invite link (?room=NEX-402).
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const code = url.searchParams.get('room');
+    if (!code || room) return;
+    let alive = true;
+    void (async () => {
+      const res = await joinStudyRoom(code, useNexus.getState().profile.name || 'Student', 'oak');
+      if (!alive) return;
+      if ('error' in res) {
+        toast.error('Could not join the room', { description: res.error });
+        url.searchParams.delete('room');
+        window.history.replaceState(null, '', url);
+        return;
+      }
+      setRoom(res);
+      setRoomCode(res.room_code);
+    })();
+    return () => { alive = false; };
+  }, [room, setRoomCode]);
+
+  const leaveRoom = useCallback(() => {
+    if (room) void leaveStudyRoom(room.id);
+    setRoom(null);
+    setRoomCode(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState(null, '', url);
+  }, [room, setRoomCode]);
+
+  const isHost = useMemo(
+    () => room == null || myUserId == null || room.host_user_id === myUserId,
+    [room, myUserId],
+  );
+
+  // Late joiners adopt the room's durable timer (drift-free from timer_started_at).
+  useEffect(() => {
+    if (!room || room.timer_phase === 'idle' || !room.timer_started_at) return;
+    const island = useIsland.getState();
+    if (island.pomo.phase !== 'idle') return; // don't stomp a local run
+    const durationSec = room.timer_phase === 'focus' ? room.timer_duration_sec : room.break_duration_sec;
+    const startedAt = new Date(room.timer_started_at).getTime();
+    onPomodoroSync({
+      kind: room.timer_phase === 'focus' ? 'start_focus' : 'start_break',
+      endsAt: startedAt + durationSec * 1000,
+      durationMin: Math.round(durationSec / 60),
+      subjectId: null,
+      from: 'room',
+    } as PomodoroSyncEvent);
+  }, [room, onPomodoroSync]);
+
+  return (
+    <div className="absolute inset-0 overflow-hidden bg-background">
+      {use3D ? (
+        <>
+          <VoxelCampus multiplayer={room ? multiplayer : null} />
+          <WorldHud multiplayer={room ? multiplayer : null} room={room} isHost={isHost} onLeaveRoom={leaveRoom} />
+        </>
+      ) : (
+        <IsometricFallbackMap reason={fallbackReason} />
+      )}
+      <WardrobeShopModal open={shopOpen} onClose={() => setShopOpen(false)} />
+    </div>
+  );
+}

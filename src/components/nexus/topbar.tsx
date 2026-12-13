@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { NavList } from './sidebar';
 import StreakPopover from './streak-popover';
 import StreakAnnouncer from './motion/streak-announcer';
+import { ModeSwitcherPill } from './ModeSwitcher';
 
 const THEME_OPTIONS: { id: ThemeId; label: string; icon: LucideIcon }[] = [
   { id: 'dark', label: 'Obsidian Cyber Glass', icon: Moon },
@@ -118,6 +119,8 @@ export default function Topbar() {
       <StreakAnnouncer />
 
       <div className="flex shrink-0 items-center gap-1 max-sm:hidden">
+        {/* App ⇄ Game mode — one click, same data either side */}
+        <ModeSwitcherPill className="max-lg:hidden" />
         <Button variant="ghost" size="icon" onClick={() => setHelpOpen(true)} aria-label="How Study Hall works" className="shrink-0">
           <CircleHelp className="h-4.5 w-4.5" aria-hidden="true" />
         </Button>

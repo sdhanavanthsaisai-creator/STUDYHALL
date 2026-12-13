@@ -1,0 +1,154 @@
+{
+  "packs": [
+    "anime-boy-tech",
+    "anime-masked-boy",
+    "blue-anime-boy",
+    "cool-anime-boy",
+    "cute-anime-boy",
+    "cute-anime-boy-2",
+    "ranboo-anime-boy"
+  ],
+  "skins": [
+    {
+      "id": "anime-boy-tech__anime-boy-tech",
+      "packName": "Anime boy Tech",
+      "displayName": "Anime Boy Tech",
+      "textureUrl": "/skins/anime-boy-tech/anime-boy-tech.png",
+      "armModel": "classic",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "anime-boy-tech__slim",
+      "packName": "Anime boy Tech",
+      "displayName": "Anime boy Tech (Slim)",
+      "textureUrl": "/skins/anime-boy-tech/anime-boy-tech.png",
+      "armModel": "slim",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "anime-masked-boy__anime-masked-boy",
+      "packName": "Anime masked boy",
+      "displayName": "Anime Masked Boy",
+      "textureUrl": "/skins/anime-masked-boy/anime-masked-boy.png",
+      "armModel": "classic",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "anime-masked-boy__slim",
+      "packName": "Anime masked boy",
+      "displayName": "Anime masked boy (Slim)",
+      "textureUrl": "/skins/anime-masked-boy/anime-masked-boy.png",
+      "armModel": "slim",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "blue-anime-boy__blue-anime-boy",
+      "packName": "blue anime boy",
+      "displayName": "Blue Anime Boy",
+      "textureUrl": "/skins/blue-anime-boy/blue-anime-boy.png",
+      "armModel": "classic",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "blue-anime-boy__slim",
+      "packName": "blue anime boy",
+      "displayName": "blue anime boy (Slim)",
+      "textureUrl": "/skins/blue-anime-boy/blue-anime-boy.png",
+      "armModel": "slim",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "cool-anime-boy__cool-anime-boy",
+      "packName": "Cool Anime boy",
+      "displayName": "Cool Anime Boy",
+      "textureUrl": "/skins/cool-anime-boy/cool-anime-boy.png",
+      "armModel": "classic",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "cool-anime-boy__slim",
+      "packName": "Cool Anime boy",
+      "displayName": "Cool Anime boy (Slim)",
+      "textureUrl": "/skins/cool-anime-boy/cool-anime-boy.png",
+      "armModel": "slim",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "cute-anime-boy__cute-anime-boy",
+      "packName": "cute anime boy",
+      "displayName": "Cute Anime Boy",
+      "textureUrl": "/skins/cute-anime-boy/cute-anime-boy.png",
+      "armModel": "classic",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "cute-anime-boy__slim",
+      "packName": "cute anime boy",
+      "displayName": "cute anime boy (Slim)",
+      "textureUrl": "/skins/cute-anime-boy/cute-anime-boy.png",
+      "armModel": "slim",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "cute-anime-boy-2__cute-anime-boy-2",
+      "packName": "Cute anime boy 2",
+      "displayName": "Cute Anime Boy 2",
+      "textureUrl": "/skins/cute-anime-boy-2/cute-anime-boy-2.png",
+      "armModel": "classic",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "cute-anime-boy-2__slim",
+      "packName": "Cute anime boy 2",
+      "displayName": "Cute anime boy 2 (Slim)",
+      "textureUrl": "/skins/cute-anime-boy-2/cute-anime-boy-2.png",
+      "armModel": "slim",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "ranboo-anime-boy__ranboo-anime-boy",
+      "packName": "Ranboo anime boy",
+      "displayName": "Ranboo Anime Boy",
+      "textureUrl": "/skins/ranboo-anime-boy/ranboo-anime-boy.png",
+      "armModel": "classic",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    },
+    {
+      "id": "ranboo-anime-boy__slim",
+      "packName": "Ranboo anime boy",
+      "displayName": "Ranboo anime boy (Slim)",
+      "textureUrl": "/skins/ranboo-anime-boy/ranboo-anime-boy.png",
+      "armModel": "slim",
+      "resolution": "64x64",
+      "unlockCostCoins": 0,
+      "rarity": "common"
+    }
+  ],
+  "generatedAt": "2026-12-13T11:30:22.161Z"
+}

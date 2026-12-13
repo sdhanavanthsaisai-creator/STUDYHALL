@@ -10,6 +10,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { useNexus } from './store';
 import { todayKey } from './utils';
 import { hapticPulse } from './feedback';
+import { cycleBonusAmount, cycleClaimKey } from './wardrobe-catalog';
 
 export type IslandModule = 'timer' | 'stats' | 'music';
 export type PomoPhase = 'idle' | 'focus' | 'break' | 'longBreak';
@@ -178,6 +179,12 @@ export const useIsland = create<IslandState>()(
             concentration: 4,
             energy: 4,
             tags: ['pomodoro'],
+          });
+          // Cycle bonus: +25 Focus Coins (doubled while ≥2 room members focus
+          // together). Idempotent by the phase's start timestamp.
+          nexus.grantFocusCoins({
+            key: cycleClaimKey(pomo.phaseStartedAt ?? started),
+            amount: cycleBonusAmount(),
           });
           // A finished focus block gets the success beat, through the shared guard.
           hapticPulse('success');

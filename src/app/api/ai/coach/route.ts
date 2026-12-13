@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import ZAI from 'z-ai-web-dev-sdk';
 import type { AiStats } from '@/lib/nexus/types';
 import { buildSystemPrompt, mockCoachReply } from '@/lib/nexus/ai-context';
+import { STATIONS, isStationId } from '@/lib/nexus/station-personas';
 import {
   ADD_AI_KEY_NOTE, API_KEY_MIN, DEFAULT_OPENAI_BASE, GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODEL, GEMINI_HOST,
   PROVIDER_UNREACHABLE, classifyProviderStatus, isOpenAiBase, normalizeApiKey, offlineCoachNote,
@@ -24,6 +25,8 @@ interface CoachBody {
   apiKey?: string;
   model?: string;
   baseUrl?: string;
+  /** Optional campus specialist persona (see lib/nexus/station-personas). */
+  station?: string;
 }
 
 const MAX_MESSAGES = 12;
@@ -191,8 +194,13 @@ export async function POST(req: Request) {
     ? buildSystemPrompt(context)
     : 'You are Study Hall Coach, a concise, encouraging study coach. Answer in under 200 words with markdown. For any maths, write LaTeX: $x^2$ inline, or $$…$$ on its own lines for a display formula.';
 
+  // Specialist station persona (Clocktower Strategist, Gap Analyst, …).
+  // The id is whitelisted; unknown values are ignored.
+  const stationAddendum = isStationId(body.station) ? `\n\n${STATIONS[body.station].addendum}` : '';
+
   const provider = body.provider === 'gemini' ? 'gemini' : body.provider === 'openai' ? 'openai' : 'nexus';
   const { key } = normalizeApiKey(body.apiKey ?? '');
+  const systemPrompt = system + stationAddendum;
 
   // No baseUrl: this route labels the family, not the specific vendor, so an
   // OpenAI-compatible key reads the same whichever host serves it.
@@ -239,7 +247,7 @@ export async function POST(req: Request) {
 
     if (provider === 'gemini') {
       const requested = (body.model ?? '').trim() || GEMINI_DEFAULT_MODEL;
-      const attempt = (model: string) => callGemini(key, model, system, history, GEMINI_ATTEMPT_MS);
+      const attempt = (model: string) => callGemini(key, model, systemPrompt, history, GEMINI_ATTEMPT_MS);
 
       try {
         return NextResponse.json({ text: await attempt(requested), provider: 'gemini', mock: false });
@@ -287,7 +295,7 @@ export async function POST(req: Request) {
       return offline({ code: 'bad_request', status: 400, message: 'Pick a model in Settings first.' });
     }
     try {
-      const text = await callOpenAiCompatible(key, baseUrl, model, system, history);
+      const text = await callOpenAiCompatible(key, baseUrl, model, systemPrompt, history);
       return NextResponse.json({ text, provider: 'openai', mock: false });
     } catch (e) {
       return offline(networkFailure(e));
@@ -296,7 +304,7 @@ export async function POST(req: Request) {
 
   // 2) Built-in Nexus AI
   try {
-    const text = await callNexus(system, history);
+    const text = await callNexus(systemPrompt, history);
     return NextResponse.json({ text, provider: 'nexus', mock: false });
   } catch {
     // 3) deterministic offline fallback. The built-in coach has no key to be

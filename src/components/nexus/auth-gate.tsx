@@ -21,6 +21,7 @@ import { applyThemeToDocument } from '@/lib/nexus/themes';
 import { acceptedCurrentPolicy } from '@/lib/legal/config';
 import { withFeelDefaults } from '@/lib/nexus/motion';
 import { withEggDefaults } from '@/lib/nexus/easter-eggs';
+import { withWardrobeDefaults } from '@/lib/nexus/wardrobe-catalog';
 
 type GateStatus = 'checking' | 'auth' | 'policy' | 'onboarding' | 'ready';
 
@@ -167,7 +168,12 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             openaiKey: deviceKeys?.openaiKey ?? '',
           }),
           easterEggs: withEggDefaults(payload.easterEggs),
+          wardrobe: withWardrobeDefaults(payload.wardrobe),
+          campusCelebrated: Array.isArray(payload.campusCelebrated) ? payload.campusCelebrated : [],
         });
+        // Sessions restored from the cloud mint their Focus Coins exactly once
+        // (the claim ledger travels inside the snapshot, so nothing re-mints).
+        useNexus.getState().reconcileWardrobe();
         revisionRef.current = String(cloudRow.revision);
         dirtyRef.current = false;
       } else if (cloudError && cloudError.code !== 'PGRST116' && cloudError.code !== '42P01') {
@@ -301,6 +307,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     // Seed a realistic workspace and stay off Supabase entirely: every server
     // read and write below is gated on a signed-in user and gate === 'ready'.
     useNexus.setState({ ...buildSeed(), _hydrated: true });
+    // The demo bypasses storage rehydration, so mint its Focus Coins here —
+    // reconcile is idempotent, so the next real boot mints nothing twice.
+    useNexus.getState().reconcileWardrobe();
     setDemo(true);
     setSyncState('offline');
   }, []);

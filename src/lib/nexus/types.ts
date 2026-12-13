@@ -1,6 +1,7 @@
 // ─── Study Hall core domain types ────────────────────────────────────────────────
 import type { CoachProfileContext, OnboardingPlan } from './onboarding/types';
 import type { Density, GlassLevel, MotionLevel, RadiusScale } from './motion';
+import type { AvatarConfig } from './wardrobe-catalog';
 
 export type ID = string;
 
@@ -12,6 +13,14 @@ export type ModuleId =
   | 'dashboard' | 'tracker' | 'sessions' | 'tasks' | 'habits' | 'analytics'
   | 'roadmap' | 'dsa' | 'calendar' | 'timetable' | 'notes' | 'reports' | 'settings'
   | 'friends';
+
+/**
+ * Which surface the workspace opens in. `app` is the classic module shell and the
+ * default so startup stays instant; `game` is the voxel StudyCraft campus. Both
+ * modes read and write the exact same stores, so a running pomodoro, tasks,
+ * habits and streaks survive every switch in either direction.
+ */
+export type WorkspaceMode = 'app' | 'game';
 
 export type DayType = 'college' | 'weekend';
 export type SubjectCategory = 'college' | 'coding' | 'language' | 'music' | 'fitness' | 'dsa';
@@ -238,6 +247,8 @@ export interface Settings {
   theme: ThemeId;
   confettiEnabled: boolean;
   reduce3d: boolean;
+  /** Which workspace surface boots: classic app shell or the voxel campus. */
+  workspaceMode: WorkspaceMode;
   aiProvider: 'nexus' | 'gemini' | 'openai';
   geminiKey: string;
   geminiModel: string;
@@ -278,6 +289,36 @@ export interface Settings {
 // ─── Hidden feature discoveries (easter eggs) ────────────────────────────────
 /** Visual frame a completed explorer can wear on the streak pill. */
 export type EggFlair = 'none' | 'gold' | 'holo' | 'neon';
+
+// ─── Study-time wardrobe economy ─────────────────────────────────────────────
+/**
+ * Focus Coins + everything owned/equipped in the Study Boutique. Coins are
+ * minted ONLY from real focused minutes and Pomodoro completions via claim
+ * keys (see wardrobe-catalog.ts), so the balance can never be duplicated or
+ * lost across reloads, second tabs, imports or cloud restores. Syncs as part
+ * of the snapshot — it contains no secrets and no personal data.
+ */
+export interface WardrobeState {
+  /** Spendable balance. */
+  coins: number;
+  /** Lifetime minted total (display only; never decreases). */
+  lifetimeEarned: number;
+  /** Catalog item ids the user has unlocked (free items are implicit). */
+  owned: string[];
+  equipped: AvatarConfig;
+  /** Every claim key ever honored — the idempotent ledger. */
+  claimed: string[];
+  /** True once the persona-adaptive starter outfit has been applied. */
+  personaStyled: boolean;
+  /**
+   * Equipped Bedrock skin: a bundled catalog id, a `custom:<id>` device-local
+   * import, or null for the procedural anime avatar. The id is a tiny opaque
+   * string — textures never ride the snapshot.
+   */
+  skinId: string | null;
+  /** Bundled skin ids unlocked with Focus Coins (free skins are implicit). */
+  ownedSkins: string[];
+}
 
 export interface EasterEggProgress {
   /** Feature ids already discovered, e.g. ['habits', 'focus']. */
@@ -324,6 +365,10 @@ export interface NexusData {
   onboarding?: OnboardingPlan;
   /** Hidden-feature discoveries, XP and the founder flair. */
   easterEggs: EasterEggProgress;
+  /** Focus-Coin balance, unlocks and equipped campus look. */
+  wardrobe: WardrobeState;
+  /** Campus evolution milestones already celebrated (building stages, expansions). */
+  campusCelebrated: string[];
 }
 
 /** Compact stats snapshot sent to the AI coach. */
