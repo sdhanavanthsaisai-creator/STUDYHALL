@@ -12,6 +12,11 @@ export const inputBus = {
   lookDY: 0,
   /** Accumulated wheel/pinch delta since the last frame (positive = zoom out). */
   wheelDelta: 0,
+  pinchDelta: 0,
+  twistDelta: 0,
+  mapDX: 0,
+  mapDY: 0,
+  mapRotateDX: 0,
   jump: false,
   sprint: false,
 };
@@ -22,6 +27,11 @@ export function resetInput(): void {
   inputBus.lookDX = 0;
   inputBus.lookDY = 0;
   inputBus.wheelDelta = 0;
+  inputBus.pinchDelta = 0;
+  inputBus.twistDelta = 0;
+  inputBus.mapDX = 0;
+  inputBus.mapDY = 0;
+  inputBus.mapRotateDX = 0;
   inputBus.jump = false;
   inputBus.sprint = false;
 }

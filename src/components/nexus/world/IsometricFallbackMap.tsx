@@ -14,7 +14,7 @@ import { useNexus, useUI, useTimerTick } from '@/lib/nexus/store';
 import { computeStreak } from '@/lib/nexus/utils';
 import { useIsland, pomoRemainingMs } from '@/lib/nexus/island-store';
 import type { BuildingId } from '@/lib/nexus/campus-evolution';
-import { BUILDINGS, BUILDING_IDS, PLAZA_HALF } from './world-layout';
+import { BUILDINGS, BUILDING_IDS, MONUMENT, PLAZA_HALF, ROADS } from './world-layout';
 import { useWorldUI } from './world-store';
 import { useCampusState } from './use-campus';
 
@@ -102,17 +102,24 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
+    // Fit the whole 129 × 129 sanctuary to this canvas width: larger screens
+    // pull the camera closer, phones zoom out so the map never clips.
+    const sc = Math.max(1.2, 924 / Math.max(W, 280));
     const cx = W / 2;
     const cy = H / 2 - TILE_H * 6;
 
-    // Ground: a plaza slab with grass margins.
-    drawBlock(ctx, -PLAZA_HALF - 3, -PLAZA_HALF - 3, 0, '#5f9e46', cx, cy, PLAZA_HALF * 2 + 6, PLAZA_HALF * 2 + 6);
-    drawBlock(ctx, -PLAZA_HALF, -PLAZA_HALF, 0.55, '#8a8a8e', cx, cy, PLAZA_HALF * 2, PLAZA_HALF * 2);
+    // Ground: the open sanctuary plateau on its grass island.
+    drawBlock(ctx, -56 / sc, -56 / sc, 0, '#5f9e46', cx, cy, 112 / sc, 112 / sc);
+    // Paved plaza, then every wide avenue and branch walkway.
+    drawBlock(ctx, -PLAZA_HALF / sc, -PLAZA_HALF / sc, 0.5, '#cfc9bb', cx, cy, (PLAZA_HALF * 2) / sc, (PLAZA_HALF * 2) / sc);
+    for (const r of ROADS) {
+      drawBlock(ctx, r.x0 / sc, r.z0 / sc, 0.56, r.kind === 'avenue' ? '#d8d4c8' : '#d2cec2', cx, cy, (r.x1 - r.x0 + 1) / sc, (r.z1 - r.z0 + 1) / sc);
+    }
 
     // Streak flame pillar.
     const flameH = 1 + Math.min(4, Math.ceil(streak.current / 5));
-    drawBlock(ctx, 4, 3, 1, '#c96a2f', cx, cy, 2, 2);
-    drawBlock(ctx, 4.4, 3.4, 1 + flameH * 0.4, '#ffb066', cx, cy, 1.2, 1.2);
+    drawBlock(ctx, (MONUMENT.x - 1) / sc, (MONUMENT.z - 1) / sc, 1, '#c96a2f', cx, cy, 2 / sc, 2 / sc);
+    drawBlock(ctx, (MONUMENT.x - 0.6) / sc, (MONUMENT.z - 0.6) / sc, 1 + flameH * 0.4, '#ffb066', cx, cy, 1.2 / sc, 1.2 / sc);
 
     // Buildings (drawn north→south so overlaps look right).
     const order = [...BUILDING_IDS].sort((a, b) => (BUILDINGS[a].x + BUILDINGS[a].z) - (BUILDINGS[b].x + BUILDINGS[b].z));
@@ -120,10 +127,10 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
       const b = BUILDINGS[id];
       const tier = campus.buildings[id].tier;
       const color = TIER_COLORS[tier] ?? TIER_COLORS[1];
-      const w = b.w / 2.6;
-      const d = b.d / 2.6;
-      const bx = b.x / 2.2;
-      const bz = b.z / 2.2;
+      const w = b.w / sc;
+      const d = b.d / sc;
+      const bx = b.x / sc;
+      const bz = b.z / sc;
       drawBlock(ctx, bx - w / 2, bz - d / 2, 1, color, cx, cy, w, d);
       drawBlock(ctx, bx - w / 2.6, bz - d / 2.6, 2.1, color, cx, cy, w * 0.8, d * 0.8);
       // Roof cap + tier beacon

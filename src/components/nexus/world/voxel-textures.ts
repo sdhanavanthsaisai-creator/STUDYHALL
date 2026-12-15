@@ -11,7 +11,7 @@ export type VoxelTextureId =
   | 'planks' | 'darkplanks' | 'log_side' | 'log_top' | 'leaves' | 'glass'
   | 'bookshelf' | 'lantern' | 'water' | 'gold' | 'emerald' | 'crystal'
   | 'copper' | 'banner_a' | 'banner_s' | 'banner_g' | 'banner_w' | 'banner_v' | 'banner_p'
-  | 'portal' | 'sakura' | 'banner_b';
+  | 'portal' | 'sakura' | 'banner_b' | 'paving' | 'curb' | 'crimson';
 
 const SIZE = 16;
 
@@ -38,6 +38,40 @@ function speckle(ctx: CanvasRenderingContext2D, rand: () => number, colors: stri
 }
 
 const DRAWERS: Record<VoxelTextureId, Draw> = {
+  // Clean light-stone paving slab for the avenues and plaza (uniform grid).
+  paving: (ctx, rand) => {
+    ctx.fillStyle = '#d8d4c8';
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    speckle(ctx, rand, ['#dcd8cc', '#d2cec2', '#e0dcd0'], 0.22);
+    ctx.fillStyle = 'rgba(120,116,104,0.55)';
+    ctx.fillRect(0, 0, SIZE, 1);
+    ctx.fillRect(0, 0, 1, SIZE);
+    ctx.fillRect(0, SIZE / 2, SIZE, 1);
+    ctx.fillRect(SIZE / 2, 0, 1, SIZE);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(1, 1, SIZE - 1, 1);
+    ctx.fillRect(1, 1, 1, SIZE - 1);
+  },
+  // Dark stone curb stone that frames every road edge.
+  curb: (ctx, rand) => {
+    ctx.fillStyle = '#4a4d54';
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    speckle(ctx, rand, ['#565a62', '#40434a', '#5e626b'], 0.4);
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillRect(0, 0, SIZE, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, SIZE - 2, SIZE, 2);
+  },
+  // Vermilion lacquer for the sanctuary torii gates.
+  crimson: (ctx, rand) => {
+    ctx.fillStyle = '#c63a2c';
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    speckle(ctx, rand, ['#d24636', '#b03225', '#dc5644'], 0.35);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    for (let y = 2; y < SIZE; y += 4) ctx.fillRect(0, y, SIZE, 1);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillRect(0, 0, SIZE, 1);
+  },
   grass_top: (ctx, rand) => {
     ctx.fillStyle = '#5f9e46';
     ctx.fillRect(0, 0, SIZE, SIZE);
@@ -262,6 +296,97 @@ function banner(ctx: CanvasRenderingContext2D, color: string): void {
   ctx.fillRect(1, 1, 14, 1);
 }
 
+// ─── Seasonal block variants ─────────────────────────────────────────────────
+
+export type VoxelSeason = 'spring' | 'summer' | 'autumn' | 'winter';
+
+function foliageDraw(colors: string[], holes: number, holeW = 1): Draw {
+  return (ctx, rand) => {
+    ctx.clearRect(0, 0, SIZE, SIZE);
+    ctx.fillStyle = colors[0]!;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    speckle(ctx, rand, colors.slice(1), 0.55);
+    for (let i = 0; i < holes; i += 1) {
+      ctx.clearRect(Math.floor(rand() * 16), Math.floor(rand() * 16), holeW, 1);
+    }
+  };
+}
+
+function seasonalGrassTop(colors: string[], density = 0.5): Draw {
+  return (ctx, rand) => {
+    ctx.fillStyle = colors[0]!;
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    speckle(ctx, rand, colors.slice(1), density);
+  };
+}
+
+function seasonalGrassSide(topColors: string[]): Draw {
+  return (ctx, rand) => {
+    ctx.fillStyle = '#7a5a3a';
+    ctx.fillRect(0, 0, SIZE, SIZE);
+    speckle(ctx, rand, ['#6e5033', '#82623f'], 0.35);
+    ctx.fillStyle = topColors[0]!;
+    ctx.fillRect(0, 0, SIZE, 3);
+    for (let x = 0; x < SIZE; x += 1) {
+      if (rand() < 0.5) ctx.fillRect(x, 3, 1, 1);
+      ctx.fillStyle = rand() < 0.25 ? (topColors[1] ?? topColors[0]!) : topColors[0]!;
+      if (rand() < 0.35) ctx.fillRect(x, 1, 1, 2);
+    }
+  };
+}
+
+/** Season-specific overrides. Spring uses the base fresh-green / pink art. */
+const SEASON_DRAWERS: Record<VoxelSeason, Partial<Record<VoxelTextureId, Draw>>> = {
+  spring: {},
+  summer: {
+    grass_top: seasonalGrassTop(['#4f913f', '#5aa148', '#458236', '#63ad4e']),
+    grass_side: seasonalGrassSide(['#4f913f', '#5aa148']),
+    leaves: foliageDraw(['#2f7a35', '#3a8c3f', '#276a2d', '#469a48'], 8),
+    // Cherry trees turn lush green in summer.
+    sakura: foliageDraw(['#357f3a', '#418c42', '#2d7032', '#4d9c4c'], 9, 2),
+  },
+  autumn: {
+    grass_top: seasonalGrassTop(['#9a9448', '#a8a052', '#87813c', '#b3aa5c']),
+    grass_side: seasonalGrassSide(['#9a9448', '#a8a052']),
+    leaves: foliageDraw(['#c9782c', '#d98a30', '#b86424', '#e8a23a'], 9),
+    // Amber / red maple canopy on every sakura tree.
+    sakura: foliageDraw(['#d9772a', '#e8902f', '#c45a22', '#f2b044'], 9, 2),
+  },
+  winter: {
+    grass_top: seasonalGrassTop(['#eef4fb', '#f8fbff', '#e2ebf6', '#d9e6f2'], 0.45),
+    grass_side: seasonalGrassSide(['#eef4fb', '#d9e6f2']),
+    leaves: foliageDraw(['#e6eef6', '#f7fbff', '#cfdde9', '#8fa9b8'], 8),
+    sakura: foliageDraw(['#f3f8fd', '#ffffff', '#dce8f2', '#a9bfcf'], 9, 2),
+  },
+};
+
+const SEASON_SEED: Record<VoxelSeason, number> = { spring: 1, summer: 2, autumn: 3, winter: 4 };
+const seasonCache = new Map<string, THREE.CanvasTexture>();
+
+/** Texture for a block in a given season; non-seasonal blocks keep the base art. */
+export function seasonVoxelTexture(id: VoxelTextureId, season: VoxelSeason): THREE.CanvasTexture {
+  const drawer = SEASON_DRAWERS[season][id];
+  if (!drawer) return voxelTexture(id);
+  const key = `${season}:${id}`;
+  const hit = seasonCache.get(key);
+  if (hit) return hit;
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2d canvas unavailable');
+  drawer(ctx, rng((hashId(id) ^ SEASON_SEED[season] * 7919) >>> 0));
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  seasonCache.set(key, tex);
+  return tex;
+}
+
 const cache = new Map<VoxelTextureId, THREE.CanvasTexture>();
 
 export function voxelTexture(id: VoxelTextureId): THREE.CanvasTexture {
@@ -297,4 +422,6 @@ function hashId(id: VoxelTextureId): number {
 export function disposeVoxelTextures(): void {
   cache.forEach((t) => t.dispose());
   cache.clear();
+  seasonCache.forEach((t) => t.dispose());
+  seasonCache.clear();
 }

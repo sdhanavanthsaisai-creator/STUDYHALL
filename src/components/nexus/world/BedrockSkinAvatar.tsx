@@ -19,8 +19,11 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'rea
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { AnimeAvatar, type AvatarPose } from './AnimeAvatar';
+import { armMotionScale, emoteAt } from './CharacterRig';
 import type { AvatarConfig } from '@/lib/nexus/wardrobe-catalog';
 import type { AvatarSkin } from '@/lib/nexus/skin-catalog';
+import { useNexus } from '@/lib/nexus/store';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
 export type { AvatarSkin };
 
@@ -196,10 +199,17 @@ export interface BedrockSkinAvatarProps {
   poseRef?: MutableRefObject<AvatarPose>;
   /** Shared walk-cycle phase (0 when still). */
   walkRef?: MutableRefObject<number>;
+  /** Running emote (id + start timestamp); blended over the current pose. */
+  emote?: { id: string; start: number } | null;
 }
 
-export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef }: BedrockSkinAvatarProps) {
+export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote }: BedrockSkinAvatarProps) {
   const texture = useSkinTexture(skin.textureUrl);
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const motion = useEffectiveMotion();
+  // Arm / emote motion: stops under reduce3d or prefers-reduced-motion, and
+  // drops to 35% on the app's calm level.
+  const armAmp = armMotionScale(reduce3d, motion);
 
   const baseMat = useMemo(
     () => new THREE.MeshLambertMaterial(texture ? { map: texture } : {}),
@@ -220,6 +230,10 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef }: Bed
   const legR = useRef<THREE.Group>(null);
   const armL = useRef<THREE.Group>(null);
   const armR = useRef<THREE.Group>(null);
+  const elbowL = useRef<THREE.Group>(null);
+  const elbowR = useRef<THREE.Group>(null);
+  const wristL = useRef<THREE.Group>(null);
+  const wristR = useRef<THREE.Group>(null);
   const book = useRef<THREE.Group>(null);
   const joints = useRef<JointTargets>({ ...POSE_TARGETS.idle });
 
@@ -247,27 +261,99 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef }: Bed
 
     const phase = walkRef?.current ?? 0;
     const walking = currentPose === 'walking';
-    const swing = walking ? Math.sin(phase) : 0;
-    const idleSway = currentPose === 'idle' ? Math.sin(t * 2.1) * 0.02 : 0;
-    const bounce = currentPose === 'singing' ? Math.abs(Math.sin(t * 5)) * 0.08 : 0;
+    const legSwing = walking ? Math.sin(phase) : 0;
+    const armSwing = legSwing * armAmp;
+    const idleSway = currentPose === 'idle' ? Math.sin(t * 2.1) * 0.02 * armAmp : 0;
+    const bounce = currentPose === 'singing' ? Math.abs(Math.sin(t * 5)) * 0.08 * armAmp : 0;
 
-    if (legL.current) legL.current.rotation.x = j.legL + (walking ? swing * 0.68 : 0);
-    if (legR.current) legR.current.rotation.x = j.legR - (walking ? swing * 0.68 : 0);
+    // Articulated arm defaults (shoulder, elbow, wrist) + emote blend.
+    const lerp = THREE.MathUtils.lerp;
+    let armLX = j.armLX - (walking ? armSwing * 0.55 : 0);
+    let armRX = j.armRX + (walking ? armSwing * 0.55 : 0);
+    let armLZ = j.armLZ + idleSway;
+    let armRZ = j.armRZ - idleSway;
+    let elbowLX = -0.14 + Math.sin(t * 1.6) * 0.03 * armAmp;
+    let elbowRX = -0.14 + Math.sin(t * 1.6 + 0.7) * 0.03 * armAmp;
+    let wristLX = 0;
+    let wristRX = 0;
+    let wristLZ = Math.sin(t * 1.3) * 0.05 * armAmp;
+    let wristRZ = Math.sin(t * 1.3 + 0.6) * 0.05 * armAmp;
+    let headX = j.headTilt;
+    let headZ = currentPose === 'singing' ? Math.sin(t * 2.2) * 0.14 * armAmp : 0;
+    let twist = 0;
+    let lean = j.lean;
+    let rootY = j.rootY + bounce + (walking ? Math.abs(Math.sin(phase * 2)) * 0.03 * armAmp : 0);
+
+    if (walking) {
+      elbowLX -= Math.max(0, armSwing) * 0.4;
+      elbowRX -= Math.max(0, -armSwing) * 0.4;
+      wristLX = armSwing * 0.16;
+      wristRX = -armSwing * 0.16;
+    }
+    if (currentPose === 'studying') {
+      elbowRX = -0.78;
+      elbowLX = -0.85;
+      wristRX = Math.sin(t * 9) * 0.3 * armAmp;
+      wristRZ = Math.sin(t * 9 + 0.6) * 0.12 * armAmp;
+      wristLX = Math.sin(t * 1.4) * 0.06 * armAmp;
+    }
+    if (currentPose === 'singing') {
+      elbowLX = -0.35 - Math.abs(Math.sin(t * 3)) * 0.3 * armAmp;
+      elbowRX = -0.35 - Math.abs(Math.sin(t * 3 + 0.5)) * 0.3 * armAmp;
+      wristLZ = Math.sin(t * 3) * 0.28 * armAmp;
+      wristRZ = Math.sin(t * 3 + 0.4) * 0.28 * armAmp;
+    }
+
+    // Stopped motion skips the emote entirely; calm blends only a fraction.
+    const em = emote && armAmp > 0 ? emoteAt(emote.id, performance.now() - emote.start) : null;
+    if (em) {
+      const q = em.joints;
+      const w = em.weight * armAmp;
+      armLX = lerp(armLX, q.armLX, w);
+      armRX = lerp(armRX, q.armRX, w);
+      armLZ = lerp(armLZ, q.armLZ, w);
+      armRZ = lerp(armRZ, q.armRZ, w);
+      elbowLX = lerp(elbowLX, q.elbowL, w);
+      elbowRX = lerp(elbowRX, q.elbowR, w);
+      wristLX = lerp(wristLX, q.wristLX, w);
+      wristRX = lerp(wristRX, q.wristRX, w);
+      wristLZ = lerp(wristLZ, q.wristLZ, w);
+      wristRZ = lerp(wristRZ, q.wristRZ, w);
+      headX = lerp(headX, q.headX, w);
+      headZ = lerp(headZ, q.headZ, w);
+      twist = lerp(twist, q.twist, w);
+      lean = lerp(lean, q.lean, w);
+      rootY = lerp(rootY, q.rootY, w);
+    }
+
+    if (legL.current) legL.current.rotation.x = j.legL + (walking ? legSwing * 0.68 : 0);
+    if (legR.current) legR.current.rotation.x = j.legR - (walking ? legSwing * 0.68 : 0);
     if (armL.current) {
-      armL.current.rotation.x = j.armLX - (walking ? swing * 0.55 : 0);
-      armL.current.rotation.z = j.armLZ + idleSway;
+      armL.current.rotation.x = armLX;
+      armL.current.rotation.z = armLZ;
     }
     if (armR.current) {
-      armR.current.rotation.x = j.armRX + (walking ? swing * 0.55 : 0);
-      armR.current.rotation.z = j.armRZ - idleSway;
+      armR.current.rotation.x = armRX;
+      armR.current.rotation.z = armRZ;
     }
-    if (root.current) {
-      root.current.position.y = j.rootY + bounce + (walking ? Math.abs(Math.sin(phase * 2)) * 0.03 : 0);
+    if (elbowL.current) elbowL.current.rotation.x = elbowLX;
+    if (elbowR.current) elbowR.current.rotation.x = elbowRX;
+    if (wristL.current) {
+      wristL.current.rotation.x = wristLX;
+      wristL.current.rotation.z = wristLZ;
     }
-    if (torso.current) torso.current.rotation.x = j.lean;
+    if (wristR.current) {
+      wristR.current.rotation.x = wristRX;
+      wristR.current.rotation.z = wristRZ;
+    }
+    if (root.current) root.current.position.y = rootY;
+    if (torso.current) {
+      torso.current.rotation.x = lean;
+      torso.current.rotation.y = twist;
+    }
     if (head.current) {
-      head.current.rotation.x = j.headTilt;
-      head.current.rotation.z = currentPose === 'singing' ? Math.sin(t * 2.2) * 0.14 : 0;
+      head.current.rotation.x = headX;
+      head.current.rotation.z = headZ;
     }
     if (book.current) {
       book.current.visible = currentPose === 'studying';
@@ -299,14 +385,29 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef }: Bed
           <SkinBox dims={[8, 12, 4]} uv={[16, 16]} uvDims={[8, 12, 4]} material={baseMat} position={[0, 6, 0]} scale={s} />
           <SkinBox dims={[inflate(8), inflate(12), inflate(4)]} uv={[16, 32]} uvDims={[8, 12, 4]} material={overlayMat} position={[0, 6, 0]} scale={s} />
 
-          {/* Arms — shoulder pivots at y = 22px (10px above the waist). */}
+          {/* Arms — shoulder (y = 22px) → upper 5px → elbow → forearm 5px → wrist → hand 2px.
+              The 12px arm texture row is sliced into three UV regions. */}
           <group ref={armR} position={[-5, 10, 0]}>
-            <SkinBox dims={[armW, 12, 4]} uv={[40, 16]} uvDims={[armW, 12, 4]} material={baseMat} position={[-armX, 4, 0]} scale={s} />
-            <SkinBox dims={[inflate(armW), inflate(12), inflate(4)]} uv={[40, 32]} uvDims={[armW, 12, 4]} material={overlayMat} position={[-armX, 4, 0]} scale={s} />
+            <SkinBox dims={[armW, 5, 4]} uv={[40, 16]} uvDims={[armW, 5, 4]} material={baseMat} position={[-armX, -2.5, 0]} scale={s} />
+            <SkinBox dims={[inflate(armW), inflate(5), inflate(4)]} uv={[40, 32]} uvDims={[armW, 5, 4]} material={overlayMat} position={[-armX, -2.5, 0]} scale={s} />
+            <group ref={elbowR} position={[-armX, -5, 0]}>
+              <SkinBox dims={[armW, 5, 4]} uv={[40, 21]} uvDims={[armW, 5, 4]} material={baseMat} position={[0, -2.5, 0]} scale={s} />
+              <SkinBox dims={[inflate(armW), inflate(5), inflate(4)]} uv={[40, 37]} uvDims={[armW, 5, 4]} material={overlayMat} position={[0, -2.5, 0]} scale={s} />
+              <group ref={wristR} position={[0, -5, 0]}>
+                <SkinBox dims={[Math.max(2.5, armW - 0.4), 2.2, 3.8]} uv={[40, 26]} uvDims={[armW, 2, 4]} material={baseMat} position={[0, -1, 0]} scale={s} />
+              </group>
+            </group>
           </group>
           <group ref={armL} position={[5, 10, 0]}>
-            <SkinBox dims={[armW, 12, 4]} uv={[32, 48]} uvDims={[armW, 12, 4]} material={baseMat} position={[armX, 4, 0]} scale={s} />
-            <SkinBox dims={[inflate(armW), inflate(12), inflate(4)]} uv={[48, 48]} uvDims={[armW, 12, 4]} material={overlayMat} position={[armX, 4, 0]} scale={s} />
+            <SkinBox dims={[armW, 5, 4]} uv={[32, 48]} uvDims={[armW, 5, 4]} material={baseMat} position={[armX, -2.5, 0]} scale={s} />
+            <SkinBox dims={[inflate(armW), inflate(5), inflate(4)]} uv={[48, 48]} uvDims={[armW, 5, 4]} material={overlayMat} position={[armX, -2.5, 0]} scale={s} />
+            <group ref={elbowL} position={[armX, -5, 0]}>
+              <SkinBox dims={[armW, 5, 4]} uv={[32, 53]} uvDims={[armW, 5, 4]} material={baseMat} position={[0, -2.5, 0]} scale={s} />
+              <SkinBox dims={[inflate(armW), inflate(5), inflate(4)]} uv={[48, 53]} uvDims={[armW, 5, 4]} material={overlayMat} position={[0, -2.5, 0]} scale={s} />
+              <group ref={wristL} position={[0, -5, 0]}>
+                <SkinBox dims={[Math.max(2.5, armW - 0.4), 2.2, 3.8]} uv={[32, 58]} uvDims={[armW, 2, 4]} material={baseMat} position={[0, -1, 0]} scale={s} />
+              </group>
+            </group>
           </group>
 
           {/* Head — neck pivot at y = 24px. */}
@@ -343,13 +444,14 @@ export interface CharacterAvatarProps {
   pose?: AvatarPose;
   poseRef?: MutableRefObject<AvatarPose>;
   walkRef?: MutableRefObject<number>;
+  emote?: { id: string; start: number } | null;
 }
 
 /** Renders the equipped Bedrock skin, falling back to the procedural anime
  *  avatar whenever no skin is equipped (or the texture is unavailable). */
-export function CharacterAvatar({ config, skin, pose, poseRef, walkRef }: CharacterAvatarProps) {
+export function CharacterAvatar({ config, skin, pose, poseRef, walkRef, emote }: CharacterAvatarProps) {
   if (skin) {
-    return <BedrockSkinAvatar skin={skin} pose={pose} poseRef={poseRef} walkRef={walkRef} />;
+    return <BedrockSkinAvatar skin={skin} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} />;
   }
-  return <AnimeAvatar config={config} pose={pose} poseRef={poseRef} walkRef={walkRef} />;
+  return <AnimeAvatar config={config} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} />;
 }

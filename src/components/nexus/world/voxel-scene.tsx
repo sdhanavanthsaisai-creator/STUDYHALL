@@ -8,10 +8,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { voxelTexture, type VoxelTextureId } from './voxel-textures';
+import { seasonVoxelTexture, voxelTexture, type VoxelSeason, type VoxelTextureId } from './voxel-textures';
+import type { SimPhase } from '@/lib/nexus/sim-engine';
+import { LANTERN_DAY_COLOR, LANTERN_NIGHT_COLOR, SEASON_PALETTES, skyColorFor } from './island-look';
 import type { VoxelBlock, WorldGeometry } from './voxel-world';
 import { BUILDINGS, MONUMENT, PORTAL, SPIRIT_TREE, WATER_LEVEL, WORLD_HALF } from './world-layout';
+import { APPROACH_GATES } from './sakura-roads';
 import { useIsland, pomoRemainingMs } from '@/lib/nexus/island-store';
+import { useNexus } from '@/lib/nexus/store';
 import { pad2 } from '@/lib/nexus/utils';
 
 const GLOW_TYPES = new Set<VoxelTextureId>(['lantern', 'crystal', 'portal', 'gold', 'emerald', 'copper']);
@@ -33,23 +37,31 @@ function getWaterTexture(): THREE.CanvasTexture {
 
 // ─── One instanced draw call per block type ───────────────────────────────────
 
-function materialFor(t: VoxelTextureId): THREE.Material {
+const SEASONAL_BLOCKS = new Set<VoxelTextureId>(['leaves', 'sakura', 'grass_top', 'grass_side']);
+
+function materialFor(t: VoxelTextureId, season: VoxelSeason, lanternGlow: number): THREE.Material {
+  if (t === 'lantern') {
+    // Lanterns sit dim and warm by day, then shine bright at evening and night.
+    const color = new THREE.Color(LANTERN_DAY_COLOR).lerp(new THREE.Color(LANTERN_NIGHT_COLOR), lanternGlow);
+    return new THREE.MeshBasicMaterial({ map: voxelTexture('lantern'), color, toneMapped: false });
+  }
   if (t === 'glass') {
     return new THREE.MeshLambertMaterial({ map: voxelTexture('glass'), transparent: true, opacity: 0.62, depthWrite: false });
   }
+  const map = SEASONAL_BLOCKS.has(t) ? seasonVoxelTexture(t, season) : voxelTexture(t);
   if (t === 'leaves' || t === 'sakura') {
-    return new THREE.MeshLambertMaterial({ map: voxelTexture(t), transparent: true, alphaTest: 0.45 });
+    return new THREE.MeshLambertMaterial({ map, transparent: true, alphaTest: 0.45 });
   }
   if (GLOW_TYPES.has(t)) {
-    // Unlit "emissive" blocks: lanterns, portal pads, tier-3/4 accents.
-    return new THREE.MeshBasicMaterial({ map: voxelTexture(t) });
+    // Unlit "emissive" blocks: portal pads, tier-3/4 accents.
+    return new THREE.MeshBasicMaterial({ map });
   }
-  return new THREE.MeshLambertMaterial({ map: voxelTexture(t) });
+  return new THREE.MeshLambertMaterial({ map });
 }
 
-export function BlockField({ blocks, tex }: { blocks: VoxelBlock[]; tex: VoxelTextureId }) {
+export function BlockField({ blocks, tex, season, lanternGlow }: { blocks: VoxelBlock[]; tex: VoxelTextureId; season: VoxelSeason; lanternGlow: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const material = useMemo(() => materialFor(tex), [tex]);
+  const material = useMemo(() => materialFor(tex, season, lanternGlow), [tex, season, lanternGlow]);
   const count = Math.max(1, blocks.length);
 
   useEffect(() => {
@@ -76,9 +88,13 @@ export function BlockField({ blocks, tex }: { blocks: VoxelBlock[]; tex: VoxelTe
 }
 
 /** Small decorative cubes (torch flames) at half scale. */
-export function TorchField({ points }: { points: { x: number; y: number; z: number }[] }) {
+export function TorchField({ points, lanternGlow }: { points: { x: number; y: number; z: number }[]; lanternGlow: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const count = Math.max(1, points.length);
+  const color = useMemo(
+    () => new THREE.Color('#b39262').lerp(new THREE.Color('#ffe2a4'), lanternGlow),
+    [lanternGlow],
+  );
   useEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
@@ -94,13 +110,82 @@ export function TorchField({ points }: { points: { x: number; y: number; z: numb
   return (
     <instancedMesh key={count} ref={ref} args={[undefined, undefined, count]} frustumCulled={false}>
       <boxGeometry args={[1, 1, 1]} />
-      <meshBasicMaterial map={voxelTexture('lantern')} />
+      <meshBasicMaterial map={voxelTexture('lantern')} color={color} toneMapped={false} />
     </instancedMesh>
   );
 }
 
+// Soft additive halo sprite for lit lanterns and torches (no new point lights).
+let glowTexture: THREE.CanvasTexture | null = null;
+function getGlowTexture(): THREE.CanvasTexture {
+  if (glowTexture) return glowTexture;
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,226,164,1)');
+  grad.addColorStop(0.35, 'rgba(255,192,112,0.55)');
+  grad.addColorStop(1, 'rgba(255,168,80,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  glowTexture = tex;
+  return tex;
+}
+
+/** Warm point-cloud halos over every lantern and torch; fades in at dusk. */
+export function LanternGlow({ lanterns, torches, glow }: {
+  lanterns: { x: number; y: number; z: number }[];
+  torches: { x: number; y: number; z: number }[];
+  glow: number;
+}) {
+  const mat = useRef<THREE.PointsMaterial>(null);
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const count = lanterns.length + torches.length;
+  const positions = useMemo(() => {
+    const arr = new Float32Array(Math.max(1, count) * 3);
+    let i = 0;
+    for (const p of [...lanterns, ...torches]) {
+      arr[i * 3] = p.x + 0.5;
+      arr[i * 3 + 1] = p.y + 0.55;
+      arr[i * 3 + 2] = p.z + 0.5;
+      i += 1;
+    }
+    return arr;
+  }, [lanterns, torches, count]);
+
+  useFrame((state) => {
+    if (!mat.current) return;
+    const pulse = reduce3d ? 1 : 0.88 + Math.sin(state.clock.elapsedTime * 2.2) * 0.12;
+    mat.current.opacity = glow * 0.85 * pulse;
+  });
+
+  if (count === 0) return null;
+  return (
+    <points frustumCulled={false}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial
+        ref={mat}
+        map={getGlowTexture()}
+        color="#ffd48a"
+        size={3.6}
+        sizeAttenuation
+        transparent
+        opacity={glow * 0.85}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+        toneMapped={false}
+      />
+    </points>
+  );
+}
+
 /** All static blocks of the world, batched by texture. */
-export function WorldBlocks({ world }: { world: WorldGeometry }) {
+export function WorldBlocks({ world, season, lanternGlow }: { world: WorldGeometry; season: VoxelSeason; lanternGlow: number }) {
   const fields = useMemo(() => {
     const out: { tex: VoxelTextureId; blocks: VoxelBlock[] }[] = [];
     world.byType.forEach((blocks, tex) => out.push({ tex, blocks }));
@@ -108,8 +193,11 @@ export function WorldBlocks({ world }: { world: WorldGeometry }) {
   }, [world]);
   return (
     <>
-      {fields.map((f) => <BlockField key={f.tex} tex={f.tex} blocks={f.blocks} />)}
-      <TorchField points={world.torches} />
+      {fields.map((f) => (
+        <BlockField key={f.tex} tex={f.tex} blocks={f.blocks} season={season} lanternGlow={lanternGlow} />
+      ))}
+      <TorchField points={world.torches} lanternGlow={lanternGlow} />
+      <LanternGlow lanterns={world.lanterns} torches={world.torches} glow={lanternGlow} />
     </>
   );
 }
@@ -141,7 +229,7 @@ const NIGHT_SKY = new THREE.Color('#0b1322');
 const BREAK_SKY = new THREE.Color('#3d2431');
 const STAR_GEO_POINTS = 240;
 
-export function CampusSky({ phase }: { phase: CampusPhase }) {
+export function CampusSky({ phase, season, simPhase }: { phase: CampusPhase; season: VoxelSeason; simPhase: SimPhase }) {
   const dir = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
   const stars = useRef<THREE.Points>(null);
@@ -161,34 +249,53 @@ export function CampusSky({ phase }: { phase: CampusPhase }) {
   }, []);
 
   const isBreak = phase === 'break' || phase === 'longBreak';
-  const hour = new Date().getHours() + new Date().getMinutes() / 60;
-  const isNight = hour < 6.2 || hour > 18.4;
-
-  const skyHex = isBreak ? '#3d2431' : isNight ? '#0b1322' : '#8fc3ea';
+  const isEvening = simPhase === 'evening';
+  const isNight = simPhase === 'night';
+  const palette = SEASON_PALETTES[season];
+  const skyHex = skyColorFor(season, simPhase, isBreak);
 
   useFrame(() => {
-    // Sun arc across the day; breaks drop it to a warm low angle.
-    const ang = isBreak ? 0.22 : ((hour - 6) / 12) * Math.PI;
+    // Sun arc follows the local clock; evening drops it low and warm.
+    const now = new Date();
+    const hour = now.getHours() + now.getMinutes() / 60;
+    const ang = isBreak ? 0.22
+      : isEvening ? 0.26
+      : isNight ? 1.15
+      : THREE.MathUtils.clamp(((hour - 6) / 12) * Math.PI, 0.22, Math.PI - 0.22);
     if (dir.current) {
       dir.current.position.set(Math.cos(ang) * 60, Math.max(6, Math.sin(ang) * 70), 24);
-      dir.current.intensity = isBreak ? 0.85 : isNight ? 0.28 : 1.25;
-      dir.current.color.set(isBreak ? '#ffb066' : isNight ? '#8fb0ff' : '#fff4e0');
+      dir.current.intensity = isBreak ? 0.85
+        : isNight ? 0.3
+        : isEvening ? 0.95
+        : season === 'winter' ? 1.32
+        : season === 'autumn' ? 1.2
+        : 1.25;
+      dir.current.color.set(
+        isBreak ? '#ffb066'
+          : isNight ? '#8fb0ff'
+          : isEvening ? (season === 'winter' ? '#ffc2a8' : '#ffb36b')
+          : season === 'autumn' ? '#ffd9a0'
+          : season === 'winter' ? '#eef4ff'
+          : '#fff4e0',
+      );
     }
     if (hemi.current) {
-      hemi.current.intensity = isBreak ? 0.55 : isNight ? 0.32 : 0.75;
+      hemi.current.color.set(palette.ambient.sky);
+      hemi.current.groundColor.set(palette.ambient.ground);
+      hemi.current.intensity = isBreak ? 0.55 : isNight ? 0.34 : isEvening ? 0.58 : 0.78;
     }
     if (stars.current) {
-      stars.current.visible = isNight || isBreak;
-      (stars.current.material as THREE.PointsMaterial).opacity = isBreak ? 0.4 : 0.9;
+      stars.current.visible = isNight || isEvening || isBreak;
+      (stars.current.material as THREE.PointsMaterial).opacity = isBreak ? 0.4 : isNight ? 0.9 : 0.35;
     }
   });
 
   return (
     <>
-      {/* Declarative scene background + fog — R3F swaps them when args change. */}
+      {/* Declarative scene background + fog — season + sim-phase palette. */}
       <color attach="background" args={[skyHex]} />
       <fog attach="fog" args={[skyHex, 48, 95]} />
-      <hemisphereLight ref={hemi} args={['#cfe4ff', '#4a4034', 0.7]} />
+      <hemisphereLight ref={hemi} args={[palette.ambient.sky, palette.ambient.ground, 0.75]} />
       <directionalLight ref={dir} position={[40, 60, 24]} intensity={1.2} />
       <points ref={stars}>
         <bufferGeometry>
@@ -273,6 +380,53 @@ export function ClockBillboard() {
   );
 }
 
+// ─── Exterior topic plaques above every approach torii ───────────────────────
+
+const plaqueTextures = new Map<string, THREE.CanvasTexture>();
+function plaqueTexture(label: string): THREE.CanvasTexture {
+  const cached = plaqueTextures.get(label);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, '#3a2418');
+  grad.addColorStop(1, '#1d120c');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.strokeStyle = '#e8c37a';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(7, 7, 498, 114);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffe9b8';
+  ctx.font = '700 46px Georgia, "Times New Roman", serif';
+  ctx.fillText(label, 256, 66, 470);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  plaqueTextures.set(label, tex);
+  return tex;
+}
+
+/** Wooden topic plaque floating above each shrine's approach torii. */
+export function ShrinePlaques() {
+  const plaques = useMemo(
+    () => APPROACH_GATES.map((g) => ({ ...g, tex: plaqueTexture(g.topic) })),
+    [],
+  );
+  return (
+    <>
+      {plaques.map((g) => (
+        <sprite key={g.building} position={[g.x, 10.7, g.z]} scale={[7.4, 1.85, 1]}>
+          <spriteMaterial map={g.tex} transparent depthWrite={false} toneMapped={false} />
+        </sprite>
+      ))}
+    </>
+  );
+}
+
 // ─── Floating analytics hologram above the observatory ────────────────────────
 
 export function AnalyticsHologram({ bars }: { bars: number[] }) {
@@ -302,25 +456,29 @@ export function AnalyticsHologram({ bars }: { bars: number[] }) {
 
 // ─── Key point lights (budget: 4) ─────────────────────────────────────────────
 
-export function CampusLights({ flameLevel }: { flameLevel: number }) {
+export function CampusLights({ flameLevel, lanternGlow = 0 }: { flameLevel: number; lanternGlow?: number }) {
   const fire = useRef<THREE.PointLight>(null);
+  const pavilionLight = useRef<THREE.PointLight>(null);
   const pavilion = BUILDINGS.pavilion;
   useFrame((state) => {
-    if (fire.current) fire.current.intensity = 8 + Math.sin(state.clock.elapsedTime * 9) * 2 + flameLevel * 1.6;
+    if (fire.current) fire.current.intensity = 8 + Math.sin(state.clock.elapsedTime * 9) * 2 + flameLevel * 1.6 + lanternGlow * 2;
+    if (pavilionLight.current) pavilionLight.current.intensity = 7 + lanternGlow * 5;
   });
   return (
     <>
       <pointLight ref={fire} position={[MONUMENT.x, 3.8, MONUMENT.z]} color="#ff9a3d" intensity={10} distance={16} decay={2} />
       <pointLight position={[PORTAL.x, 4.6, PORTAL.z]} color="#22d3a5" intensity={6} distance={12} decay={2} />
-      <pointLight position={[pavilion.x, pavilion.ground + 3, pavilion.z]} color="#ffb066" intensity={7} distance={18} decay={2} />
+      <pointLight ref={pavilionLight} position={[pavilion.x, pavilion.ground + 3, pavilion.z]} color="#ffb066" intensity={7} distance={18} decay={2} />
     </>
   );
 }
 
 // ─── Campus Spirit Tree — blooms when a room focuses together ─────────────────
 
-const CANOPY_DORMANT = new THREE.Color('#4a8c3b');
+const CANOPY_TMP = new THREE.Color('#4a8c3b');
 const CANOPY_BLOOM = new THREE.Color('#f2a2c4');
+const LANTERN_DAY_TMP = new THREE.Color(LANTERN_DAY_COLOR);
+const LANTERN_NIGHT_TMP = new THREE.Color(LANTERN_NIGHT_COLOR);
 
 /**
  * The plaza's living tree. Solo it dozes green; while two or more room
@@ -328,10 +486,12 @@ const CANOPY_BLOOM = new THREE.Color('#f2a2c4');
  * the firefly swarm rises (see voxel-effects). The group-focus multiplier on
  * Focus Coins rides the same condition.
  */
-export function SpiritTree({ bloom }: { bloom: boolean }) {
+export function SpiritTree({ bloom, season, lanternGlow = 0 }: { bloom: boolean; season: VoxelSeason; lanternGlow?: number }) {
   const canopy = useRef<THREE.Group>(null);
   const glow = useRef<THREE.PointLight>(null);
+  const studs = useRef<THREE.Group>(null);
   const bloomAmount = useRef(0);
+  const canopyBase = SEASON_PALETTES[season].canopy;
 
   useFrame((state, dt) => {
     bloomAmount.current += ((bloom ? 1 : 0) - bloomAmount.current) * Math.min(1, dt * 1.4);
@@ -342,10 +502,21 @@ export function SpiritTree({ bloom }: { bloom: boolean }) {
       canopy.current.children.forEach((child, i) => {
         const mat = (child as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined;
         if (!mat || !mat.color) return;
-        mat.color.copy(CANOPY_DORMANT).lerp(CANOPY_BLOOM, Math.max(0, b * 1.15 - i * 0.08));
+        // Season drives the resting canopy; group focus still blushes it pink.
+        CANOPY_TMP.set(canopyBase).multiplyScalar(1 - i * 0.05);
+        mat.color.copy(CANOPY_TMP).lerp(CANOPY_BLOOM, Math.max(0, b * 1.15 - i * 0.08));
       });
     }
-    if (glow.current) glow.current.intensity = 2 + b * 9 + Math.sin(state.clock.elapsedTime * 2.6) * b * 2;
+    const pulse = 0.85 + Math.sin(state.clock.elapsedTime * 2.4) * 0.15;
+    if (glow.current) glow.current.intensity = 1 + lanternGlow * 5 * pulse + b * 9 + Math.sin(state.clock.elapsedTime * 2.6) * b * 2;
+    if (studs.current) {
+      studs.current.children.forEach((child) => {
+        const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+        if (!mat) return;
+        mat.opacity = Math.min(1, 0.35 + lanternGlow * 0.6 * pulse + b * 0.25);
+        mat.color.copy(LANTERN_DAY_TMP).lerp(LANTERN_NIGHT_TMP, Math.min(1, lanternGlow * pulse + b * 0.6));
+      });
+    }
   });
 
   const { x, z } = SPIRIT_TREE;
@@ -380,13 +551,15 @@ export function SpiritTree({ bloom }: { bloom: boolean }) {
           <meshLambertMaterial color="#54a044" flatShading />
         </mesh>
       </group>
-      {/* hanging lantern studs — lit only while blooming */}
-      {[[0.9, 2.2, 0.5], [-0.9, 2.4, -0.4], [0.2, 2.0, -0.95]].map(([lx, ly, lz], i) => (
-        <mesh key={i} position={[lx, ly, lz]}>
-          <boxGeometry args={[0.22, 0.28, 0.22]} />
-          <meshBasicMaterial color="#ffcf7d" transparent opacity={0.4} />
-        </mesh>
-      ))}
+      {/* hanging lantern studs — lit at evening/night and while blooming */}
+      <group ref={studs}>
+        {[[0.9, 2.2, 0.5], [-0.9, 2.4, -0.4], [0.2, 2.0, -0.95]].map(([lx, ly, lz], i) => (
+          <mesh key={i} position={[lx, ly, lz]}>
+            <boxGeometry args={[0.22, 0.28, 0.22]} />
+            <meshBasicMaterial color="#ffcf7d" transparent opacity={0.4} toneMapped={false} />
+          </mesh>
+        ))}
+      </group>
       <pointLight ref={glow} position={[0, 4.2, 0]} color="#ffd9a0" intensity={2} distance={14} decay={2} />
     </group>
   );

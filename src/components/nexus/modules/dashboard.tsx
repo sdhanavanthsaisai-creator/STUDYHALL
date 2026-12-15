@@ -27,6 +27,8 @@ import {
 import { NAV_ICONS } from '../nav-icons';
 import StartHere from '../start-here';
 import StreakPill from '../streak-pill';
+import SimStatus from '../world/SimStatus';
+import AiCoachCard from '../ai-coach-card';
 import { useStreakUI } from '@/lib/nexus/streak-ui';
 import { RollingNumber } from '../motion/rolling-number';
 import { Reveal } from '../motion/reveal';
@@ -376,6 +378,7 @@ export default function DashboardModule() {
 
   // ── widget renderers ──
   const renderHero = () => (
+    <div className="space-y-4">
     <section className="glass relative h-[300px] overflow-hidden rounded-2xl md:h-[360px]">
       {allow3d && <Hero3D />}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-background/85 via-background/25 to-transparent" aria-hidden="true" />
@@ -420,6 +423,8 @@ export default function DashboardModule() {
         </div>
       </div>
     </section>
+    <AiCoachCard />
+    </div>
   );
 
   const renderKpis = () => (
@@ -853,6 +858,7 @@ export default function DashboardModule() {
           </Popover>
         }
       />
+      <SimStatus />
       {enabledWidgets.length === 0 ? (
         <EmptyState
           icon={LayoutDashboard}

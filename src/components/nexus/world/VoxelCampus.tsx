@@ -16,17 +16,21 @@ import { useNexus } from '@/lib/nexus/store';
 import { useIsland } from '@/lib/nexus/island-store';
 import { clickTone } from '@/lib/nexus/feedback';
 import { economyFlags } from '@/lib/nexus/wardrobe-catalog';
-import { generateWorld, setActiveWorld, type WorldGeometry } from './voxel-world';
-import { AnalyticsHologram, CampusLights, CampusSky, ClockBillboard, SpiritTree, Water, WorldBlocks } from './voxel-scene';
-import { FireworksAndBursts, Fireflies, StreakFlame } from './voxel-effects';
+import { findPath, generateWorld, setActiveWorld, type WorldGeometry, type WorldLayoutOptions } from './voxel-world';
+import { AnalyticsHologram, CampusLights, CampusSky, ClockBillboard, ShrinePlaques, SpiritTree, Water, WorldBlocks } from './voxel-scene';
+import { FireworksAndBursts, Fireflies, SakuraPetals, StreakFlame, WalkMarker } from './voxel-effects';
+import { BuildGhost } from './BuildGhost';
+import SanctuaryBuilder from './SanctuaryBuilder';
+import { useSanctuary } from '@/lib/nexus/sanctuary-store';
 import { VoxelPlayer } from './voxel-player';
 import { RemoteAvatars } from './voxel-avatars';
 import { CameraRig } from './CameraRig';
 import { inputBus, resetInput } from './input-bus';
-import { useWorldUI, type WorldUIState } from './world-store';
+import { playerRef, useWorldUI, type WorldUIState } from './world-store';
 import type { StudyRoomApi } from '@/lib/nexus/world-multiplayer';
 import { BUILDINGS } from './world-layout';
 import { worldDeviceProfile } from './device-profile';
+import { useIslandLook } from './use-island-look';
 
 /**
  * Adaptive resolution: watch the real frame rate for two seconds and step the
@@ -80,8 +84,14 @@ function useCampusWorld(): { world: WorldGeometry; campus: CampusState } {
     [sessions, dailyLogs, tasks, habits, habitRecords, easterEggs, onboarding, wardrobeOwned],
   );
 
-  const signature = `${Object.values(campus.buildings).map((b) => b.tier).join('')}|${campus.trophies.length}|${campus.lanternCount}|${campus.streakFlameLevel}|${campus.expansions.map((e) => (e.unlocked ? 1 : 0)).join('')}`;
-  const world = cachedWorld(signature, campus);
+  // Player-built layout: bought shrine sizes, placed decorations, land plots.
+  const purchasedTiers = useSanctuary((s) => s.purchasedTiers);
+  const decorations = useSanctuary((s) => s.decorations);
+  const unlockedTerraces = useSanctuary((s) => s.unlockedTerraces);
+  const layoutKey = JSON.stringify({ purchasedTiers, decorations, unlockedTerraces });
+
+  const signature = `${Object.values(campus.buildings).map((b) => b.tier).join('')}|${campus.trophies.length}|${campus.lanternCount}|${campus.streakFlameLevel}|${campus.expansions.map((e) => (e.unlocked ? 1 : 0)).join('')}|${layoutKey}`;
+  const world = cachedWorld(signature, campus, { purchasedTiers, decorations, unlockedTerraces });
   // Publish the live geometry so off-canvas consumers (minimap A*) can use it.
   useEffect(() => { setActiveWorld(world); }, [world]);
   return { world, campus };
@@ -89,15 +99,16 @@ function useCampusWorld(): { world: WorldGeometry; campus: CampusState } {
 
 /** Latest-only geometry cache: pure, deterministic, one entry. */
 let worldCache: { key: string; value: WorldGeometry } | null = null;
-function cachedWorld(key: string, campus: CampusState): WorldGeometry {
+function cachedWorld(key: string, campus: CampusState, layout: WorldLayoutOptions): WorldGeometry {
   if (worldCache?.key === key) return worldCache.value;
-  const value = generateWorld(campus);
+  const value = generateWorld(campus, layout);
   worldCache = { key, value };
   return value;
 }
 
 export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi | null }) {
   const { world, campus } = useCampusWorld();
+  const islandLook = useIslandLook();
   const device = useMemo(() => worldDeviceProfile(), []);
   const setNearBuilding = useWorldUI((s) => s.setNearBuilding);
   const markWebglFailed = useWorldUI((s) => s.markWebglFailed);
@@ -161,44 +172,150 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
     }
   }, [pomoPhase, pressSounds]);
 
-  // Wipe move input whenever an overlay opens so the avatar doesn't run on.
+  // Wipe move input whenever an overlay or Build Mode opens so the avatar
+  // doesn't keep running while the player is editing the sanctuary.
+  const buildMode = useWorldUI((s) => s.buildMode);
   useEffect(() => {
-    if (overlayOpen) resetInput();
-  }, [overlayOpen]);
+    if (overlayOpen || buildMode) resetInput();
+  }, [overlayOpen, buildMode]);
 
   // Look-drag on the canvas (mouse + touch). The thumbstick is a DOM sibling,
   // so its pointer events never reach this handler. Only the first active
   // pointer turns the camera: a second thumb on the glass must not hijack it.
-  // Wheel feeds the camera rig's iso/orbit zoom.
+  // A short tap (no drag) is click-to-walk: raycast the ground, A* the roads.
+  // Wheel feeds the camera rig's iso/orbit zoom. Build Mode owns taps instead.
   const activePointer = useRef<number | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ dist: number; angle: number } | null>(null);
+  // True once a second finger joins: releasing the remaining finger must not
+  // become a click-to-walk tap.
+  const tapBlocked = useRef(false);
   const lastPX = useRef(0);
   const lastPY = useRef(0);
+  const downAt = useRef({ x: 0, y: 0 });
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const worldRef = useRef(world);
+  useEffect(() => { worldRef.current = world; }, [world]);
   const canvasHandlers = useMemo(() => ({
     onPointerDown: (e: React.PointerEvent) => {
       if ((e.target as HTMLElement).closest('[data-hud]')) return;
-      if (activePointer.current !== null && activePointer.current !== e.pointerId) return;
+      const pts = pointers.current;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+      if (pts.size === 2) {
+        // Two fingers: pinch zoom + twist. No single-pointer look while pinching.
+        pinchRef.current = null;
+        activePointer.current = null;
+        tapBlocked.current = true;
+        return;
+      }
+      if (pts.size > 2) return;
       activePointer.current = e.pointerId;
       lastPX.current = e.clientX;
       lastPY.current = e.clientY;
-      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+      downAt.current = { x: e.clientX, y: e.clientY };
+      tapBlocked.current = false;
     },
     onPointerMove: (e: React.PointerEvent) => {
+      const pts = pointers.current;
+      const prev = pts.get(e.pointerId);
+      if (!prev) return;
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const ui = useWorldUI.getState();
+      const mapMode = ui.buildMode || ui.camera === 'iso';
+      if (pts.size === 2) {
+        const [a, b] = Array.from(pts.values());
+        const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+        const angle = Math.atan2(b!.y - a!.y, b!.x - a!.x);
+        const last = pinchRef.current;
+        if (last) {
+          inputBus.pinchDelta += last.dist - dist; // positive = zoom out
+          let da = angle - last.angle;
+          while (da > Math.PI) da -= Math.PI * 2;
+          while (da < -Math.PI) da += Math.PI * 2;
+          inputBus.twistDelta += da;
+        }
+        pinchRef.current = { dist, angle };
+        return;
+      }
+      pinchRef.current = null;
       if (activePointer.current !== e.pointerId) return;
-      inputBus.lookDX += e.clientX - lastPX.current;
-      inputBus.lookDY += e.clientY - lastPY.current;
+      if (mapMode) {
+        // Sim map: drag / right-drag pans, right-drag or twist rotates.
+        if ((e.buttons & 2) !== 0) inputBus.mapRotateDX += dx;
+        else {
+          inputBus.mapDX += dx;
+          inputBus.mapDY += dy;
+        }
+        return;
+      }
+      inputBus.lookDX += dx;
+      inputBus.lookDY += dy;
       lastPX.current = e.clientX;
       lastPY.current = e.clientY;
     },
     onPointerUp: (e: React.PointerEvent) => {
-      if (activePointer.current !== e.pointerId) return;
+      const pts = pointers.current;
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinchRef.current = null;
+      if (activePointer.current !== e.pointerId) {
+        // A pinching finger lifted while another stays down: hand control to
+        // the remaining finger so the drag can continue after a pinch/twist.
+        const rest = Array.from(pts.entries());
+        if (rest.length === 1) {
+          const [id, p] = rest[0]!;
+          activePointer.current = id;
+          lastPX.current = p.x;
+          lastPY.current = p.y;
+          downAt.current = { x: p.x, y: p.y };
+        } else if (rest.length === 0) {
+          tapBlocked.current = false;
+        }
+        return;
+      }
       activePointer.current = null;
+      const blockedTap = tapBlocked.current;
+      if (pts.size === 0) tapBlocked.current = false;
+      if (blockedTap || pts.size > 0) return;
+      if (useWorldUI.getState().buildMode) return;
+      // A long-press emote opened during the hold must not also click-to-walk.
+      if (useWorldUI.getState().emoteOpen) return;
+      if (Math.hypot(e.clientX - downAt.current.x, e.clientY - downAt.current.y) > 6) return;
+      const cam = cameraRef.current;
+      if (!cam) return;
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(ndc, cam);
+      const hit = new THREE.Vector3();
+      if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -3), hit)) return;
+      const path = findPath(worldRef.current, playerRef.x, playerRef.z, hit.x, hit.z);
+      useWorldUI.getState().setWalkPath(path && path.length > 0 ? path : [{ x: hit.x, z: hit.z }]);
+      clickTone('glass');
     },
     onPointerCancel: (e: React.PointerEvent) => {
-      if (activePointer.current !== e.pointerId) return;
-      activePointer.current = null;
+      const pts = pointers.current;
+      pts.delete(e.pointerId);
+      pinchRef.current = null;
+      if (activePointer.current === e.pointerId) activePointer.current = null;
+      const rest = Array.from(pts.entries());
+      if (rest.length === 1) {
+        const [id, p] = rest[0]!;
+        activePointer.current = id;
+        lastPX.current = p.x;
+        lastPY.current = p.y;
+        downAt.current = { x: p.x, y: p.y };
+      } else if (rest.length === 0) {
+        tapBlocked.current = false;
+      }
     },
     onWheel: (e: React.WheelEvent) => {
-      e.preventDefault();
+      // The world surface is fixed and touch-action: none, so the wheel only zooms.
       inputBus.wheelDelta += e.deltaY;
     },
   }), []);
@@ -206,6 +323,9 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
   // Leaving Game Mode (or unmounting) must not leave keys, jump or a drag stuck.
   useEffect(() => () => {
     activePointer.current = null;
+    pointers.current.clear();
+    pinchRef.current = null;
+    tapBlocked.current = false;
     resetInput();
   }, []);
 
@@ -230,7 +350,8 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         camera={{ fov: 62, near: 0.1, far: 160, position: [4, 8, 14] }}
         gl={{ antialias: false, powerPreference: 'high-performance' }}
         frameloop={frameloop}
-        onCreated={({ gl }) => {
+        onCreated={({ gl, camera }) => {
+          cameraRef.current = camera as THREE.PerspectiveCamera;
           gl.setClearColor(new THREE.Color('#8fc3ea'));
           // Software WebGL (SwiftShader / llvmpipe — some low-end Android
           // WebViews) rasterizes on the CPU; halve the pixels so it stays
@@ -248,16 +369,20 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         }}
         onError={() => markWebglFailed()}
       >
-        <CampusSky phase={pomoPhase} />
-        <CampusLights flameLevel={campus.streakFlameLevel} />
+        <CampusSky phase={pomoPhase} season={islandLook.season} simPhase={islandLook.phase} />
+        <CampusLights flameLevel={campus.streakFlameLevel} lanternGlow={islandLook.lanternGlow} />
         <AdaptiveQuality maxDpr={device.dpr} />
         <CameraRig world={world} />
-        <WorldBlocks world={world} />
+        <WorldBlocks world={world} season={islandLook.season} lanternGlow={islandLook.lanternGlow} />
         <Water />
         <ClockBillboard />
+        <ShrinePlaques />
+        <SakuraPetals season={islandLook.season} />
+        <WalkMarker />
+        <BuildGhost />
         <AnalyticsHologram bars={campus.analyticsBars} />
         <StreakFlame level={campus.streakFlameLevel} />
-        <SpiritTree bloom={groupFocus} />
+        <SpiritTree bloom={groupFocus} season={islandLook.season} lanternGlow={islandLook.lanternGlow} />
         <Fireflies intensity={groupFocus ? 1 : 0} />
         <FireworksAndBursts active={isBreak} />
         <VoxelPlayer
@@ -268,6 +393,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         />
         {peers.length > 0 && <RemoteAvatars peers={peers} world={world} />}
       </Canvas>
+      <SanctuaryBuilder campus={campus} />
     </div>
   );
 }

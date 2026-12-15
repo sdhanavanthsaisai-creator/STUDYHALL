@@ -8,12 +8,13 @@
 
 import { create } from 'zustand';
 import type { BuildingId } from '@/lib/nexus/campus-evolution';
+import type { DecorationType } from '@/lib/nexus/sanctuary-expansion';
 import { useNexus, useUI } from '@/lib/nexus/store';
 
 /** Non-reactive player transform — the canvas reads/writes this every frame. */
 export const playerRef = { x: 0.5, y: 2.5, z: 10.5, yaw: Math.PI, moving: false, vy: 0 };
 /** Non-reactive look angles — the player writes, the camera rig reads. */
-export const viewRef = { yaw: Math.PI, pitch: 0.18 };
+export const viewRef = { yaw: Math.PI, pitch: 0.18, orbitYaw: 0, orbitPitch: 0.24 };
 
 // ─── Multi-angle cinema camera ────────────────────────────────────────────────
 
@@ -84,6 +85,21 @@ export interface WorldUIState {
   shopOpen: boolean;
   /** Photo-mode HUD hide (toggle with H). */
   hudHidden: boolean;
+  /** Sanctuary Build Mode (B): elevated camera + drag-and-drop placement. */
+  buildMode: boolean;
+  /** Armed decoration type; null means the builder is only inspecting. */
+  buildItem: DecorationType | null;
+  /** Placed decoration currently picked up for moving (null = none). */
+  movingDecorationId: string | null;
+  buildRotation: 0 | 1 | 2 | 3;
+  /** Why the current ghost cell is blocked ('' when valid). */
+  buildHint: string;
+  /** Emote wheel visibility. */
+  emoteOpen: boolean;
+  /** Running character emote (id + start timestamp). */
+  emote: { id: string; start: number } | null;
+  /** Bumped by Reset View / Center on Character. */
+  resetTick: number;
   /** Bumped each time a remote hangout event arrives — drives particles. */
   hangoutTick: { at: number; kind: string; x: number; z: number } | null;
   setOpenBuilding: (b: BuildingId | null) => void;
@@ -99,6 +115,18 @@ export interface WorldUIState {
   setHangoutOpen: (v: boolean) => void;
   setShopOpen: (v: boolean) => void;
   setHudHidden: (v: boolean) => void;
+  setBuildMode: (v: boolean) => void;
+  setBuildItem: (t: DecorationType | null) => void;
+  /** Pick up a placed decoration; its rotation becomes the ghost rotation. */
+  beginMoveDecoration: (id: string, rotation: 0 | 1 | 2 | 3) => void;
+  /** Put the picked decoration back where it was. */
+  cancelMoveDecoration: () => void;
+  rotateBuildItem: () => void;
+  setBuildHint: (hint: string) => void;
+  setEmoteOpen: (v: boolean) => void;
+  playEmote: (id: string) => void;
+  clearEmote: () => void;
+  resetView: () => void;
   pushHangoutEvent: (kind: string, x?: number, z?: number) => void;
 }
 
@@ -113,8 +141,20 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   hangoutOpen: false,
   shopOpen: false,
   hudHidden: false,
+  buildMode: false,
+  buildItem: null,
+  movingDecorationId: null,
+  buildRotation: 0,
+  buildHint: '',
+  emoteOpen: false,
+  emote: null,
+  resetTick: 0,
   hangoutTick: null,
-  setOpenBuilding: (b) => set({ openBuilding: b, nearBuilding: b }),
+  setOpenBuilding: (b) => set({
+    openBuilding: b,
+    nearBuilding: b,
+    ...(b ? { buildMode: false, buildItem: null } : {}),
+  }),
   setNearBuilding: (b) => set((s) => (s.nearBuilding === b ? s : { nearBuilding: b })),
   setCamera: (c) => set({ camera: c }),
   cycleCamera: (dir = 1) => set((s) => {
@@ -130,5 +170,22 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   setHangoutOpen: (v) => set({ hangoutOpen: v }),
   setShopOpen: (v) => set({ shopOpen: v }),
   setHudHidden: (v) => set((s) => ({ hudHidden: s.hudHidden === v ? s.hudHidden : v })),
+  setBuildMode: (v) => set((s) => ({
+    buildMode: v,
+    buildItem: v ? s.buildItem : null,
+    movingDecorationId: null,
+    buildHint: '',
+    openBuilding: v ? null : s.openBuilding,
+    walkPath: v ? null : s.walkPath,
+  })),
+  setBuildItem: (t) => set({ buildItem: t, movingDecorationId: null, buildHint: '' }),
+  beginMoveDecoration: (id, rotation) => set({ movingDecorationId: id, buildItem: null, buildRotation: rotation, buildHint: '' }),
+  cancelMoveDecoration: () => set((s) => (s.movingDecorationId ? { movingDecorationId: null, buildHint: '' } : s)),
+  rotateBuildItem: () => set((s) => ({ buildRotation: ((s.buildRotation + 1) % 4) as 0 | 1 | 2 | 3 })),
+  setBuildHint: (hint) => set((s) => (s.buildHint === hint ? s : { buildHint: hint })),
+  setEmoteOpen: (v) => set({ emoteOpen: v }),
+  playEmote: (id) => set({ emote: { id, start: performance.now() }, emoteOpen: false }),
+  clearEmote: () => set((s) => (s.emote ? { emote: null } : s)),
+  resetView: () => set((s) => ({ resetTick: s.resetTick + 1 })),
   pushHangoutEvent: (kind, x = 0, z = 0) => set({ hangoutTick: { at: Date.now(), kind, x, z } }),
 }));

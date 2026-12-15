@@ -10,8 +10,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  Camera, Coins, Eye, Focus, Gamepad2, LoaderCircle, LogOut, Music2, Orbit,
+  Camera, Coins, Eye, Focus, Gamepad2, Hammer, LoaderCircle, LogOut, Music2, Orbit,
   Pause, Play, Send, Shirt, SkipForward, Square, Users, Video, X, Copy, Check, Sparkles,
+  Smile, RotateCcw, LocateFixed,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,11 +27,13 @@ import {
   type PomodoroSyncInput, type StudyRoom, type StudyRoomApi,
 } from '@/lib/nexus/world-multiplayer';
 import type { BuildingId } from '@/lib/nexus/campus-evolution';
-import { BUILDINGS, PLAZA_HALF, SAKURA_GARDEN, SKY_BRIDGE, SPIRIT_TREE, AMPHITHEATER, WORLD_HALF, dist2 } from './world-layout';
-import { findPath, getActiveWorld, pathColumns } from './voxel-world';
+import { BUILDINGS, PLAZA_HALF, ROADS, SAKURA_GARDEN, SKY_BRIDGE, SPIRIT_TREE, AMPHITHEATER, WORLD_HALF, dist2 } from './world-layout';
+import { findPath, getActiveWorld } from './voxel-world';
 import { interactBuilding, playerRef, useWorldUI, CAMERA_ORDER, CAMERA_LABELS, type CameraMode } from './world-store';
 import { inputBus } from './input-bus';
 import { useCampusState } from './use-campus';
+import SimStatus from './SimStatus';
+import EmoteWheel from './EmoteSystem';
 import { worldBurst } from './voxel-effects';
 
 import AnalyticsModule from '@/components/nexus/modules/analytics';
@@ -78,11 +81,10 @@ function Minimap({ peers }: { peers: StudyRoomApi['peerList'] }) {
       ctx.fillStyle = 'rgba(120,120,124,0.95)';
       ctx.fillRect(wx(-PLAZA_HALF), wz(-PLAZA_HALF), wx(PLAZA_HALF) - wx(-PLAZA_HALF), wz(PLAZA_HALF) - wz(-PLAZA_HALF));
 
-      // Paths.
-      ctx.fillStyle = 'rgba(160,122,74,0.9)';
-      pathColumns.forEach((k) => {
-        const [px, pz] = k.split(',').map(Number);
-        ctx.fillRect(wx(px) - 0.8, wz(pz) - 0.8, 1.6, 1.6);
+      // Clean stone avenues and branch walkways.
+      ctx.fillStyle = 'rgba(226,222,210,0.95)';
+      ROADS.forEach((r) => {
+        ctx.fillRect(wx(r.x0), wz(r.z0), wx(r.x1 + 1) - wx(r.x0), wz(r.z1 + 1) - wz(r.z0));
       });
 
       // Buildings with tier accents.
@@ -105,7 +107,8 @@ function Minimap({ peers }: { peers: StudyRoomApi['peerList'] }) {
           ctx.strokeStyle = 'rgba(242,162,196,0.85)';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.arc(wx(SAKURA_GARDEN.x), wz(SAKURA_GARDEN.z), 5, 0, Math.PI * 2);
+          const r = wx(SAKURA_GARDEN.x + SAKURA_GARDEN.radius) - wx(SAKURA_GARDEN.x);
+          ctx.arc(wx(SAKURA_GARDEN.x), wz(SAKURA_GARDEN.z), r, 0, Math.PI * 2);
           ctx.stroke();
         } else if (e.id === 'skybridge') {
           ctx.strokeStyle = 'rgba(111,214,232,0.9)';
@@ -118,7 +121,8 @@ function Minimap({ peers }: { peers: StudyRoomApi['peerList'] }) {
           ctx.strokeStyle = 'rgba(232,195,90,0.9)';
           ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.arc(wx(AMPHITHEATER.x), wz(AMPHITHEATER.z), 4.5, 0, Math.PI * 2);
+          const r = wx(AMPHITHEATER.x + AMPHITHEATER.radius) - wx(AMPHITHEATER.x);
+          ctx.arc(wx(AMPHITHEATER.x), wz(AMPHITHEATER.z), r, 0, Math.PI * 2);
           ctx.stroke();
         }
       });
@@ -723,6 +727,11 @@ export default function WorldHud({
   const quickToggleCamera = useWorldUI((s) => s.quickToggleCamera);
   const hudHidden = useWorldUI((s) => s.hudHidden);
   const setHudHidden = useWorldUI((s) => s.setHudHidden);
+  const buildMode = useWorldUI((s) => s.buildMode);
+  const setBuildMode = useWorldUI((s) => s.setBuildMode);
+  const rotateBuildItem = useWorldUI((s) => s.rotateBuildItem);
+  const setEmoteOpen = useWorldUI((s) => s.setEmoteOpen);
+  const resetView = useWorldUI((s) => s.resetView);
   const setShopOpen = useWorldUI((s) => s.setShopOpen);
   const setInviteOpen = useWorldUI((s) => s.setInviteOpen);
   const setHangoutOpen = useWorldUI((s) => s.setHangoutOpen);
@@ -744,16 +753,39 @@ export default function WorldHud({
   const photoMode = cameraMode === 'orbit' && hudHidden;
 
   // E = interact, M = back to App Mode, C = cycle cameras, V = quick first/third,
-  // P = photo mode, H = hide/show HUD, B = hangout. Esc handled per overlay.
+  // P = photo mode, H = hide/show HUD, B = Build Mode, R = rotate in Build Mode.
+  // Interior overlays own the keyboard: only Esc leaves them (ModuleOverlay).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const world = useWorldUI.getState();
+      if (world.openBuilding) return; // full input isolation in the interior
       const k = e.key.toLowerCase();
+      // Emote wheel owns 1–8 and Esc (see EmoteSystem); block background keys.
+      if (world.emoteOpen) return;
+      if (world.buildMode) {
+        if (k === 'escape') {
+          // First Esc puts a picked-up decoration back; next Esc leaves Build Mode.
+          if (world.movingDecorationId) world.cancelMoveDecoration();
+          else setBuildMode(false);
+          clickTone('wood');
+        }
+        else if (k === 'r') { rotateBuildItem(); clickTone('wood'); }
+        else if (k === 'b') { setBuildMode(false); clickTone('wood'); }
+        return;
+      }
       if (k === 'e' || k === 'enter') {
-        const near = useWorldUI.getState().nearBuilding;
-        if (near && !useWorldUI.getState().openBuilding) interactBuilding(near);
+        const near = world.nearBuilding;
+        if (near) interactBuilding(near);
+        // Open space: E opens the emote wheel (not in the iso map, where E rotates).
+        // Near a building E/Enter still interacts; G opens emotes anywhere.
+        else if (k === 'e' && world.camera !== 'iso') { world.setEmoteOpen(true); clickTone('wood'); }
+      } else if (k === 'g') {
+        // G opens the emote wheel everywhere, including next to a building.
+        world.setEmoteOpen(true);
+        clickTone('wood');
       } else if (k === 'm') {
         setSetting({ workspaceMode: 'app' });
       } else if (k === 'v') {
@@ -763,18 +795,19 @@ export default function WorldHud({
         cycleCamera();
         clickTone('wood');
       } else if (k === 'p') {
-        const cur = useWorldUI.getState().camera;
+        const cur = world.camera;
         setCamera(cur === 'orbit' ? 'follow' : 'orbit');
         clickTone('glass');
       } else if (k === 'h') {
-        setHudHidden(!useWorldUI.getState().hudHidden);
+        setHudHidden(!world.hudHidden);
       } else if (k === 'b') {
-        setHangoutOpen(!useWorldUI.getState().hangoutOpen);
+        setBuildMode(true);
+        clickTone('wood');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setSetting, quickToggleCamera, cycleCamera, setCamera, setHudHidden, setHangoutOpen]);
+  }, [setSetting, quickToggleCamera, cycleCamera, setCamera, setHudHidden, setBuildMode, rotateBuildItem]);
 
   // Tower panel opens from the tower interaction.
   useEffect(() => {
@@ -809,7 +842,7 @@ export default function WorldHud({
   }, [tasks, habitRecords, pressSounds]);
 
   const nearMeta = nearBuilding ? BUILDINGS[nearBuilding] : null;
-  const overlayFrozen = openBuilding !== null;
+  const overlayFrozen = openBuilding !== null || buildMode;
 
   const interact = useCallback(() => {
     const near = useWorldUI.getState().nearBuilding;
@@ -834,6 +867,7 @@ export default function WorldHud({
       {!photoMode && (<>
       {/* Top-left: avatar + prompt + streak + coins */}
       <div className="pointer-events-none fixed left-[calc(env(safe-area-inset-left,0px)+0.75rem)] top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex items-start gap-2 md:left-3 md:top-3">
+        <div className="flex flex-col gap-2">
         <div className="glass-strong pointer-events-auto flex items-center gap-2 rounded-2xl border border-foreground/12 px-2.5 py-1.5">
           <span className="grid h-7 w-7 place-items-center rounded-lg bg-foreground text-[11px] font-black text-background">
             {(profile.name || 'S').slice(0, 1).toUpperCase()}
@@ -854,6 +888,8 @@ export default function WorldHud({
             <Coins className="h-3 w-3" />
             <span className="font-mono tabular-nums">{coins.toLocaleString()}</span>
           </button>
+        </div>
+        <div className="hidden sm:block"><SimStatus variant="hud" /></div>
         </div>
       </div>
 
@@ -915,6 +951,36 @@ export default function WorldHud({
             <span className="hidden sm:inline">{peers.length > 0 ? `${peers.length + 1} here` : 'Invite'}</span>
           </button>
           <button
+            onClick={() => { if (!buildMode) { setEmoteOpen(true); clickTone('wood'); } }}
+            className="glass-strong hidden h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:flex sm:w-auto sm:justify-start sm:px-3"
+            aria-label="Open the emote wheel"
+            title="Emotes — wave, cheer, bow and more (E in open space, or G anywhere)"
+          >
+            <Smile className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Emotes</span>
+            <span className="kbd hidden md:inline">E</span>
+          </button>
+          <button
+            onClick={() => { resetView(); clickTone('wood'); }}
+            className="glass-strong hidden h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:flex sm:w-auto sm:justify-start sm:px-3"
+            aria-label={buildMode || cameraMode === 'iso' ? 'Center the Sim map on the character' : 'Reset the camera view behind the character'}
+            title={buildMode || cameraMode === 'iso' ? 'Center on Character' : 'Reset View'}
+          >
+            {buildMode || cameraMode === 'iso' ? <LocateFixed className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
+            <span className="hidden lg:inline">{buildMode || cameraMode === 'iso' ? 'Center' : 'Reset view'}</span>
+          </button>
+          <button
+            onClick={() => { setBuildMode(!buildMode); clickTone('wood'); }}
+            className={`glass-strong hidden h-11 w-11 items-center justify-center gap-1.5 rounded-full border px-0 text-[11px] font-semibold sm:flex sm:w-auto sm:justify-start sm:px-3 ${buildMode ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-500' : 'border-foreground/12'}`}
+            aria-pressed={buildMode}
+            aria-label="Toggle Sanctuary Build Mode"
+            title="Sanctuary Builder — drag and drop shrines and decorations"
+          >
+            <Hammer className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Build</span>
+            <span className="kbd hidden md:inline">B</span>
+          </button>
+          <button
             onClick={() => setSetting({ workspaceMode: 'app' })}
             className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
             aria-label="Switch to App Mode"
@@ -952,11 +1018,33 @@ export default function WorldHud({
       <Thumbstick />
       <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] right-[calc(env(safe-area-inset-right,0px)+1rem)] z-30 hidden flex-col items-end gap-2 max-md:flex pointer-coarse:flex">
         <button
+          onClick={() => { if (!buildMode) { setEmoteOpen(true); clickTone('wood'); } }}
+          className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15"
+          aria-label="Open the emote wheel"
+        >
+          <Smile className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => { resetView(); clickTone('wood'); }}
+          className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15"
+          aria-label={buildMode || cameraMode === 'iso' ? 'Center the Sim map on the character' : 'Reset the camera view behind the character'}
+        >
+          {buildMode || cameraMode === 'iso' ? <LocateFixed className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
+        </button>
+        <button
           onClick={() => { cycleCamera(); clickTone('wood'); }}
           className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15"
           aria-label={`Cycle camera (${CAMERA_LABELS[cameraMode]})`}
         >
           {CAMERA_ICONS[cameraMode]}
+        </button>
+        <button
+          onClick={() => { setBuildMode(!buildMode); clickTone('wood'); }}
+          className={`glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border ${buildMode ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-500' : 'border-foreground/15'}`}
+          aria-pressed={buildMode}
+          aria-label="Toggle Sanctuary Build Mode"
+        >
+          <Hammer className="h-4 w-4" />
         </button>
         <button
           onClick={() => { inputBus.jump = true; }}
@@ -977,23 +1065,28 @@ export default function WorldHud({
       </div>
 
       {/* Desktop hints */}
-      <div className="pointer-events-none fixed bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-2.5 rounded-full bg-foreground/[0.06] px-3.5 py-1.5 text-[10px] text-muted-foreground pointer-fine:md:flex">
+      <div className="pointer-events-none fixed bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full bg-foreground/[0.06] px-3.5 py-1.5 text-[10px] text-muted-foreground pointer-fine:md:flex">
         <span><b className="text-foreground">WASD</b> move</span>
         <span><b className="text-foreground">drag</b> look</span>
         <span><b className="text-foreground">Space</b> jump</span>
         <span><b className="text-foreground">Shift</b> sprint</span>
-        <span><b className="text-foreground">E</b> enter</span>
+        <span><b className="text-foreground">E</b> enter / emotes</span>
+        <span><b className="text-foreground">G</b> emote wheel</span>
+        <span><b className="text-foreground">Wheel</b> zoom</span>
+        <span><b className="text-foreground">Q / E</b> map rotate</span>
         <span><b className="text-foreground">C</b> camera</span>
         <span><b className="text-foreground">V</b> first-person</span>
         <span><b className="text-foreground">P</b> photo</span>
         <span><b className="text-foreground">H</b> hud</span>
-        <span><b className="text-foreground">B</b> hangout</span>
+        <span><b className="text-foreground">B</b> build</span>
+        <span><b className="text-foreground">R</b> rotate</span>
         <span><b className="text-foreground">M</b> app mode</span>
         <span className="flex items-center gap-1"><Camera className="h-3 w-3" /> minimap click = walk · wheel = zoom</span>
       </div>
 
       </>)}
 
+      <EmoteWheel />
       <ModuleOverlay />
       <HangoutDrawer multiplayer={multiplayer} />
       <InviteModal room={room} onLeaveRoom={onLeaveRoom} />

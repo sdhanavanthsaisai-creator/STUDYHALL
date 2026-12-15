@@ -94,6 +94,8 @@ export interface NexusStore extends NexusData {
   setEquippedFlair: (flair: EggFlair) => void;
   /** Idempotently mint Focus Coins behind a deterministic claim key. */
   grantFocusCoins: (input: { key: string; amount: number }) => void;
+  /** Spend Focus Coins on a sanctuary upgrade; false when the wallet is short. */
+  spendFocusCoins: (amount: number) => boolean;
   /** Unlock a boutique item with Focus Coins (price + ownership validated). */
   purchaseWardrobe: (itemId: string) => { ok: boolean; error?: string };
   /** Equip an owned (or free) boutique item into one of the five slots. */
@@ -596,6 +598,13 @@ export const useNexus = create<NexusStore>()(
             claimed: [...w.claimed, key],
           },
         });
+      },
+      spendFocusCoins: (amount) => {
+        if (!Number.isFinite(amount) || amount <= 0) return false;
+        const w = get().wardrobe;
+        if (w.coins < amount) return false;
+        set({ wardrobe: { ...w, coins: w.coins - Math.floor(amount) } });
+        return true;
       },
       purchaseWardrobe: (itemId) => {
         const price = wardrobePrice(itemId);

@@ -164,6 +164,18 @@ export default function GameMode() {
       apiRef.current?.broadcastStatus(status, null);
     });
     const unsubWorld = useWorldUI.subscribe((s, prev) => {
+      if (s.emote?.start !== prev.emote?.start) {
+        apiRef.current?.broadcastEmote(s.emote?.id ?? null);
+      }
+      if (s.buildMode !== prev.buildMode) {
+        const phase = useIsland.getState().pomo.phase;
+        const status = s.buildMode ? 'building'
+          : phase === 'focus' ? 'focusing'
+          : phase === 'idle' ? 'exploring'
+          : 'break';
+        apiRef.current?.broadcastStatus(status, s.openBuilding);
+        return;
+      }
       if (s.openBuilding === prev.openBuilding) return;
       apiRef.current?.broadcastStatus(s.openBuilding ? 'in_building' : 'exploring', s.openBuilding);
     });

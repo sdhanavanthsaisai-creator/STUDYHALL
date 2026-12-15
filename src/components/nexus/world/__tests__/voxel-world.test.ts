@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { generateWorld, findPath, groundHeightAt, isSolidAt, setActiveWorld } from '../voxel-world';
-import { BUILDINGS, BUILDING_IDS, SPAWN, WORLD_HALF } from '../world-layout';
+import { BUILDINGS, BUILDING_IDS, ROADS, SPAWN, WORLD_HALF, isPaved, sakuraRowPositions } from '../world-layout';
+import { APPROACH_GATES, TOPIC_PLAQUES } from '../sakura-roads';
 import { deriveCampusState } from '@/lib/nexus/campus-evolution';
 import { buildSeed } from '@/lib/nexus/seed';
+import {
+  DECORATIONS, SHRINE_SIZES, TERRACES, buildingFootprint, validateDecoration,
+} from '@/lib/nexus/sanctuary-expansion';
 
 // The world generator is browser-free (pure TS): generation runs headless
 // with no canvas involved.
@@ -94,5 +98,118 @@ describe('click-to-walk pathfinding', () => {
 
   test('unreachable goals fall back to null (caller walks straight)', () => {
     expect(findPath(world, SPAWN.x, SPAWN.z, 500, 500)).toBeNull();
+  });
+});
+
+describe('vast sakura sanctuary layout', () => {
+  test('every pair of shrines has at least 8 open blocks between footprints', () => {
+    for (let i = 0; i < BUILDING_IDS.length; i += 1) {
+      for (let j = i + 1; j < BUILDING_IDS.length; j += 1) {
+        const a = BUILDINGS[BUILDING_IDS[i]];
+        const b = BUILDINGS[BUILDING_IDS[j]];
+        const gapX = Math.abs(a.x - b.x) - (a.w + b.w) / 2;
+        const gapZ = Math.abs(a.z - b.z) - (a.d + b.d) / 2;
+        expect(Math.max(gapX, gapZ)).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
+
+  test('every road cell is flat light paving with clear headroom', () => {
+    const paving = new Set((world.byType.get('paving') ?? []).map((b) => `${b.x},${b.y},${b.z}`));
+    const threshold = new Set((world.byType.get('darkplanks') ?? []).map((b) => `${b.x},${b.y},${b.z}`));
+    const curb = new Set((world.byType.get('curb') ?? []).map((b) => `${b.x},${b.y},${b.z}`));
+    for (const r of ROADS) {
+      for (let x = r.x0; x <= r.x1; x += 1) {
+        for (let z = r.z0; z <= r.z1; z += 1) {
+          expect(groundHeightAt(world, x, z)).toBe(2);
+          // Paving everywhere; a shrine door may add its own dark threshold.
+          expect(paving.has(`${x},2,${z}`) || threshold.has(`${x},2,${z}`)).toBe(true);
+          expect(curb.has(`${x},2,${z}`)).toBe(false);
+          expect(isSolidAt(world, x, 3, z)).toBe(false);
+          expect(isSolidAt(world, x, 4, z)).toBe(false);
+        }
+      }
+    }
+  });
+
+  test('sakura rows sit in ordered lanes, clear of the road surface', () => {
+    const rows = sakuraRowPositions();
+    expect(rows.length).toBeGreaterThan(20);
+    for (const p of rows) {
+      expect(isPaved(p.x, p.z)).toBe(false);
+      // Trunk block (log) is present and solid at walking height.
+      expect(world.solids.has(`${p.x},3,${p.z}`) || world.solids.has(`${p.x},4,${p.z}`)).toBe(true);
+    }
+    const northRow = rows.filter((p) => p.z < -14 && p.x === 6).map((p) => p.z).sort((a, b) => a - b);
+    for (let i = 1; i < northRow.length; i += 1) {
+      expect(northRow[i] - northRow[i - 1]).toBe(5);
+    }
+  });
+
+  test('every shrine has an approach torii with a topic plaque', () => {
+    expect(APPROACH_GATES.length).toBe(BUILDING_IDS.length);
+    for (const gate of APPROACH_GATES) {
+      expect(TOPIC_PLAQUES[gate.building].length).toBeGreaterThan(2);
+      expect(isPaved(gate.x, gate.z)).toBe(true); // the gate frames a real road
+      // Pillars stand clear of the walkable road surface.
+      const px = gate.alongX ? gate.x : gate.x + gate.pillarOffset;
+      const pz = gate.alongX ? gate.z + gate.pillarOffset : gate.z;
+      expect(isPaved(px, pz)).toBe(false);
+    }
+  });
+});
+
+describe('shrine size upgrades & land expansion', () => {
+  test('size tiers grow the footprint while the door stays on its road', () => {
+    for (const id of BUILDING_IDS) {
+      let previous = 0;
+      for (let tier = 1; tier <= 4; tier += 1) {
+        const fp = buildingFootprint(id, tier);
+        expect(fp.w).toBe(SHRINE_SIZES[tier as 1 | 2 | 3 | 4].side);
+        expect(fp.w).toBeGreaterThan(previous);
+        previous = fp.w;
+        const b = BUILDINGS[id];
+        const doorOnEdge =
+          (b.door.x > fp.x1 && b.door.x === fp.x1 + 1) ||
+          (b.door.x < fp.x0 && b.door.x === fp.x0 - 1) ||
+          (b.door.z > fp.z1 && b.door.z === fp.z1 + 1) ||
+          (b.door.z < fp.z0 && b.door.z === fp.z0 - 1);
+        expect(doorOnEdge).toBe(true);
+      }
+    }
+  });
+
+  test('the Imperial footprint still fits the flat plateau', () => {
+    for (const id of BUILDING_IDS) {
+      const fp = buildingFootprint(id, 4);
+      expect(Math.max(Math.abs(fp.x0), Math.abs(fp.x1), Math.abs(fp.z0), Math.abs(fp.z1))).toBeLessThanOrEqual(54);
+    }
+  });
+
+  test('five terraces start with only the courtyard unlocked', () => {
+    expect(TERRACES.length).toBe(5);
+    expect(TERRACES[0].id).toBe('courtyard');
+    expect(TERRACES[0].costCoins).toBe(0);
+    for (const t of TERRACES.slice(1)) {
+      expect(t.costCoins).toBeGreaterThan(0);
+      expect(t.atHours).toBeGreaterThan(0);
+    }
+  });
+
+  test('placement validation rejects roads, locked land and overlaps', () => {
+    const occupied = [{ x0: 20, x1: 24, z0: 10, z1: 14 }];
+    // On the north avenue: never buildable.
+    expect(validateDecoration('sakura_grove', 0, -20, 0, ['courtyard'], []).ok).toBe(false);
+    // Locked east terrace.
+    expect(validateDecoration('sakura_grove', 20, 14, 0, ['courtyard'], []).ok).toBe(false);
+    // Unlocked east terrace, clear lawn.
+    expect(validateDecoration('sakura_grove', 20, 14, 0, ['courtyard', 'east'], []).ok).toBe(true);
+    // Overlaps an existing object.
+    expect(validateDecoration('sakura_grove', 22, 12, 0, ['courtyard', 'east'], occupied).ok).toBe(false);
+    // Every decoration type has a real footprint.
+    for (const d of Object.values(DECORATIONS)) {
+      expect(d.w).toBeGreaterThan(0);
+      expect(d.d).toBeGreaterThan(0);
+    }
   });
 });

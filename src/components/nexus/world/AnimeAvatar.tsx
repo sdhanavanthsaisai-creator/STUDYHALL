@@ -16,6 +16,9 @@ import * as THREE from 'three';
 import {
   CHARACTERS, HAIR_COLORS, OUTFITS, type AvatarConfig,
 } from '@/lib/nexus/wardrobe-catalog';
+import { useNexus } from '@/lib/nexus/store';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
+import { armMotionScale, emoteAt } from './CharacterRig';
 
 export type AvatarPose = 'idle' | 'walking' | 'studying' | 'singing' | 'jump';
 
@@ -27,6 +30,8 @@ export interface AnimeAvatarProps {
   poseRef?: MutableRefObject<AvatarPose>;
   /** Shared walk-cycle phase (0 when still). */
   walkRef?: MutableRefObject<number>;
+  /** Running emote (id + start timestamp); blended over the current pose. */
+  emote?: { id: string; start: number } | null;
 }
 
 // ─── Face canvas ───────────────────────────────────────────────────────────────
@@ -347,10 +352,15 @@ const POSE_TARGETS: Record<AvatarPose, JointTargets> = {
   jump:     { legL: -0.5, legR: -0.35, armLX: -0.5, armRX: -0.5, armLZ: -0.85, armRZ: 0.85, rootY: 0, lean: 0.08, headTilt: -0.1 },
 };
 
-export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef }: AnimeAvatarProps) {
+export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote }: AnimeAvatarProps) {
   const character = CHARACTERS.find((c) => c.id === config.character) ?? CHARACTERS[0];
   const outfit = OUTFITS.find((o) => o.id === config.outfit) ?? OUTFITS[0];
   const hairColor = HAIR_COLORS.find((h) => h.id === config.hairColor) ?? HAIR_COLORS[0];
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const motion = useEffectiveMotion();
+  // Arm / emote motion: stops under reduce3d or prefers-reduced-motion, and
+  // drops to 35% on the app's calm level.
+  const armAmp = armMotionScale(reduce3d, motion);
 
   // Face texture + blink driver.
   const face = useMemo(() => makeFaceTexture(), []);
@@ -389,6 +399,12 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef }: AnimeAv
   const legR = useRef<THREE.Group>(null);
   const armL = useRef<THREE.Group>(null);
   const armR = useRef<THREE.Group>(null);
+  const elbowL = useRef<THREE.Group>(null);
+  const elbowR = useRef<THREE.Group>(null);
+  const wristL = useRef<THREE.Group>(null);
+  const wristR = useRef<THREE.Group>(null);
+  const fingerL = useRef<THREE.Group>(null);
+  const fingerR = useRef<THREE.Group>(null);
   const lantern = useRef<THREE.Group>(null);
   const book = useRef<THREE.Group>(null);
   const joints = useRef<JointTargets>({ ...POSE_TARGETS.idle });
@@ -421,28 +437,112 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef }: AnimeAv
 
     const phase = walkRef?.current ?? 0;
     const walking = currentPose === 'walking';
-    const swing = walking ? Math.sin(phase) : 0;
-    const bounce = currentPose === 'singing' ? Math.abs(Math.sin(t * 5)) * 0.08 : 0;
+    const legSwing = walking ? Math.sin(phase) : 0;
+    const armSwing = legSwing * armAmp;
+    const bounce = currentPose === 'singing' ? Math.abs(Math.sin(t * 5)) * 0.08 * armAmp : 0;
 
-    if (legL.current) legL.current.rotation.x = j.legL + (walking ? swing * 0.62 : 0);
-    if (legR.current) legR.current.rotation.x = j.legR - (walking ? swing * 0.62 : 0);
+    // ── Articulated arm defaults: breathing shoulders, soft elbows, live wrists ──
+    const lerp = THREE.MathUtils.lerp;
+    let armLX = j.armLX - (walking ? armSwing * 0.55 : 0);
+    let armRX = j.armRX + (walking ? armSwing * 0.55 : 0);
+    let armLZ = j.armLZ;
+    let armRZ = j.armRZ;
+    let elbowLX = -0.14 + Math.sin(t * 1.6) * 0.03 * armAmp;
+    let elbowRX = -0.14 + Math.sin(t * 1.6 + 0.7) * 0.03 * armAmp;
+    let wristLX = 0;
+    let wristRX = 0;
+    let wristLZ = Math.sin(t * 1.3) * 0.05 * armAmp;
+    let wristRZ = Math.sin(t * 1.3 + 0.6) * 0.05 * armAmp;
+    let fingerLX = 0;
+    let fingerRX = 0;
+    let headX = j.headTilt;
+    let headZ = 0;
+    let twist = 0;
+    let rootY = j.rootY + bounce + (walking ? Math.abs(Math.sin(phase * 2)) * 0.03 * armAmp : 0);
+    let lean = j.lean;
+
+    if (walking) {
+      // Forward swing bends the elbow forward (negative X); wrist follows.
+      elbowLX -= Math.max(0, armSwing) * 0.4;
+      elbowRX -= Math.max(0, -armSwing) * 0.4;
+      wristLX = armSwing * 0.16;
+      wristRX = -armSwing * 0.16;
+    }
+    if (currentPose === 'studying') {
+      // Right hand writes, left hand steadies the book (forearms fold forward).
+      elbowRX = -0.78;
+      elbowLX = -0.85;
+      wristRX = Math.sin(t * 9) * 0.3 * armAmp;
+      wristRZ = Math.sin(t * 9 + 0.6) * 0.12 * armAmp;
+      fingerRX = 0.4 + Math.abs(Math.sin(t * 9)) * 0.35 * armAmp;
+      wristLX = Math.sin(t * 1.4) * 0.06 * armAmp;
+    }
+    if (currentPose === 'singing') {
+      // Rhythmic hand taps + open-palm sway.
+      elbowLX = -0.35 - Math.abs(Math.sin(t * 3)) * 0.3 * armAmp;
+      elbowRX = -0.35 - Math.abs(Math.sin(t * 3 + 0.5)) * 0.3 * armAmp;
+      wristLZ = Math.sin(t * 3) * 0.28 * armAmp;
+      wristRZ = Math.sin(t * 3 + 0.4) * 0.28 * armAmp;
+      headZ = Math.sin(t * 2.2) * 0.14 * armAmp;
+    }
+
+    // Emote blend (eased in/out by the shared rig helper). Stopped motion skips
+    // the emote entirely; calm blends only a fraction of the pose.
+    const em = emote && armAmp > 0 ? emoteAt(emote.id, performance.now() - emote.start) : null;
+    if (em) {
+      const q = em.joints;
+      const w = em.weight * armAmp;
+      armLX = lerp(armLX, q.armLX, w);
+      armRX = lerp(armRX, q.armRX, w);
+      armLZ = lerp(armLZ, q.armLZ, w);
+      armRZ = lerp(armRZ, q.armRZ, w);
+      elbowLX = lerp(elbowLX, q.elbowL, w);
+      elbowRX = lerp(elbowRX, q.elbowR, w);
+      wristLX = lerp(wristLX, q.wristLX, w);
+      wristRX = lerp(wristRX, q.wristRX, w);
+      wristLZ = lerp(wristLZ, q.wristLZ, w);
+      wristRZ = lerp(wristRZ, q.wristRZ, w);
+      fingerLX = lerp(fingerLX, q.fingerL, w);
+      fingerRX = lerp(fingerRX, q.fingerR, w);
+      headX = lerp(headX, q.headX, w);
+      headZ = lerp(headZ, q.headZ, w);
+      twist = lerp(twist, q.twist, w);
+      lean = lerp(lean, q.lean, w);
+      rootY = lerp(rootY, q.rootY, w);
+    }
+
+    if (legL.current) legL.current.rotation.x = j.legL + (walking ? legSwing * 0.62 : 0);
+    if (legR.current) legR.current.rotation.x = j.legR - (walking ? legSwing * 0.62 : 0);
     if (armL.current) {
-      armL.current.rotation.x = j.armLX - (walking ? swing * 0.55 : 0);
-      armL.current.rotation.z = j.armLZ;
+      armL.current.rotation.x = armLX;
+      armL.current.rotation.z = armLZ;
     }
     if (armR.current) {
-      armR.current.rotation.x = j.armRX + (walking ? swing * 0.55 : 0);
-      armR.current.rotation.z = j.armRZ;
+      armR.current.rotation.x = armRX;
+      armR.current.rotation.z = armRZ;
     }
-    if (root.current) root.current.position.y = j.rootY + bounce + (walking ? Math.abs(Math.sin(phase * 2)) * 0.03 : 0);
+    if (elbowL.current) elbowL.current.rotation.x = elbowLX;
+    if (elbowR.current) elbowR.current.rotation.x = elbowRX;
+    if (wristL.current) {
+      wristL.current.rotation.x = wristLX;
+      wristL.current.rotation.z = wristLZ;
+    }
+    if (wristR.current) {
+      wristR.current.rotation.x = wristRX;
+      wristR.current.rotation.z = wristRZ;
+    }
+    if (fingerL.current) fingerL.current.rotation.x = -fingerLX;
+    if (fingerR.current) fingerR.current.rotation.x = -fingerRX;
+    if (root.current) root.current.position.y = rootY;
     if (torso.current) {
-      // Idle breathing + walk lean.
-      torso.current.rotation.x = j.lean + (currentPose === 'idle' ? Math.sin(t * 2.1) * 0.012 : 0);
-      torso.current.scale.y = currentPose === 'idle' ? 1 + Math.sin(t * 2.1) * 0.015 : 1;
+      // Idle breathing + walk lean + emote twist.
+      torso.current.rotation.x = lean + (currentPose === 'idle' && !em ? Math.sin(t * 2.1) * 0.012 * armAmp : 0);
+      torso.current.rotation.y = twist;
+      torso.current.scale.y = currentPose === 'idle' && !em ? 1 + Math.sin(t * 2.1) * 0.015 * armAmp : 1;
     }
     if (head.current) {
-      head.current.rotation.x = j.headTilt;
-      head.current.rotation.z = currentPose === 'singing' ? Math.sin(t * 2.2) * 0.14 : 0;
+      head.current.rotation.x = headX;
+      head.current.rotation.z = headZ;
     }
     // Hair + scarf sway.
     const swayAmp = walking ? 0.16 : 0.07;
@@ -532,26 +632,78 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef }: AnimeAv
           <meshLambertMaterial color={character.accent} />
         </mesh>
 
-        {/* Arms — pivot at the shoulder. */}
+        {/* Arms — shoulder → upper arm → elbow → forearm → wrist/hand → fingers. */}
         <group ref={armL} position={[-(torsoW / 2 + 0.09), 0.52, 0]}>
-          <mesh position={[0, -0.2, 0]}>
-            <boxGeometry args={[0.16, 0.44, 0.19]} />
+          <mesh position={[0, -0.18, 0]}>
+            <boxGeometry args={[0.17, 0.36, 0.19]} />
             <meshLambertMaterial color={top} />
           </mesh>
-          <mesh position={[0, -0.46, 0]}>
-            <boxGeometry args={[0.13, 0.12, 0.15]} />
-            <meshLambertMaterial color={skin} />
-          </mesh>
+          <group ref={elbowL} position={[0, -0.36, 0]}>
+            <mesh position={[0, -0.12, 0]}>
+              <boxGeometry args={[0.15, 0.26, 0.17]} />
+              <meshLambertMaterial color={top} />
+            </mesh>
+            <mesh position={[0, -0.25, 0]}>
+              <boxGeometry args={[0.165, 0.05, 0.185]} />
+              <meshLambertMaterial color={shade(top, 0.85)} />
+            </mesh>
+            <group ref={wristL} position={[0, -0.27, 0]}>
+              <mesh position={[0, -0.06, 0]}>
+                <boxGeometry args={[0.12, 0.11, 0.14]} />
+                <meshLambertMaterial color={skin} />
+              </mesh>
+              <mesh position={[0.065, -0.05, 0.04]}>
+                <boxGeometry args={[0.045, 0.06, 0.055]} />
+                <meshLambertMaterial color={skin} />
+              </mesh>
+              <group ref={fingerL} position={[0, -0.115, 0]}>
+                <mesh position={[0.028, -0.035, 0.025]}>
+                  <boxGeometry args={[0.042, 0.075, 0.045]} />
+                  <meshLambertMaterial color={skin} />
+                </mesh>
+                <mesh position={[-0.028, -0.035, 0.015]}>
+                  <boxGeometry args={[0.042, 0.075, 0.045]} />
+                  <meshLambertMaterial color={skin} />
+                </mesh>
+              </group>
+            </group>
+          </group>
         </group>
         <group ref={armR} position={[torsoW / 2 + 0.09, 0.52, 0]}>
-          <mesh position={[0, -0.2, 0]}>
-            <boxGeometry args={[0.16, 0.44, 0.19]} />
+          <mesh position={[0, -0.18, 0]}>
+            <boxGeometry args={[0.17, 0.36, 0.19]} />
             <meshLambertMaterial color={top} />
           </mesh>
-          <mesh position={[0, -0.46, 0]}>
-            <boxGeometry args={[0.13, 0.12, 0.15]} />
-            <meshLambertMaterial color={skin} />
-          </mesh>
+          <group ref={elbowR} position={[0, -0.36, 0]}>
+            <mesh position={[0, -0.12, 0]}>
+              <boxGeometry args={[0.15, 0.26, 0.17]} />
+              <meshLambertMaterial color={top} />
+            </mesh>
+            <mesh position={[0, -0.25, 0]}>
+              <boxGeometry args={[0.165, 0.05, 0.185]} />
+              <meshLambertMaterial color={shade(top, 0.85)} />
+            </mesh>
+            <group ref={wristR} position={[0, -0.27, 0]}>
+              <mesh position={[0, -0.06, 0]}>
+                <boxGeometry args={[0.12, 0.11, 0.14]} />
+                <meshLambertMaterial color={skin} />
+              </mesh>
+              <mesh position={[-0.065, -0.05, 0.04]}>
+                <boxGeometry args={[0.045, 0.06, 0.055]} />
+                <meshLambertMaterial color={skin} />
+              </mesh>
+              <group ref={fingerR} position={[0, -0.115, 0]}>
+                <mesh position={[0.028, -0.035, 0.025]}>
+                  <boxGeometry args={[0.042, 0.075, 0.045]} />
+                  <meshLambertMaterial color={skin} />
+                </mesh>
+                <mesh position={[-0.028, -0.035, 0.015]}>
+                  <boxGeometry args={[0.042, 0.075, 0.045]} />
+                  <meshLambertMaterial color={skin} />
+                </mesh>
+              </group>
+            </group>
+          </group>
         </group>
 
         {/* Head. */}

@@ -9,7 +9,7 @@
 // runs, singing during the break hangout, walking/jumping as you move.
 
 import { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { groundHeightAt, isSolidAt, type WorldGeometry } from './voxel-world';
 import { PORTAL, PORTAL_RADIUS, SPAWN, WATER_LEVEL, nearestBuilding, dist2 } from './world-layout';
@@ -82,11 +82,14 @@ function supportBelow(world: WorldGeometry, px: number, pz: number, fromY: numbe
 
 export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadcast }: PlayerProps) {
   const cameraMode = useWorldUI((s) => s.camera);
+  const emote = useWorldUI((s) => s.emote);
+  const resetTick = useWorldUI((s) => s.resetTick);
   const groupRef = useRef<THREE.Group>(null);
 
   const pos = useRef({ x: SPAWN.x, y: 6, z: SPAWN.z });
   const vel = useRef({ x: 0, y: 0, z: 0 });
   const yaw = useRef(Math.PI); // facing north (toward the tower) at spawn
+  const faceYaw = useRef(Math.PI); // visible character facing (follows movement)
   const pitch = useRef(0.18);
   const grounded = useRef(false);
   const walkPhase = useRef(0);
@@ -109,6 +112,83 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     playerRef.yaw = yaw.current;
   }, [world]);
 
+  // Reset View / Center on Character: snap the orbit behind the character.
+  useEffect(() => {
+    if (resetTick === 0) return;
+    yaw.current = faceYaw.current;
+    viewRef.yaw = yaw.current;
+    viewRef.orbitYaw = 0;
+    viewRef.orbitPitch = 0.24;
+    pitch.current = 0.18;
+    viewRef.pitch = 0.18;
+  }, [resetTick]);
+
+  // Long-press (420ms) on the character opens the radial emote wheel on phones.
+  // Any drag over 10px cancels it so camera orbit still feels natural.
+  const pressRef = useRef<{
+    id: number; timer: number; x: number; y: number;
+    move: (ev: PointerEvent) => void; up: () => void; other: (ev: PointerEvent) => void;
+  } | null>(null);
+  const cancelLongPress = () => {
+    const p = pressRef.current;
+    if (!p) return;
+    window.clearTimeout(p.timer);
+    window.removeEventListener('pointermove', p.move);
+    window.removeEventListener('pointerup', p.up);
+    window.removeEventListener('pointercancel', p.up);
+    window.removeEventListener('pointerdown', p.other);
+    pressRef.current = null;
+  };
+  const beginLongPress = (e: ThreeEvent<PointerEvent>) => {
+    const ui = useWorldUI.getState();
+    // Only the first touch can start a press: a second finger landing on the
+    // character must not restart it while a pinch or twist is in progress.
+    if (!e.nativeEvent.isPrimary) return;
+    // The Sim map (Diorama) and Build Mode own their gestures: taps and two-finger
+    // holds must never open the emote wheel there.
+    if (ui.buildMode || ui.camera === 'iso' || ui.openBuilding || ui.emoteOpen) return;
+    const x = e.clientX;
+    const y = e.clientY;
+    const startId = e.nativeEvent.pointerId;
+    // A second finger on the character cancels the press and must not restart it.
+    if (pressRef.current && pressRef.current.id !== startId) {
+      cancelLongPress();
+      return;
+    }
+    cancelLongPress();
+    const move = (ev: PointerEvent) => {
+      if (Math.hypot(ev.clientX - x, ev.clientY - y) > 10) cancelLongPress();
+    };
+    const up = () => cancelLongPress();
+    // A second finger anywhere cancels the press so pinch / twist stays clean.
+    const other = (ev: PointerEvent) => {
+      if (ev.pointerId !== startId) cancelLongPress();
+    };
+    const timer = window.setTimeout(() => {
+      if (useNexus.getState().settings.haptics && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(16);
+      }
+      useWorldUI.getState().setEmoteOpen(true);
+      cancelLongPress();
+    }, 420);
+    pressRef.current = { id: startId, timer, x, y, move, up, other };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    window.addEventListener('pointerdown', other);
+  };
+  useEffect(() => () => {
+    const p = pressRef.current;
+    if (p) {
+      window.clearTimeout(p.timer);
+      window.removeEventListener('pointermove', p.move);
+      window.removeEventListener('pointerup', p.up);
+      window.removeEventListener('pointercancel', p.up);
+      window.removeEventListener('pointerdown', p.other);
+      pressRef.current = null;
+    }
+  }, []);
+
   // Keyboard → input bus (mouse/touch look handled on the canvas element).
   useEffect(() => {
     const keys = new Set<string>();
@@ -127,6 +207,9 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     };
     const onDown = (e: KeyboardEvent) => {
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Build Mode, interior overlays and the iso Sim map own the keyboard: no walking.
+      const ui = useWorldUI.getState();
+      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen) return;
       const k = e.key.toLowerCase();
       if (k === ' ') {
         e.preventDefault();
@@ -157,7 +240,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     const v = vel.current;
     const nowMs = performance.now();
     const walkPath = useWorldUI.getState().walkPath;
-    const frozen = useWorldUI.getState().openBuilding !== null;
+    const frozen = useWorldUI.getState().openBuilding !== null || useWorldUI.getState().buildMode;
 
     // Auto-walk (minimap click): follow the A* waypoints, popping each on
     // arrival; the last pop clears the route and hands control back.
@@ -182,18 +265,27 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
 
     if (frozen) { mx = 0; mz = 0; }
 
-    // Look. Dragging right turns right; dragging up raises the camera (swipe-up
-    // looks up in first person — the touch convention this canvas follows).
-    yaw.current -= inputBus.lookDX * 0.0042;
-    pitch.current = THREE.MathUtils.clamp(pitch.current - inputBus.lookDY * 0.0034, -0.55, 1.15);
+    // Look. In follow cam the drag orbits the camera 360° around the character
+    // (character facing is independent); in first / shoulder cam it turns the
+    // view. Dragging up raises the camera.
+    const ui = useWorldUI.getState();
+    const followCam = ui.camera === 'follow' && !ui.buildMode && !ui.openBuilding;
+    if (followCam) {
+      viewRef.orbitYaw -= inputBus.lookDX * 0.0042;
+      viewRef.orbitPitch = THREE.MathUtils.clamp(viewRef.orbitPitch - inputBus.lookDY * 0.0034, 0.17, 1.32);
+    } else if (!ui.buildMode && !ui.openBuilding) {
+      yaw.current -= inputBus.lookDX * 0.0042;
+      pitch.current = THREE.MathUtils.clamp(pitch.current - inputBus.lookDY * 0.0034, -0.55, 1.15);
+    }
     inputBus.lookDX = 0;
     inputBus.lookDY = 0;
 
-    // Movement in yaw space. Wading in the lake slows to a swim.
+    // Movement is camera-relative: W walks away from the camera even after orbiting.
     const speed = (inputBus.sprint ? SPRINT : WALK) * (p.y < WATER_LEVEL + 0.6 ? 0.55 : 1);
     const len = Math.hypot(mx, mz) || 1;
-    const sin = Math.sin(yaw.current);
-    const cos = Math.cos(yaw.current);
+    const moveYaw = followCam ? yaw.current + viewRef.orbitYaw : yaw.current;
+    const sin = Math.sin(moveYaw);
+    const cos = Math.cos(moveYaw);
     const dirX = ((mx / len) * cos + (mz / len) * sin) * speed;
     const dirZ = ((mz / len) * cos - (mx / len) * sin) * speed;
 
@@ -263,10 +355,19 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
 
     // Shared refs for the camera rig / minimap / HUD.
     const movingNow = Math.abs(mx) + Math.abs(mz) > 0.05;
+    if (movingNow) {
+      // Face the direction of travel; walking interrupts an emote.
+      const heading = moveYaw + Math.atan2(mx, mz);
+      let diff = heading - faceYaw.current;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      faceYaw.current += diff * Math.min(1, dt * 12);
+      if (ui.emote) ui.clearEmote();
+    }
     playerRef.x = p.x;
     playerRef.y = p.y;
     playerRef.z = p.z;
-    playerRef.yaw = yaw.current;
+    playerRef.yaw = followCam ? faceYaw.current : yaw.current;
     playerRef.moving = movingNow;
     playerRef.vy = v.y;
     viewRef.yaw = yaw.current;
@@ -307,7 +408,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     const g = groupRef.current;
     if (g) {
       g.position.set(p.x, visualY.current ?? p.y, p.z);
-      g.rotation.y = yaw.current;
+      g.rotation.y = followCam ? faceYaw.current : yaw.current;
     }
 
     // Multiplayer move broadcast, 10 Hz.
@@ -318,9 +419,9 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
   });
 
   return (
-    <group ref={groupRef} position={[SPAWN.x, 6, SPAWN.z]}>
+    <group ref={groupRef} position={[SPAWN.x, 6, SPAWN.z]} onPointerDown={beginLongPress}>
       {cameraMode !== 'first' && (
-        <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} />
+        <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} />
       )}
       {/* simple blob shadow keeps the avatar grounded visually */}
       <mesh position={[0, 0.03, 0]} rotation-x={-Math.PI / 2}>

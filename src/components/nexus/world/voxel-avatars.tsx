@@ -6,7 +6,7 @@
 // accessory) and showing their live study pose. Canvas-sprite nameplates
 // ("Dhanavanth • Focusing") keep labels crisp with zero DOM inside the canvas.
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { WorldPresence } from '@/lib/nexus/world-multiplayer';
@@ -22,6 +22,7 @@ const STATUS_COLORS: Record<WorldPresence['status'], string> = {
   break: '#7cffb2',
   exploring: '#dfe9ff',
   in_building: '#c9a2ff',
+  building: '#9be7c4',
 };
 
 const STATUS_LABELS: Record<WorldPresence['status'], string> = {
@@ -29,6 +30,7 @@ const STATUS_LABELS: Record<WorldPresence['status'], string> = {
   break: 'On Break',
   exploring: 'Exploring',
   in_building: 'In a Building',
+  building: 'Building',
 };
 
 function nameplateTexture(name: string, status: WorldPresence['status']): THREE.CanvasTexture {
@@ -62,6 +64,14 @@ function RemoteAvatar({ peer, world }: { peer: WorldPresence; world: WorldGeomet
   const poseRef = useRef<AvatarPose>('idle');
   const walkRef = useRef(0);
   const movedRecently = useRef(0);
+  // Peer emote: start a fresh local timer whenever presence announces a new id.
+  const [emote, setEmote] = useState<{ id: string; start: number } | null>(null);
+  useEffect(() => {
+    if (!peer.activeEmote) return;
+    const id = peer.activeEmote;
+    const timer = window.setTimeout(() => setEmote({ id, start: performance.now() }), 0);
+    return () => window.clearTimeout(timer);
+  }, [peer.activeEmote, peer.user_id]);
 
   const tex = useMemo(() => nameplateTexture(peer.display_name, peer.status), [peer.display_name, peer.status]);
   useEffect(() => () => tex.dispose(), [tex]);
@@ -117,7 +127,7 @@ function RemoteAvatar({ peer, world }: { peer: WorldPresence; world: WorldGeomet
 
   return (
     <group ref={group}>
-      <CharacterAvatar config={config} skin={skin} poseRef={poseRef} walkRef={walkRef} />
+      <CharacterAvatar config={config} skin={skin} poseRef={poseRef} walkRef={walkRef} emote={emote} />
       <sprite ref={sprite} position={[0, 2.35, 0]} scale={[2.6, 0.65, 1]}>
         <spriteMaterial map={tex} transparent depthTest={false} />
       </sprite>

@@ -2,11 +2,12 @@
 
 import { useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Flame, Timer, Command, Database } from 'lucide-react';
+import { Flame, Timer, Command, Database, Leaf, TreePine } from 'lucide-react';
 import { useNexus, useUI, useTimerTick } from '@/lib/nexus/store';
 import { useCloudSyncState } from './cloud-context';
 import { todayKey, dayTotalMinutes, minutesToHM, secondsToClock, computeStreak } from '@/lib/nexus/utils';
 import { RollingNumber } from './motion/rolling-number';
+import { useSimState } from './world/use-sim';
 
 export default function StatusBar() {
   const syncState = useCloudSyncState();
@@ -17,6 +18,7 @@ export default function StatusBar() {
   const dailyLogs = useNexus((s) => s.dailyLogs);
   const timer = useUI((s) => s.timer);
   const tick = useTimerTick(timer.running);
+  const sim = useSimState();
 
   const todayMinutes = useMemo(() => dayTotalMinutes(dailyLogs[todayKey()]), [dailyLogs]);
   const streak = useMemo(() => computeStreak(dailyLogs).current, [dailyLogs]);
@@ -45,6 +47,13 @@ export default function StatusBar() {
         <span className="hidden items-center gap-1 sm:flex" title="Current streak">
           <Flame className="h-3 w-3 text-foreground" aria-hidden="true" />
           <b className="font-mono tabular-nums text-foreground/85"><RollingNumber value={streak} suffix="d streak" /></b>
+        </span>
+        <span className="hidden items-center gap-1 md:flex" title="Sanctuary sim: phase, Focus Energy, Harmony, Spirit Timber">
+          <Leaf className="h-3 w-3 text-foreground/70" aria-hidden="true" />
+          <b className="font-mono tabular-nums text-foreground/85">{sim.clock.phaseLabel}</b>
+          <span>· E {sim.needs.focusEnergy} · H {sim.needs.harmony}</span>
+          <TreePine className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+          <b className="font-mono tabular-nums text-foreground/85">{sim.timber}</b>
         </span>
         {timerActive && (
           <motion.span

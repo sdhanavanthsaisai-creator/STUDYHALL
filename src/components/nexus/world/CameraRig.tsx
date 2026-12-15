@@ -44,14 +44,68 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
   const { camera } = useThree();
   const mode = useWorldUI((s) => s.camera);
   const openBuilding = useWorldUI((s) => s.openBuilding);
+  const buildMode = useWorldUI((s) => s.buildMode);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
 
   const pos = useRef(new THREE.Vector3(4, 8, 14));
   const look = useRef(new THREE.Vector3(0, 3, 0));
   const orbitAngle = useRef(0.6);
-  const isoDist = useRef(34);
+  const followDist = useRef(6.4);
   const orbitDist = useRef(8.5);
   const bobPhase = useRef(0);
+  // Free-panning Sim map state (Build Mode + iso overview): pan, zoom, 360° yaw.
+  const map = useRef({ x: 0, z: 0, dist: 30, yaw: Math.PI });
+  const mapReady = useRef(false);
+  const mapKeys = useRef<Set<string>>(new Set());
+  const resetTick = useWorldUI((s) => s.resetTick);
+
+  // Reset View / Center on Character: snap zoom + map back to the player.
+  useEffect(() => {
+    if (resetTick === 0) return;
+    followDist.current = 6.4;
+    orbitDist.current = 8.5;
+    map.current.x = playerRef.x;
+    map.current.z = playerRef.z;
+    map.current.dist = 30;
+    map.current.yaw = viewRef.yaw;
+  }, [resetTick]);
+
+  // Re-center the free map when Build Mode or iso overview starts.
+  useEffect(() => {
+    if (!buildMode && mode !== 'iso') {
+      mapReady.current = false;
+      return;
+    }
+    map.current.x = playerRef.x;
+    map.current.z = playerRef.z;
+    map.current.dist = 30;
+    map.current.yaw = viewRef.yaw;
+    mapReady.current = true;
+  }, [buildMode, mode]);
+
+  // Map pan/rotate keys (WASD / arrows pan, Q/E rotate). Player ignores them in iso.
+  useEffect(() => {
+    const isTyping = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+    };
+    const down = (e: KeyboardEvent) => {
+      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const ui = useWorldUI.getState();
+      if (!ui.buildMode && ui.camera !== 'iso') return;
+      mapKeys.current.add(e.key.toLowerCase());
+    };
+    const up = (e: KeyboardEvent) => { mapKeys.current.delete(e.key.toLowerCase()); };
+    const blur = () => { mapKeys.current.clear(); };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
 
   // Lantern viewmodel, parented to the camera for first-person.
   const viewmodel = useRef<THREE.Group>(null);
@@ -98,21 +152,64 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
     const yaw = viewRef.yaw;
     const pitch = viewRef.pitch;
 
-    // Wheel zoom (iso + orbit).
+    const mapMode = (buildMode || mode === 'iso') && !openBuilding;
     const wheel = inputBus.wheelDelta;
-    if (wheel !== 0) {
-      isoDist.current = THREE.MathUtils.clamp(isoDist.current + wheel * 0.02, 22, 64);
-      orbitDist.current = THREE.MathUtils.clamp(orbitDist.current + wheel * 0.006, 5, 18);
-      inputBus.wheelDelta = 0;
+    const pinch = inputBus.pinchDelta;
+    const twist = inputBus.twistDelta;
+    inputBus.wheelDelta = 0;
+    inputBus.pinchDelta = 0;
+    inputBus.twistDelta = 0;
+    if (mapMode) {
+      map.current.dist = THREE.MathUtils.clamp(map.current.dist + wheel * 0.025 + pinch * 0.035, 10, 80);
+      map.current.yaw -= inputBus.mapRotateDX * 0.008 + twist;
+      inputBus.mapRotateDX = 0;
+    } else {
+      if (wheel !== 0 || pinch !== 0) {
+        followDist.current = THREE.MathUtils.clamp(followDist.current + wheel * 0.008 + pinch * 0.012, 2.2, 18);
+        orbitDist.current = THREE.MathUtils.clamp(orbitDist.current + wheel * 0.006, 5, 18);
+      }
+      viewRef.orbitYaw -= twist;
+      inputBus.mapDX = 0;
+      inputBus.mapDY = 0;
+      inputBus.mapRotateDX = 0;
     }
 
     const focus = { x: p.x, y: p.y, z: p.z };
     let wantPos: THREE.Vector3;
     let wantLook: THREE.Vector3;
     let damping = 8;
-    const ease = 1 - Math.exp(-damping * dt);
 
-    if (openBuilding) {
+    if (mapMode) {
+      // ── Build Mode / Sim overview: free pan, 360° rotate, zoom 10–80. ──
+      const m = map.current;
+      if (!mapReady.current) {
+        m.x = p.x; m.z = p.z; m.dist = 30; m.yaw = yaw; mapReady.current = true;
+      }
+      const keys = mapKeys.current;
+      const fwdKey = ((keys.has('w') || keys.has('arrowup')) ? 1 : 0) - ((keys.has('s') || keys.has('arrowdown')) ? 1 : 0);
+      const strafeKey = ((keys.has('d') || keys.has('arrowright')) ? 1 : 0) - ((keys.has('a') || keys.has('arrowleft')) ? 1 : 0);
+      m.yaw += (((keys.has('q') ? 1 : 0) - (keys.has('e') ? 1 : 0))) * dt * 1.7;
+      const fwdX = -Math.sin(m.yaw);
+      const fwdZ = -Math.cos(m.yaw);
+      const rightX = Math.cos(m.yaw);
+      const rightZ = -Math.sin(m.yaw);
+      const panSpeed = THREE.MathUtils.clamp(m.dist * 0.55, 8, 34) * dt;
+      m.x += (fwdX * fwdKey + rightX * strafeKey) * panSpeed;
+      m.z += (fwdZ * fwdKey + rightZ * strafeKey) * panSpeed;
+      const dragK = m.dist * 0.0014;
+      m.x -= (rightX * inputBus.mapDX - fwdX * inputBus.mapDY) * dragK;
+      m.z -= (rightZ * inputBus.mapDX - fwdZ * inputBus.mapDY) * dragK;
+      inputBus.mapDX = 0;
+      inputBus.mapDY = 0;
+      m.x = THREE.MathUtils.clamp(m.x, -60, 60);
+      m.z = THREE.MathUtils.clamp(m.z, -60, 60);
+      const polar = (buildMode ? 55 : 52) * (Math.PI / 180);
+      const horiz = Math.cos(polar) * m.dist;
+      const vert = Math.sin(polar) * m.dist;
+      wantPos = new THREE.Vector3(m.x + Math.sin(m.yaw) * horiz, p.y + vert, m.z + Math.cos(m.yaw) * horiz);
+      wantLook = new THREE.Vector3(m.x, p.y + 1, m.z);
+      damping = 5;
+    } else if (openBuilding) {
       // ── Interior / station framing: glide to frame the door + lectern. ──
       const b = BUILDINGS[openBuilding];
       const dx = b.x - b.door.x;
@@ -151,12 +248,6 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       wantPos = pushIn(world, focus.x, focus.y + 1.5, focus.z, raw.x - focus.x, raw.y - (focus.y + 1.5), raw.z - (focus.z));
       wantLook = new THREE.Vector3(focus.x + rx * 0.25, focus.y + 1.5, focus.z + rz * 0.25);
       damping = 10;
-    } else if (mode === 'iso') {
-      // ── Isometric diorama: high 45° overview, wheel zoom, click-to-walk. ──
-      const d = isoDist.current;
-      wantPos = new THREE.Vector3(focus.x + d * 0.52, focus.y + d, focus.z + d * 0.52);
-      wantLook = new THREE.Vector3(focus.x, focus.y + 1, focus.z);
-      damping = 4;
     } else if (mode === 'orbit') {
       // ── Cinematic orbit / photo mode: slow circle, HUD hides itself. ──
       if (!reduce3d) orbitAngle.current += dt * 0.22;
@@ -170,18 +261,21 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       wantLook = new THREE.Vector3(cx, cy, cz);
       damping = 6;
     } else {
-      // ── Third-person follow (default). ──
-      const dist = 6.4;
-      const dy = 2.4 + Math.sin(pitch) * dist;
-      const dx = -Math.sin(yaw) * Math.cos(pitch) * dist;
-      const dz = -Math.cos(yaw) * Math.cos(pitch) * dist;
-      const ty = focus.y + 1.35;
-      const pushed = pushIn(world, focus.x, ty, focus.z, dx, dy - 1.35 + 1.0, dz);
+      // ── Third-person follow: full 360° orbit, polar 10°–75° (15°–80° from
+      //    vertical), wheel / pinch zoom 2.2–18 around the character. ──
+      const dist = followDist.current;
+      const elev = THREE.MathUtils.clamp(viewRef.orbitPitch, 0.17, 1.32);
+      const az = yaw + viewRef.orbitYaw;
+      const dx = -Math.sin(az) * Math.cos(elev) * dist;
+      const dz = -Math.cos(az) * Math.cos(elev) * dist;
+      const dy = Math.sin(elev) * dist + 0.25;
+      const ty = focus.y + 1.3;
+      const pushed = pushIn(world, focus.x, ty, focus.z, dx, dy, dz);
       // Keep the camera above the terrain even after push-in.
-      pushed.y = Math.max(pushed.y, focus.y + 1.2);
+      pushed.y = Math.max(pushed.y, focus.y + 0.35);
       wantPos = pushed;
       wantLook = new THREE.Vector3(focus.x, ty, focus.z);
-      damping = 8;
+      damping = 9;
     }
 
     const k = 1 - Math.exp(-damping * dt);
@@ -189,7 +283,7 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
     look.current.lerp(wantLook, Math.min(1, k * 1.4));
     cam.position.copy(pos.current);
 
-    if (mode === 'first' && !openBuilding) {
+    if (mode === 'first' && !openBuilding && !buildMode) {
       // Locked head rotation in first person (position still eases for the bob).
       cam.rotation.set(pitch, yaw + Math.PI, 0, 'YXZ');
       if (viewmodel.current) viewmodel.current.visible = true;
@@ -199,7 +293,7 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
     }
 
     // FOV eases per mode.
-    const wantFov = FOV[openBuilding ? 'ots' : mode];
+    const wantFov = FOV[buildMode ? 'iso' : openBuilding ? 'ots' : mode];
     if (Math.abs(cam.fov - wantFov) > 0.1) {
       cam.fov = cam.fov + (wantFov - cam.fov) * Math.min(1, dt * 6);
       cam.updateProjectionMatrix();

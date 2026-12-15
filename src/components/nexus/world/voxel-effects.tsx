@@ -11,15 +11,41 @@
 // pass primitives in and hand the geometry over for upload, which keeps the
 // mutable pools invisible to React's render (and its compiler).
 
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LAKE, MONUMENT, BUILDINGS, SPIRIT_TREE } from './world-layout';
 import { worldDeviceProfile } from './device-profile';
+import { useNexus } from '@/lib/nexus/store';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
+import { useWorldUI } from './world-store';
+import { SEASON_PALETTES } from './island-look';
+import type { SimSeason } from '@/lib/nexus/sim-engine';
 
 /** Scale a particle count for this device (phones run at half). */
 function scaled(n: number, min: number): number {
   return Math.max(min, Math.round(n * worldDeviceProfile().particleScale));
+}
+
+// Soft round sprite so particles stay gentle dots at any zoom level instead of
+// hard squares when the close-up character camera is used.
+let softDot: THREE.CanvasTexture | null = null;
+function getSoftDot(): THREE.CanvasTexture {
+  if (softDot) return softDot;
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.8)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 32, 32);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  softDot = tex;
+  return tex;
 }
 
 // ─── Shared pool ──────────────────────────────────────────────────────────────
@@ -182,7 +208,7 @@ export function FireworksAndBursts({ active }: { active: boolean }) {
         <bufferAttribute attach="attributes-position" args={[bursts().positions, 3]} />
         <bufferAttribute attach="attributes-color" args={[bursts().colors, 3]} />
       </bufferGeometry>
-      <pointsMaterial size={0.4} vertexColors transparent depthWrite={false} blending={THREE.AdditiveBlending} sizeAttenuation />
+      <pointsMaterial map={getSoftDot()} size={0.26} vertexColors transparent depthWrite={false} blending={THREE.AdditiveBlending} sizeAttenuation />
     </points>
   );
 }
@@ -266,6 +292,102 @@ function stepFireflies(dt: number, intensity: number, elapsed: number, geo?: THR
     const attr = geo.getAttribute('position');
     if (attr) attr.needsUpdate = true;
   }
+}
+
+// ─── Sakura petals ────────────────────────────────────────────────────────────
+// One THREE.Points cloud drifting over the avenues. Frozen (not removed) when
+// 3D motion is reduced, so the scene keeps its blossom colour without motion.
+
+interface PetalSeed { fall: number; drift: number; phase: number }
+let petalState: { positions: Float32Array; seeds: PetalSeed[] } | null = null;
+function petals(count: number): { positions: Float32Array; seeds: PetalSeed[] } {
+  if (petalState && petalState.seeds.length === count) return petalState;
+  const positions = new Float32Array(count * 3);
+  const seeds = Array.from({ length: count }, () => ({
+    fall: 0.5 + Math.random() * 0.9,
+    drift: 0.25 + Math.random() * 0.55,
+    phase: Math.random() * Math.PI * 2,
+  }));
+  for (let i = 0; i < count; i += 1) {
+    positions[i * 3] = (Math.random() - 0.5) * 104;
+    positions[i * 3 + 1] = 4 + Math.random() * 18;
+    positions[i * 3 + 2] = (Math.random() - 0.5) * 104;
+  }
+  petalState = { positions, seeds };
+  return petalState;
+}
+
+function stepPetals(count: number, dt: number, fallScale: number, driftScale: number, geo?: THREE.BufferGeometry): void {
+  const { positions, seeds } = petals(count);
+  for (let i = 0; i < count; i += 1) {
+    const s = seeds[i];
+    positions[i * 3 + 1] -= s.fall * fallScale * dt;
+    positions[i * 3] += Math.sin(positions[i * 3 + 1] * 0.6 + s.phase) * s.drift * driftScale * dt;
+    positions[i * 3 + 2] += Math.cos(positions[i * 3 + 1] * 0.4 + s.phase) * s.drift * driftScale * 0.6 * dt;
+    if (positions[i * 3 + 1] < 3.1) {
+      positions[i * 3 + 1] = 20 + Math.random() * 8;
+      positions[i * 3] = (Math.random() - 0.5) * 104;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 104;
+    }
+  }
+  if (geo) {
+    const attr = geo.getAttribute('position');
+    if (attr) attr.needsUpdate = true;
+  }
+}
+
+/** Seasonal sky particles: pink petals (spring), pollen (summer), amber
+ *  leaves (autumn), snow (winter). Frozen in place under reduced motion. */
+export function SakuraPetals({ season }: { season: SimSeason }) {
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const motion = useEffectiveMotion();
+  const paused = reduce3d || motion === 'off';
+  const profile = SEASON_PALETTES[season].particles;
+  const count = scaled(profile.count, Math.min(60, profile.count));
+  const pool = petals(count);
+  const ref = useRef<THREE.Points>(null);
+
+  useFrame((_, rawDt) => {
+    if (paused) return;
+    stepPetals(count, Math.min(rawDt, 0.05), profile.fall, profile.drift, ref.current?.geometry);
+  });
+
+  return (
+    <points ref={ref} frustumCulled={false}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[pool.positions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial
+        key={season}
+        map={getSoftDot()}
+        color={profile.color}
+        size={profile.size}
+        transparent
+        opacity={profile.opacity}
+        depthWrite={false}
+        sizeAttenuation
+      />
+    </points>
+  );
+}
+
+/** Glowing sakura ripple at the click-to-walk destination. */
+export function WalkMarker() {
+  const walkPath = useWorldUI((s) => s.walkPath);
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const ring = useRef<THREE.Mesh>(null);
+  const target = walkPath && walkPath.length > 0 ? walkPath[walkPath.length - 1] : null;
+  useFrame((state) => {
+    if (!ring.current || reduce3d) return;
+    ring.current.scale.setScalar(1 + Math.sin(state.clock.elapsedTime * 3) * 0.12);
+  });
+  if (!target) return null;
+  return (
+    <mesh ref={ring} position={[target.x, 3.06, target.z]} rotation={[-Math.PI / 2, 0, 0]}>
+      <ringGeometry args={[0.55, 0.85, 24]} />
+      <meshBasicMaterial color="#ff9ec4" transparent opacity={0.85} depthWrite={false} side={THREE.DoubleSide} />
+    </mesh>
+  );
 }
 
 export function Fireflies({ intensity }: { intensity: number }) {

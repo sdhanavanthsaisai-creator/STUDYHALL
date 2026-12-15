@@ -16,6 +16,35 @@ import { clickTone } from '@/lib/nexus/feedback';
 
 const CARD_SEEN_KEY = 'nexusos-mode-card-seen-v1';
 
+/**
+ * Always-visible game button for the top bar (phone + laptop). A bold round
+ * 44px gamepad button on phones and a labelled pill from sm up.
+ */
+export function GameEntryButton({ className = '' }: { className?: string }) {
+  const mode = useNexus((s) => s.settings.workspaceMode);
+  const setSetting = useNexus((s) => s.setSetting);
+  const inGame = mode === 'game';
+
+  const flip = () => {
+    clickTone('glass');
+    setSetting({ workspaceMode: inGame ? 'app' : 'game' });
+  };
+
+  return (
+    <motion.button
+      onClick={flip}
+      whileTap={{ scale: 0.93 }}
+      transition={{ type: 'spring', stiffness: 400, damping: 25 }}
+      className={`flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-foreground px-0 text-xs font-bold text-background shadow-md transition-colors hover:bg-foreground/90 sm:h-10 sm:w-auto sm:px-4 ${className}`}
+      aria-label={inGame ? 'Back to App Mode' : 'Play Game Mode (voxel campus)'}
+      title={inGame ? 'Back to the classic workspace' : 'Play the StudyCraft voxel campus'}
+    >
+      {inGame ? <Gamepad2 className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" /> : <Boxes className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />}
+      <span className="hidden sm:inline">{inGame ? 'Back to Study' : 'Play Game'}</span>
+    </motion.button>
+  );
+}
+
 /** Compact one-click pill. Flips the mode instantly; state is shared. */
 export function ModeSwitcherPill({ className = '' }: { className?: string }) {
   const mode = useNexus((s) => s.settings.workspaceMode);

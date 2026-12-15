@@ -36,7 +36,7 @@ export interface StudyRoom {
 
 // ─── Presence & broadcast payloads ────────────────────────────────────────────
 
-export type MemberStatus = 'focusing' | 'break' | 'exploring' | 'in_building';
+export type MemberStatus = 'focusing' | 'break' | 'exploring' | 'in_building' | 'building';
 /** Coarse pose peers see: never finer-grained than cosmetic state. */
 export type PeerPose = 'idle' | 'walking' | 'studying' | 'singing';
 
@@ -60,6 +60,8 @@ export interface WorldPresence {
    */
   skinId?: string;
   pose?: PeerPose;
+  /** Last emote id from the fixed 8-emote catalog (cosmetic only). */
+  activeEmote?: string | null;
   /** Last broadcast position + yaw — remote clients lerp, never snap. */
   x?: number; y?: number; z?: number; yaw?: number;
 }
@@ -219,11 +221,17 @@ export interface StudyRoomApi {
   broadcastStatus: (status: MemberStatus, activeBuilding: string | null) => void;
   /** Re-announce the equipped look + current pose (called on wardrobe changes). */
   broadcastAvatar: (config: AvatarConfig, pose: PeerPose, skinId?: string | null) => void;
+  /** Share the current emote id (or null to clear) — catalog ids only. */
+  broadcastEmote: (emoteId: string | null) => void;
   broadcastPomodoro: (event: PomodoroSyncInput) => void;
   broadcastHangout: (event: Omit<HangoutEvent, 'from' | 'name' | 'at'>) => void;
 }
 
 const MOVE_HZ_MS = 100; // 10 Hz
+const PEER_EMOTES = ['wave', 'cheer', 'bow', 'write', 'dance', 'clap', 'heart', 'stretch'] as const;
+function sanitizeEmoteId(raw: unknown): string | null {
+  return typeof raw === 'string' && (PEER_EMOTES as readonly string[]).includes(raw) ? raw : null;
+}
 
 export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
   const { room, displayName, avatarPreset, avatarConfig, enabled, onPomodoroSync } = options;
@@ -276,6 +284,14 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
       hairColorId: look.hairColor, accessoryId: look.accessory, pose,
       skinId: presenceSkinId(skinId),
     });
+  }, [track]);
+
+  const broadcastEmote = useCallback((emoteId: string | null) => {
+    const id = sanitizeEmoteId(emoteId);
+    track({ activeEmote: id });
+    const ch = channelRef.current;
+    if (!ch || !id) return;
+    void ch.send({ type: 'broadcast', event: 'avatar_emote', payload: { from: keyRef.current, emote: id } });
   }, [track]);
 
   const broadcastPomodoro = useCallback((event: PomodoroSyncInput) => {
@@ -358,7 +374,7 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
               user_id: isSelf ? 'self' : key,
               display_name: sanitizePeerText(p.display_name ?? 'Student', 40),
               avatar_preset: AVATAR_PRESETS.includes(p.avatar_preset as AvatarPreset) ? p.avatar_preset : 'oak',
-              status: (['focusing', 'break', 'exploring', 'in_building'] as const).includes(p.status as never)
+              status: (['focusing', 'break', 'exploring', 'in_building', 'building'] as const).includes(p.status as never)
                 ? (p.status as MemberStatus) : 'exploring',
               active_building: typeof p.active_building === 'string' ? p.active_building : null,
               characterId: look.character,
@@ -369,6 +385,7 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
               skinId: presenceSkinId(p.skinId),
               pose: (['idle', 'walking', 'studying', 'singing'] as const).includes(p.pose as never)
                 ? (p.pose as PeerPose) : 'idle',
+              activeEmote: sanitizeEmoteId(p.activeEmote),
               x: typeof p.x === 'number' ? p.x : undefined,
               y: typeof p.y === 'number' ? p.y : undefined,
               z: typeof p.z === 'number' ? p.z : undefined,
@@ -387,6 +404,13 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
             if (!base) return prev; // moves for someone presence hasn't announced yet
             return { ...prev, [key]: { ...base, x: p.x, y: p.y, z: p.z, yaw: p.yaw } };
           });
+        })
+        .on('broadcast', { event: 'avatar_emote' }, ({ payload }) => {
+          const p = payload as { from?: string; emote?: unknown };
+          const emote = sanitizeEmoteId(p?.emote);
+          const key = p?.from ?? '';
+          if (!key || !emote) return;
+          setPeers((prev) => (prev[key] ? { ...prev, [key]: { ...prev[key], activeEmote: emote } } : prev));
         })
         .on('broadcast', { event: 'pomodoro_sync' }, ({ payload }) => {
           const p = payload as PomodoroSyncEvent;
@@ -440,6 +464,7 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
     broadcastMove,
     broadcastStatus,
     broadcastAvatar,
+    broadcastEmote,
     broadcastPomodoro,
     broadcastHangout,
   };

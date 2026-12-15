@@ -6,10 +6,16 @@
 
 import type { BuildingId, CampusState } from '@/lib/nexus/campus-evolution';
 import {
-  AMPHITHEATER, BUILDINGS, BUILDING_IDS, LAKE, MONUMENT, PEDESTAL, PLAZA_HALF, PORTAL,
-  SAKURA_GARDEN, SKY_BRIDGE, WATER_LEVEL, WORLD_HALF, insideBuildingPad, terrainHeight,
+  AMPHITHEATER, BUILDINGS, BUILDING_IDS, FLAT_BOUND, LAKE, MONUMENT, PEDESTAL, PLAZA_HALF, PORTAL,
+  SAKURA_GARDEN, SKY_BRIDGE, WATER_LEVEL, WORLD_HALF, insideBuildingPad, inRoad,
+  isCurb, isPaved, lanternPositions, sakuraRowPositions, terrainHeight,
 } from './world-layout';
 import type { VoxelTextureId } from './voxel-textures';
+import {
+  DECORATIONS, TERRACES, buildingFootprint, rotatedSize,
+  type DecorationPlacement,
+} from '@/lib/nexus/sanctuary-expansion';
+import { APPROACH_GATES, BENCH_SPOTS, CROSSROAD_LANTERNS } from './sakura-roads';
 
 export interface VoxelBlock {
   t: VoxelTextureId;
@@ -40,33 +46,33 @@ function hash2(x: number, z: number): number {
 // ─── Terrain ──────────────────────────────────────────────────────────────────
 
 /**
- * Final column height: noise terrain, then building pads and the plaza
- * flattened with a 3-column blend so no walkable cliff appears. Result is the
- * block index of the column's top block (surface = value + 1).
+ * Final column height. The sanctuary plateau (|x|,|z| ≤ FLAT_BOUND) is one
+ * calm level (ground 2), carved only by the SE lagoon. The coast falls gently
+ * to the sea beyond it so every road, plaza and shrine shares one plane and
+ * there are no cliffs to jump. Result is the block index of the column's top
+ * block (surface = value + 1).
  */
 function effectiveHeight(x: number, z: number): number {
+  const lakeD = Math.hypot(x - LAKE.x, z - LAKE.z);
+  if (lakeD < LAKE.radius) {
+    // Lagoon basin: shore at 2, shallows at 1, deep centre at 0.
+    return Math.max(0, Math.round(2 - (1 - lakeD / LAKE.radius) * 3.4));
+  }
+  const m = Math.max(Math.abs(x), Math.abs(z));
+  if (m <= FLAT_BOUND) return 2;
   const noise = terrainHeight(x, z);
-  // Building pads: exact ground inside the footprint (+1), blending out over 3.
-  for (const id of BUILDING_IDS) {
-    const b = BUILDINGS[id];
-    const dx = Math.max(Math.abs(x - b.x) - b.w / 2, 0);
-    const dz = Math.max(Math.abs(z - b.z) - b.d / 2, 0);
-    const outside = Math.max(dx, dz);
-    if (outside <= 1) return b.ground;
-    if (outside <= 4) {
-      const t = (outside - 1) / 3;
-      return Math.round(b.ground + (noise - b.ground) * t);
+  const t = Math.min(1, (m - FLAT_BOUND) / (WORLD_HALF - FLAT_BOUND));
+  return Math.max(0, Math.round(2 + (noise - 2) * t));
+}
+
+/** True when a lawn cell sits close (within `margin`) of any branch/avenue. */
+function nearRoad(x: number, z: number, margin: number): boolean {
+  for (let dx = -margin; dx <= margin; dx += 1) {
+    for (let dz = -margin; dz <= margin; dz += 1) {
+      if (inRoad(x + dx, z + dz)) return true;
     }
   }
-  // Spawn plaza: exact 2 inside (plus the portal apron), blending out over 4.
-  const m = Math.max(Math.abs(x), Math.abs(z));
-  const portalApron = Math.abs(x - PORTAL.x) <= 2 && Math.abs(z - PORTAL.z) <= 2;
-  if (m <= PLAZA_HALF || portalApron) return 2;
-  if (m <= PLAZA_HALF + 4) {
-    const t = (m - PLAZA_HALF) / 4;
-    return Math.round(2 + (noise - 2) * t);
-  }
-  return Math.max(0, Math.round(noise));
+  return false;
 }
 
 // ─── Building generators ──────────────────────────────────────────────────────
@@ -103,26 +109,28 @@ function buildBuilding(
   const b = BUILDINGS[id];
   const frame = frameFor(tier);
   const list: VoxelBlock[] = [];
-  const x0 = b.x - Math.floor(b.w / 2);
-  const x1 = b.x + Math.floor(b.w / 2);
-  const z0 = b.z - Math.floor(b.d / 2);
-  const z1 = b.z + Math.floor(b.d / 2);
+  // Footprint grows with the shrine size tier (6 → 12 blocks), anchored so
+  // the door column always stays on its approach road.
+  const fp = buildingFootprint(id, tier);
+  const { x0, x1, z0, z1 } = fp;
   const y0 = b.ground; // pad height — the first air block above is y0+1
   const wallH = b.h - 2;
   const top = y0 + wallH;
 
-  // Which face does the door sit on? (door point is outside, nearest face.)
-  const doorEast = b.door.x > b.x + b.w / 2 - 1;
-  const doorWest = b.door.x < b.x - b.w / 2 + 1;
-  const doorSouth = b.door.z > b.z + b.d / 2 - 1;
-  const doorNorth = b.door.z < b.z - b.d / 2 + 1;
+  // Which face does the door sit on? City walls use the grown footprint.
+  const doorEast = b.door.x > x1;
+  const doorWest = b.door.x < x0;
+  const doorSouth = b.door.z > z1;
+  const doorNorth = b.door.z < z0;
+  const dx = doorEast ? x1 + 1 : doorWest ? x0 - 1 : Math.round(b.door.x);
+  const dz = doorSouth ? z1 + 1 : doorNorth ? z0 - 1 : Math.round(b.door.z);
 
   const isDoorCol = (x: number, z: number): boolean => {
-    const onEast = x === x1 && doorEast && Math.abs(z - b.z) <= 1;
-    const onWest = x === x0 && doorWest && Math.abs(z - b.z) <= 1;
-    const onSouth = z === z1 && doorSouth && Math.abs(x - b.x) <= 1;
-    const onNorth = z === z0 && doorNorth && Math.abs(x - b.x) <= 1;
-    return onEast || onWest || onSouth || onNorth;
+    if (doorEast) return x === x1 && Math.abs(z - dz) <= 1;
+    if (doorWest) return x === x0 && Math.abs(z - dz) <= 1;
+    if (doorSouth) return z === z1 && Math.abs(x - dx) <= 1;
+    if (doorNorth) return z === z0 && Math.abs(x - dx) <= 1;
+    return false;
   };
 
   // Walls (hollow ring), with the middle band as windows on non-door faces.
@@ -146,23 +154,44 @@ function buildBuilding(
 
   // Door alcove: a floor slab set into the pad surface (flush with the
   // approach), a lantern stud and a colour banner signpost beside the door.
-  const dx = doorEast ? x1 + 1 : doorWest ? x0 - 1 : b.x;
-  const dz = doorSouth ? z1 + 1 : doorNorth ? z0 - 1 : b.z;
   carveTop.add(groundKey(dx, dz));
   push(list, solids, 'darkplanks', dx, y0, dz);
   push(list, solids, 'planks', dx, y0 + 3, dz, false); // banner board
   push(list, solids, bannerFor(id), dx, y0 + 4, dz, false);
   lanterns.push({ x: dx, y: y0 + 3, z: dz });
 
-  // Stepped roof: two shrinking rings of planks/trim.
-  for (let step = 0; step < 2; step += 1) {
+  // Tier 2+ dual stone lanterns flank the doorway (visual only, never solid).
+  if (tier >= 2) {
+    const lx = doorEast || doorWest ? dx : dx - 3;
+    const lx2 = doorEast || doorWest ? dx : dx + 3;
+    const lz = doorEast || doorWest ? dz - 3 : dz;
+    const lz2 = doorEast || doorWest ? dz + 3 : dz;
+    for (const [px, pz] of [[lx, lz], [lx2, lz2]] as const) {
+      push(list, solids, 'stone', px, y0 + 1, pz, false);
+      push(list, solids, 'lantern', px, y0 + 2, pz, false);
+    }
+  }
+
+  // Stepped roof: 1 tier for a chapel up to 3 tiers for an Imperial pagoda.
+  const roofSteps = tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
+  for (let step = 0; step < roofSteps; step += 1) {
     const rx0 = x0 + step; const rx1 = x1 - step;
     const rz0 = z0 + step; const rz1 = z1 - step;
     const y = top + 1 + step;
     for (let x = rx0; x <= rx1; x += 1) {
       for (let z = rz0; z <= rz1; z += 1) {
-        const edge = x === rx0 || x === rx1 || z === rz0 || z === rz1;
-        if (step === 0 || edge) push(list, solids, step === 1 ? frame.trim : 'planks', x, y, z);
+        push(list, solids, step === 0 ? 'planks' : frame.trim, x, y, z);
+      }
+    }
+  }
+
+  // Grand temple (tier 3+): a wide ceramic eave ring overhangs the walls.
+  if (tier >= 3) {
+    for (let x = x0 - 1; x <= x1 + 1; x += 1) {
+      for (let z = z0 - 1; z <= z1 + 1; z += 1) {
+        const ring = x === x0 - 1 || x === x1 + 1 || z === z0 - 1 || z === z1 + 1;
+        const overDoor = doorSouth && z === z1 + 1 && Math.abs(x - dx) <= 1;
+        if (ring && !overDoor) push(list, solids, frame.trim, x, top + 1, z, false);
       }
     }
   }
@@ -246,8 +275,8 @@ function buildPavilion(tier: number, byType: Map<VoxelTextureId, VoxelBlock[]>, 
   const b = BUILDINGS.pavilion;
   const frame = frameFor(tier);
   const list: VoxelBlock[] = [];
-  const x0 = b.x - 5; const x1 = b.x + 5;
-  const z0 = b.z - 4; const z1 = b.z + 4;
+  const fp = buildingFootprint('pavilion', tier);
+  const { x0, x1, z0, z1 } = fp;
   const y0 = b.ground;
 
   // Stage deck — replaces the pad's terrain top block (flush with the shore).
@@ -268,16 +297,17 @@ function buildPavilion(tier: number, byType: Map<VoxelTextureId, VoxelBlock[]>, 
     push(list, solids, 'planks', x, y0 + 5, z1, false);
   }
   // Campfire at the centre of the deck.
-  push(list, solids, 'stone', b.x, y0, b.z, false);
-  push(list, solids, 'stone', b.x + 1, y0, b.z, false);
-  push(list, solids, 'stone', b.x - 1, y0, b.z, false);
-  push(list, solids, 'stone', b.x, y0, b.z + 1, false);
-  push(list, solids, 'stone', b.x, y0, b.z - 1, false);
-  push(list, solids, 'log_side', b.x, y0 + 1, b.z, false);
-  lanterns.push({ x: b.x, y: y0 + 1, z: b.z });
+  const cz = Math.round((z0 + z1) / 2);
+  push(list, solids, 'stone', b.x, y0, cz, false);
+  push(list, solids, 'stone', b.x + 1, y0, cz, false);
+  push(list, solids, 'stone', b.x - 1, y0, cz, false);
+  push(list, solids, 'stone', b.x, y0, cz + 1, false);
+  push(list, solids, 'stone', b.x, y0, cz - 1, false);
+  push(list, solids, 'log_side', b.x, y0 + 1, cz, false);
+  lanterns.push({ x: b.x, y: y0 + 1, z: cz });
   // Log seats.
-  for (const [sx, sz] of [[-3, 2], [3, 2], [-3, -2], [3, -2]] as const) {
-    push(list, solids, 'log_side', b.x + sx, y0 + 1, b.z + sz);
+  for (const [sx, sz] of [[-2, 2], [2, 2], [-2, -2], [2, -2]] as const) {
+    push(list, solids, 'log_side', b.x + sx, y0 + 1, cz + sz);
   }
 
   for (const blk of list) {
@@ -434,9 +464,267 @@ function buildAmphitheater(
   lanterns.push({ x: a.x - 3, y: wallBase + 2, z: a.z }, { x: a.x + 3, y: wallBase + 2, z: a.z });
 }
 
+// ─── Sanctuary dressing: ordered sakura rows, torii gates, stone lanterns ────
+// Everything here is deterministic, aligned and kept off the roads, so the
+// avenues stay clean and sightlines stay open.
+
+function buildSanctuaryDressing(
+  byType: Map<VoxelTextureId, VoxelBlock[]>,
+  solids: Set<string>,
+  lanterns: { x: number; y: number; z: number }[],
+): void {
+  const add = (t: VoxelTextureId, x: number, y: number, z: number, solid = false) => {
+    const arr = byType.get(t);
+    if (arr) arr.push({ t, x, y, z }); else byType.set(t, [{ t, x, y, z }]);
+    if (solid) solids.add(`${x},${y},${z}`);
+  };
+
+  // 0. Keep a small clearing around every approach gate, bench and crossroads
+  //    lantern so the ordered tree rows never clip the torii or the seats.
+  const clearings = APPROACH_GATES.map((g) => ({ x: g.x, z: g.z }));
+  const nearClearing = (x: number, z: number) =>
+    clearings.some((c) => Math.abs(c.x - x) <= 2 && Math.abs(c.z - z) <= 2);
+
+  // 1. Ordered cherry-blossom alleys along the avenues, 2 blocks off the curb.
+  for (const p of sakuraRowPositions()) {
+    if (nearClearing(p.x, p.z)) continue;
+    buildCherryTree(p.x, p.z, effectiveHeight(p.x, p.z), byType, solids);
+  }
+
+  // 2. Stone lanterns in symmetric pairs beside the avenues.
+  for (const p of lanternPositions()) {
+    const base = effectiveHeight(p.x, p.z);
+    add('stone', p.x, base + 1, p.z, true);
+    add('lantern', p.x, base + 2, p.z, false);
+    add('stone', p.x, base + 3, p.z, false);
+    lanterns.push({ x: p.x, y: base + 2, z: p.z });
+  }
+
+  // 3. Vermilion torii gates mark the four avenue mouths at the plaza.
+  const gates: { alongX: boolean; at: number }[] = [
+    { alongX: true, at: -13 }, { alongX: true, at: 13 },
+    { alongX: false, at: 13 }, { alongX: false, at: -13 },
+  ];
+  for (const gate of gates) {
+    const y0 = 2; // plateau top block; the walk surface is y = 3
+    if (gate.alongX) {
+      const z = gate.at;
+      for (const sx of [-4, 4]) {
+        for (let y = y0 + 1; y <= y0 + 5; y += 1) {
+          add('crimson', sx, y, z, y <= y0 + 2);
+        }
+      }
+      for (let x = -5; x <= 5; x += 1) add('crimson', x, y0 + 6, z, false); // top lintel
+      for (let x = -4; x <= 4; x += 1) add('crimson', x, y0 + 4, z, false); // tie beam
+      add('gold', 0, y0 + 7, z, false); // gilded crest
+    } else {
+      const x = gate.at;
+      for (const sz of [-4, 4]) {
+        for (let y = y0 + 1; y <= y0 + 5; y += 1) {
+          add('crimson', x, y, sz, y <= y0 + 2);
+        }
+      }
+      for (let z = -5; z <= 5; z += 1) add('crimson', x, y0 + 6, z, false);
+      for (let z = -4; z <= 4; z += 1) add('crimson', x, y0 + 4, z, false);
+      add('gold', x, y0 + 7, 0, false);
+    }
+  }
+
+  // 4. One vermilion approach torii per shrine, framing its walkway.
+  for (const gate of APPROACH_GATES) {
+    const base = effectiveHeight(gate.x, gate.z);
+    const pillar = gate.pillarOffset;
+    const lintel = gate.lintelOffset;
+    if (gate.alongX) {
+      for (const sz of [-pillar, pillar]) {
+        for (let y = base + 1; y <= base + 5; y += 1) add('crimson', gate.x, y, gate.z + sz, y <= base + 2);
+      }
+      for (let z = -lintel; z <= lintel; z += 1) add('crimson', gate.x, base + 6, gate.z + z, false);
+      for (let z = -(pillar - 1); z <= pillar - 1; z += 1) add('crimson', gate.x, base + 4, gate.z + z, false);
+      add('gold', gate.x, base + 7, gate.z, false);
+    } else {
+      for (const sx of [-pillar, pillar]) {
+        for (let y = base + 1; y <= base + 5; y += 1) add('crimson', gate.x + sx, y, gate.z, y <= base + 2);
+      }
+      for (let x = -lintel; x <= lintel; x += 1) add('crimson', gate.x + x, base + 6, gate.z, false);
+      for (let x = -(pillar - 1); x <= pillar - 1; x += 1) add('crimson', gate.x + x, base + 4, gate.z, false);
+      add('gold', gate.x, base + 7, gate.z, false);
+    }
+  }
+
+  // 5. Resting benches and crossroads lanterns at the plaza mouths.
+  for (const p of BENCH_SPOTS) {
+    if (solids.has(key(p.x, 3, p.z))) continue;
+    add('planks', p.x, 3, p.z, true);
+    add('planks', p.x + 1, 3, p.z, true);
+    add('log_side', p.x, 4, p.z, false);
+    add('log_side', p.x + 1, 4, p.z, false);
+  }
+  for (const p of CROSSROAD_LANTERNS) {
+    if (solids.has(key(p.x, 3, p.z))) continue;
+    add('stone', p.x, 3, p.z, true);
+    add('lantern', p.x, 4, p.z, false);
+    add('stone', p.x, 5, p.z, false);
+    lanterns.push({ x: p.x, y: 4, z: p.z });
+  }
+}
+
+// ─── Player-built decorations & unlocked terraces ─────────────────────────────
+
+function buildDecorations(
+  placements: DecorationPlacement[],
+  byType: Map<VoxelTextureId, VoxelBlock[]>,
+  solids: Set<string>,
+  lanterns: { x: number; y: number; z: number }[],
+  carveTop: Set<string>,
+): void {
+  const add = (t: VoxelTextureId, x: number, y: number, z: number, solid = false) => {
+    const arr = byType.get(t);
+    if (arr) arr.push({ t, x, y, z }); else byType.set(t, [{ t, x, y, z }]);
+    if (solid) solids.add(key(x, y, z));
+  };
+  for (const p of placements) {
+    const def = DECORATIONS[p.type];
+    if (!def) continue;
+    const { w, d } = rotatedSize(p.type, p.rotation);
+    const x0 = p.x - Math.floor((w - 1) / 2);
+    const z0 = p.z - Math.floor((d - 1) / 2);
+    const x1 = x0 + w - 1;
+    const z1 = z0 + d - 1;
+    const y = 2; // plateau top block; walk surface is y = 3
+    switch (p.type) {
+      case 'sakura_grove':
+        for (const [sx, sz] of [[x0 + 1, z0 + 1], [x1 - 1, z1 - 1], [p.x, p.z]] as const) {
+          buildCherryTree(sx, sz, effectiveHeight(sx, sz), byType, solids);
+        }
+        break;
+      case 'lantern_pair':
+        for (const sx of [x0, x1]) {
+          add('stone', sx, y + 1, p.z, true);
+          add('lantern', sx, y + 2, p.z, false);
+          add('stone', sx, y + 3, p.z, false);
+          lanterns.push({ x: sx, y: y + 2, z: p.z });
+        }
+        break;
+      case 'koi_pond':
+        for (let x = x0; x <= x1; x += 1) {
+          for (let z = z0; z <= z1; z += 1) {
+            carveTop.add(groundKey(x, z));
+            const rim = x === x0 || x === x1 || z === z0 || z === z1;
+            add(rim ? 'curb' : 'water', x, y, z, false);
+          }
+        }
+        break;
+      case 'zen_garden':
+        for (let x = x0; x <= x1; x += 1) {
+          for (let z = z0; z <= z1; z += 1) {
+            carveTop.add(groundKey(x, z));
+            add('sand', x, y, z, false);
+          }
+        }
+        for (const [sx, sz] of [[x0 + 1, z0 + 1], [x1 - 1, z1 - 1], [p.x, z1 - 1]] as const) {
+          add('cobble', sx, y + 1, sz, true);
+        }
+        break;
+      case 'ema_wall':
+        for (const sx of [x0, x1]) {
+          for (let yy = y + 1; yy <= y + 3; yy += 1) add('log_side', sx, yy, p.z, true);
+        }
+        for (let x = x0; x <= x1; x += 1) {
+          add('planks', x, y + 3, p.z, false);
+          add('gold', x, y + 4, p.z, false);
+        }
+        break;
+      case 'tea_gazebo':
+        for (let x = x0; x <= x1; x += 1) {
+          for (let z = z0; z <= z1; z += 1) {
+            carveTop.add(groundKey(x, z));
+            add((x + z) % 2 === 0 ? 'planks' : 'darkplanks', x, y, z, false);
+          }
+        }
+        for (const [sx, sz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]] as const) {
+          for (let yy = y + 1; yy <= y + 3; yy += 1) add('log_side', sx, yy, sz, true);
+        }
+        for (let x = x0; x <= x1; x += 1) {
+          for (let z = z0; z <= z1; z += 1) {
+            if (x === x0 || x === x1 || z === z0 || z === z1) add('planks', x, y + 4, z, false);
+          }
+        }
+        add('lantern', p.x, y + 2, p.z, false);
+        lanterns.push({ x: p.x, y: y + 2, z: p.z });
+        break;
+      case 'torii_gate':
+        if (p.rotation % 2 === 0) {
+          for (const sx of [x0, x1]) {
+            for (let yy = y + 1; yy <= y + 5; yy += 1) add('crimson', sx, yy, p.z, yy <= y + 2);
+          }
+          for (let x = x0 - 1; x <= x1 + 1; x += 1) add('crimson', x, y + 6, p.z, false);
+          for (let x = x0; x <= x1; x += 1) add('crimson', x, y + 4, p.z, false);
+          add('gold', p.x, y + 7, p.z, false);
+        } else {
+          for (const sz of [z0, z1]) {
+            for (let yy = y + 1; yy <= y + 5; yy += 1) add('crimson', p.x, yy, sz, yy <= y + 2);
+          }
+          for (let z = z0 - 1; z <= z1 + 1; z += 1) add('crimson', p.x, y + 6, z, false);
+          for (let z = z0; z <= z1; z += 1) add('crimson', p.x, y + 4, z, false);
+          add('gold', p.x, y + 7, p.z, false);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+/** A small stone landing, torii, lantern pair and cherry tree per unlocked terrace. */
+function buildTerraceSetPieces(
+  unlocked: string[],
+  byType: Map<VoxelTextureId, VoxelBlock[]>,
+  solids: Set<string>,
+  lanterns: { x: number; y: number; z: number }[],
+  carveTop: Set<string>,
+): void {
+  const add = (t: VoxelTextureId, x: number, y: number, z: number, solid = false) => {
+    const arr = byType.get(t);
+    if (arr) arr.push({ t, x, y, z }); else byType.set(t, [{ t, x, y, z }]);
+    if (solid) solids.add(key(x, y, z));
+  };
+  for (const t of TERRACES) {
+    if (t.id === 'courtyard' || !unlocked.includes(t.id)) continue;
+    const { x, z } = t.spot;
+    for (let dx = -2; dx <= 2; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        carveTop.add(groundKey(x + dx, z + dz));
+        add('paving', x + dx, 2, z + dz, false);
+      }
+    }
+    for (const sx of [-2, 2]) {
+      for (let y = 3; y <= 7; y += 1) add('crimson', x + sx, y, z, y <= 4);
+    }
+    for (let dx = -3; dx <= 3; dx += 1) add('crimson', x + dx, 8, z, false);
+    for (let dx = -2; dx <= 2; dx += 1) add('crimson', x + dx, 6, z, false);
+    add('gold', x, 9, z, false);
+    for (const sx of [-4, 4]) {
+      add('stone', x + sx, 3, z, true);
+      add('lantern', x + sx, 4, z, false);
+      lanterns.push({ x: x + sx, y: 4, z });
+    }
+    buildCherryTree(x - 5, z + 4, effectiveHeight(x - 5, z + 4), byType, solids);
+  }
+}
+
 // ─── The master generator ─────────────────────────────────────────────────────
 
-export function generateWorld(campus: CampusState): WorldGeometry {
+export interface WorldLayoutOptions {
+  /** Shrine size tiers bought with Focus Coins (max with the study tier). */
+  purchasedTiers?: Partial<Record<BuildingId, number>>;
+  /** Player-placed decorations from the sanctuary store. */
+  decorations?: DecorationPlacement[];
+  /** Unlocked land terrace ids. */
+  unlockedTerraces?: string[];
+}
+
+export function generateWorld(campus: CampusState, options: WorldLayoutOptions = {}): WorldGeometry {
   const byType = new Map<VoxelTextureId, VoxelBlock[]>();
   const solids = new Set<string>();
   const ground = new Map<string, number>();
@@ -451,9 +739,13 @@ export function generateWorld(campus: CampusState): WorldGeometry {
 
   // 1. Buildings first — they register carved columns (decks, door alcoves)
   //    whose terrain top block they replace, so terrain must emit after.
+  const tierFor = (id: BuildingId) => Math.max(
+    campus.buildings[id].tier,
+    Math.min(4, Math.max(1, options.purchasedTiers?.[id] ?? 1)),
+  );
   for (const id of BUILDING_IDS) {
-    if (id === 'pavilion') buildPavilion(campus.buildings[id].tier, byType, solids, lanterns, carveTop);
-    else buildBuilding(id, campus.buildings[id].tier, byType, solids, lanterns, carveTop);
+    if (id === 'pavilion') buildPavilion(tierFor(id), byType, solids, lanterns, carveTop);
+    else buildBuilding(id, tierFor(id), byType, solids, lanterns, carveTop);
   }
 
   // 1b. Milestone expansions — same rule: carved decks register before terrain.
@@ -461,6 +753,11 @@ export function generateWorld(campus: CampusState): WorldGeometry {
   if (expansionOn('sakura')) buildSakuraGarden(byType, solids, lanterns, carveTop);
   if (expansionOn('skybridge')) buildSkyBridge(byType, solids, lanterns);
   if (expansionOn('amphitheater')) buildAmphitheater(byType, solids, lanterns, carveTop);
+  // 1c. Ordered sakura rows, torii gates, plaques, benches and lanterns.
+  buildSanctuaryDressing(byType, solids, lanterns);
+  // 1d. Player-built decorations and unlocked land terraces.
+  buildDecorations(options.decorations ?? [], byType, solids, lanterns, carveTop);
+  buildTerraceSetPieces(options.unlockedTerraces ?? [], byType, solids, lanterns, carveTop);
   const inGardenZone = (x: number, z: number) => Math.hypot(x - SAKURA_GARDEN.x, z - SAKURA_GARDEN.z) < SAKURA_GARDEN.radius + 2;
   const inAmphiZone = (x: number, z: number) => Math.hypot(x - AMPHITHEATER.x, z - AMPHITHEATER.z) < AMPHITHEATER.radius + 2;
 
@@ -471,34 +768,35 @@ export function generateWorld(campus: CampusState): WorldGeometry {
       ground.set(groundKey(x, z), h);
       const underwater = h < WATER_LEVEL + 0.5;
       const nearLake = Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.radius + 3;
-      const inPlaza = Math.abs(x) <= PLAZA_HALF && Math.abs(z) <= PLAZA_HALF;
-      const onPath = pathColumns.has(groundKey(x, z));
+      const pavedCell = isPaved(x, z);
+      const curbCell = isCurb(x, z);
 
       let topT: VoxelTextureId;
-      if (inPlaza || onPath) topT = 'cobble';
-      else if (underwater || nearLake && h <= WATER_LEVEL + 1.5) topT = 'sand';
+      if (pavedCell) topT = 'paving';
+      else if (curbCell) topT = 'curb';
+      else if (underwater || (nearLake && h <= WATER_LEVEL + 1.5)) topT = 'sand';
       else if (h > 4.5) topT = 'stone';
       else topT = 'grass_top';
       if (!carveTop.has(groundKey(x, z))) add(topT, x, h, z);
 
-      // Side fill down to the lowest neighbour - 1 (keeps instance counts sane).
+      // Side fill only where a neighbour really drops away: the flat plateau
+      // needs no hidden sub-layer, which keeps the instance count low.
       let minNeighbor = Infinity;
       for (const [nx, nz] of [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]] as const) {
         minNeighbor = Math.min(minNeighbor, effectiveHeight(nx, nz));
       }
-      const sideBottom = Math.max(0, Math.floor(minNeighbor) - 1);
-      for (let y = h - 1; y >= sideBottom; y -= 1) {
+      for (let y = h - 1; y >= minNeighbor + 1; y -= 1) {
         add(y > h - 3 && !underwater ? 'dirt' : 'stone', x, y, z);
       }
 
-      // 2. Scatter: trees on open grass, torches along plaza paths. Unlocked
-      //      expansion grounds stay clear so cherry trees own the view.
+      // 2. Sparse wild trees on open lawn, small torches clear of the roads.
+      //    Unlocked expansion grounds stay clear so cherry trees own the view.
       const inExpansion = expansionOn('sakura') && inGardenZone(x, z)
         ? true
         : expansionOn('amphitheater') && inAmphiZone(x, z);
-      if (!insideBuildingPad(x, z) && !inPlaza && !underwater && !onPath && topT === 'grass_top' && !inExpansion) {
+      if (!insideBuildingPad(x, z) && !pavedCell && !curbCell && !underwater && !nearLake && topT === 'grass_top' && !inExpansion && !nearRoad(x, z, 3)) {
         const r = hash2(x * 3.7, z * 5.1);
-        if (r > 0.986) {
+        if (r > 0.991) {
           const th = 4 + Math.floor(hash2(x, z) * 2);
           for (let y = 1; y <= th; y += 1) {
             add('log_side', x, h + y, z);
@@ -514,7 +812,7 @@ export function generateWorld(campus: CampusState): WorldGeometry {
               }
             }
           }
-        } else if (r < 0.006 && Math.abs(x) + Math.abs(z) > PLAZA_HALF + 2) {
+        } else if (r < 0.004 && Math.abs(x) + Math.abs(z) > PLAZA_HALF + 6) {
           torches.push({ x, y: h + 1, z });
         }
       }
@@ -558,30 +856,6 @@ export function generateWorld(campus: CampusState): WorldGeometry {
 
   return { byType, solids, ground, torches, lanterns };
 }
-
-// ─── Paths (module-level: computed once, used by terrain + minimap) ──────────
-
-/** Cobble path columns from the plaza edge to each building door (L-shaped). */
-function buildPathSet(): Set<string> {
-  const set = new Set<string>();
-  for (const id of BUILDING_IDS) {
-    const b = BUILDINGS[id];
-    let cx = Math.round(b.door.x);
-    let cz = Math.round(b.door.z);
-    // L-shaped walk to the plaza edge: z first, then x.
-    while (Math.abs(cz) > PLAZA_HALF) {
-      cz -= Math.sign(cz) || 1;
-      set.add(groundKey(cx, cz));
-    }
-    while (Math.abs(cx) > PLAZA_HALF) {
-      cx -= Math.sign(cx) || 1;
-      set.add(groundKey(cx, cz));
-    }
-  }
-  return set;
-}
-
-export const pathColumns = buildPathSet();
 
 /** Height query for the physics solver — pads & plaza included. */
 export function groundHeightAt(world: WorldGeometry, x: number, z: number): number {
@@ -650,28 +924,59 @@ export function findPath(
     x: Math.max(-WORLD_HALF, Math.min(WORLD_HALF, goal.x)),
     z: Math.max(-WORLD_HALF, Math.min(WORLD_HALF, goal.z)),
   };
+  // A water or walled goal can never be reached — bail out before searching.
+  if (!walkable(world, goalClamped.x, goalClamped.z)) return null;
+
+  type HeapNode = { x: number; z: number; g: number; f: number; id: string };
+  const heap: HeapNode[] = [];
+  const push = (n: HeapNode) => {
+    heap.push(n);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heap[p].f <= heap[i].f) break;
+      [heap[p], heap[i]] = [heap[i], heap[p]];
+      i = p;
+    }
+  };
+  const pop = (): HeapNode | undefined => {
+    if (heap.length === 0) return undefined;
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length > 0) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l].f < heap[m].f) m = l;
+        if (r < heap.length && heap[r].f < heap[m].f) m = r;
+        if (m === i) break;
+        [heap[i], heap[m]] = [heap[m], heap[i]];
+        i = m;
+      }
+    }
+    return top;
+  };
 
   const id = (x: number, z: number) => `${x},${z}`;
-  const open = new Map<string, { x: number; z: number; f: number }>();
   const gScore = new Map<string, number>();
   const cameFrom = new Map<string, string>();
   const h = (x: number, z: number) => Math.hypot(x - goalClamped.x, z - goalClamped.z);
 
   const startId = id(start.x, start.z);
   gScore.set(startId, 0);
-  open.set(startId, { x: start.x, z: start.z, f: h(start.x, start.z) });
+  push({ x: start.x, z: start.z, g: 0, f: h(start.x, start.z), id: startId });
 
   let guard = 0;
-  while (open.size > 0 && guard < 20000) {
+  while (heap.length > 0 && guard < 60000) {
     guard += 1;
-    // Pop the lowest-f node (grid is small; a linear scan is fine).
-    let bestId = '';
-    let best = Infinity;
-    let bestNode = { x: 0, z: 0, f: 0 };
-    open.forEach((node, nid) => {
-      if (node.f < best) { best = node.f; bestId = nid; bestNode = node; }
-    });
-    open.delete(bestId);
+    // Pop the lowest-f node (binary heap — stays fast on the 129×129 grid).
+    const bestNode = pop();
+    if (!bestNode) break;
+    const bestId = bestNode.id;
+    if (bestNode.g > (gScore.get(bestId) ?? Infinity)) continue; // stale entry
 
     if (bestNode.x === goalClamped.x && bestNode.z === goalClamped.z) {
       // Reconstruct the cell route, then keep only the turn points: every
@@ -716,7 +1021,7 @@ export function findPath(
         if (nextG < (gScore.get(nid) ?? Infinity)) {
           gScore.set(nid, nextG);
           cameFrom.set(nid, bestId);
-          open.set(nid, { x: nx, z: nz, f: nextG + h(nx, nz) });
+          push({ x: nx, z: nz, g: nextG, f: nextG + h(nx, nz), id: nid });
         }
       }
     }

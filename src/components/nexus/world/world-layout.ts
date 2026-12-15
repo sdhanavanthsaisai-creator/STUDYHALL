@@ -1,12 +1,21 @@
 // ─── Campus layout — one map, three renderers ─────────────────────────────────
 // The voxel world, the minimap and the 2.5D isometric fallback all read these
 // constants, so a building can never appear in two places at once. Coordinates
-// are world blocks: +x east, +z south, origin at the spawn plaza centre. The
-// island spans [-40, 40] on both axes (an 80×80 grid).
+// are world blocks: +x east, +z south, origin at the spawn plaza centre.
+//
+// Sakura Sanctuary plan (129 × 129 island, [-64, 64]):
+//   • a flat plateau out to ±54 with calm coast beyond;
+//   • one wide central plaza (25 × 25) with four 5-block avenues;
+//   • four 3-block branch walkways to the courtyard shrines;
+//   • every shrine sits alone with at least 8 open blocks of lawn around it;
+//   • ordered cherry-blossom rows frame each avenue, set back 2 blocks from
+//     the dark curb (curb → 2-block lawn strip → trunk).
 
 import type { BuildingId } from '@/lib/nexus/campus-evolution';
 
-export const WORLD_HALF = 40; // island spans -40..40
+export const WORLD_HALF = 64; // island spans -64..64 (129 × 129 blocks)
+/** Flat sanctuary plateau half-size; gentle coast falls away beyond it. */
+export const FLAT_BOUND = 54;
 /** Water surface height (block units). Lake floors sit at surface y=1, shores at y=2. */
 export const WATER_LEVEL = 1.25;
 
@@ -30,71 +39,73 @@ export interface BuildingLayout {
   glyph: string;
 }
 
+// Every shrine has ground = 2 and a door that lands exactly on its approach
+// road, so walking from the plaza to any door never needs a jump.
 export const BUILDINGS: Record<BuildingId, BuildingLayout> = {
   tower: {
-    id: 'tower', x: 0, z: -5, w: 7, d: 7, h: 12, ground: 2,
-    door: { x: 0, z: -1 },
+    id: 'tower', x: 0, z: -46, w: 7, d: 7, h: 12, ground: 2,
+    door: { x: 0, z: -42 },
     prompt: 'Pomodoro Clock Tower', glyph: 'T',
   },
   observatory: {
-    id: 'observatory', x: 22, z: -22, w: 9, d: 9, h: 8, ground: 4,
-    door: { x: 22, z: -16.5 },
+    id: 'observatory', x: 26, z: -30, w: 10, d: 10, h: 8, ground: 2,
+    door: { x: 26, z: -24 },
     prompt: 'Analytics Observatory', glyph: 'A',
   },
   sanctum: {
-    id: 'sanctum', x: -22, z: -22, w: 9, d: 8, h: 7, ground: 3,
-    door: { x: -22, z: -17 },
+    id: 'sanctum', x: -24, z: -30, w: 10, d: 9, h: 7, ground: 2,
+    door: { x: -24, z: -25 },
     prompt: 'AI Coach Sanctum', glyph: 'S',
   },
   guildhall: {
-    id: 'guildhall', x: 26, z: 2, w: 10, d: 8, h: 7, ground: 2,
-    door: { x: 20.5, z: 2 },
+    id: 'guildhall', x: 46, z: 0, w: 11, d: 9, h: 7, ground: 2,
+    door: { x: 40, z: 0 },
     prompt: 'Schedule Guildhall', glyph: 'G',
   },
   workshop: {
-    id: 'workshop', x: -26, z: 2, w: 9, d: 9, h: 6, ground: 2,
-    door: { x: -20.5, z: 2 },
+    id: 'workshop', x: -46, z: 0, w: 9, d: 9, h: 6, ground: 2,
+    door: { x: -41, z: 0 },
     prompt: 'Tasks & Habits Workshop', glyph: 'W',
   },
   vault: {
-    id: 'vault', x: -20, z: 20, w: 8, d: 8, h: 6, ground: 2,
-    door: { x: -20, z: 15.5 },
+    id: 'vault', x: 0, z: 46, w: 9, d: 8, h: 6, ground: 2,
+    door: { x: 0, z: 41 },
     prompt: 'Notes Vault', glyph: 'V',
   },
   pavilion: {
-    id: 'pavilion', x: 20, z: 20, w: 11, d: 10, h: 5, ground: 1,
-    door: { x: 20, z: 14.5 },
+    id: 'pavilion', x: 26, z: 30, w: 11, d: 10, h: 5, ground: 2,
+    door: { x: 26, z: 24 },
     prompt: 'Break Hangout Pavilion', glyph: 'P',
   },
   boutique: {
-    id: 'boutique', x: -7, z: 0, w: 5, d: 5, h: 6, ground: 2,
-    door: { x: -4, z: 0 },
+    id: 'boutique', x: -26, z: 14, w: 6, d: 6, h: 6, ground: 2,
+    door: { x: -22, z: 14 },
     prompt: 'Style Boutique', glyph: 'B',
   },
 };
 
 export const BUILDING_IDS = Object.keys(BUILDINGS) as BuildingId[];
 
-/** Spawn plaza: flat cobble square centred on the origin. */
-export const PLAZA_HALF = 9;
+/** Spawn plaza: flat paved square centred on the origin (25 × 25). */
+export const PLAZA_HALF = 12;
 /** Streak monument fire-pit, south side of the plaza. */
-export const MONUMENT = { x: 5, z: 4 };
+export const MONUMENT = { x: 6, z: 5 };
 /** Easter-egg trophy pedestal, west side of the plaza. */
-export const PEDESTAL = { x: -5, z: 4 };
-/** Quick-warp portal pad back to App Mode, south of the plaza (outside it). */
-export const PORTAL = { x: 0, z: 11 };
+export const PEDESTAL = { x: -6, z: 5 };
+/** Quick-warp portal pad back to App Mode, on the plaza's north lawn. */
+export const PORTAL = { x: 10, z: -15 };
 /** Player spawn point — far enough from the portal pad to not warp instantly. */
-export const SPAWN = { x: 0.5, z: 5.5 };
-/** The SE lake the pavilion sits beside (also where fireworks launch). */
-export const LAKE = { x: 30, z: 30, radius: 14 };
+export const SPAWN = { x: 0.5, z: 7 };
+/** The SE lagoon the pavilion sits beside (also where fireworks launch). */
+export const LAKE = { x: 45, z: 38, radius: 9 };
 /** Campus Spirit Tree — blooms (fireflies + lanterns) when a room focuses together. */
-export const SPIRIT_TREE = { x: 6, z: -6 };
+export const SPIRIT_TREE = { x: 7, z: -7 };
 /** Expansion: Sakura Study Garden (5h total focus). */
-export const SAKURA_GARDEN = { x: -12, z: 12, radius: 6 };
+export const SAKURA_GARDEN = { x: -40, z: 22, radius: 7 };
 /** Expansion: Sky-Observatory Bridge (15h) — floating arc to a star platform. */
-export const SKY_BRIDGE = { from: { x: 17, z: -24 }, to: { x: 4, z: -31 }, y: 12, platformY: 15 };
+export const SKY_BRIDGE = { from: { x: 34, z: -38 }, to: { x: 48, z: -48 }, y: 12, platformY: 15 };
 /** Expansion: Starlight Amphitheater (30h) — stage + rising seat arcs. */
-export const AMPHITHEATER = { x: 0, z: -20, radius: 6 };
+export const AMPHITHEATER = { x: -44, z: -26, radius: 6 };
 
 /** Within this many blocks of a door the interact prompt appears. */
 export const INTERACT_RADIUS = 3.2;
@@ -117,6 +128,106 @@ export function nearestBuilding(x: number, z: number): BuildingId | null {
     if (d < bestD) { bestD = d; best = id; }
   }
   return best;
+}
+
+// ─── Road network ─────────────────────────────────────────────────────────────
+// Rectangles are inclusive block columns. Avenues are 5 wide, branch walkways
+// 3 wide. The world generator paves these columns, flags their border as dark
+// curb, and keeps every prop off them.
+
+export interface RoadRect {
+  kind: 'avenue' | 'branch';
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+export const ROADS: RoadRect[] = [
+  // Main avenues — straight from the plaza to the four gate shrines.
+  { kind: 'avenue', x0: -2, x1: 2, z0: -42, z1: -12 }, // north → Clock Tower
+  { kind: 'avenue', x0: -2, x1: 2, z0: 12, z1: 41 }, // south → Notes Vault
+  { kind: 'avenue', x0: 12, x1: 40, z0: -2, z1: 2 }, // east → Guildhall
+  { kind: 'avenue', x0: -40, x1: -12, z0: -2, z1: 2 }, // west → Workshop
+  // Branch walkways — 3 wide, straight to each courtyard door.
+  { kind: 'branch', x0: 25, x1: 27, z0: -24, z1: -2 }, // observatory
+  { kind: 'branch', x0: 25, x1: 27, z0: 2, z1: 24 }, // pavilion
+  { kind: 'branch', x0: -25, x1: -23, z0: -25, z1: -2 }, // sanctum
+  { kind: 'branch', x0: -22, x1: -12, z0: 12, z1: 14 }, // boutique
+];
+
+export function inPlaza(x: number, z: number): boolean {
+  return Math.abs(x) <= PLAZA_HALF && Math.abs(z) <= PLAZA_HALF;
+}
+
+export function inRoad(x: number, z: number): boolean {
+  for (const r of ROADS) {
+    if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return true;
+  }
+  return false;
+}
+
+/** Road or plaza surface (light paving). */
+export function isPaved(x: number, z: number): boolean {
+  return inPlaza(x, z) || inRoad(x, z);
+}
+
+/** A grass column touching a road edge — drawn as clean dark curb stone. */
+export function isCurb(x: number, z: number): boolean {
+  if (isPaved(x, z)) return false;
+  return inRoad(x + 1, z) || inRoad(x - 1, z) || inRoad(x, z + 1) || inRoad(x, z - 1);
+}
+
+/** Ordered sakura tree trunks along the avenue sides (set back 2 from curb). */
+export function sakuraRowPositions(): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  const tryAdd = (x: number, z: number) => {
+    if (isCurb(x, z) || isPaved(x, z) || insideBuildingPad(x, z)) return;
+    const lakeD = Math.hypot(x - LAKE.x, z - LAKE.z);
+    if (lakeD < LAKE.radius + 1.5) return;
+    if (Math.max(Math.abs(x), Math.abs(z)) > FLAT_BOUND - 2) return;
+    const lakeOk = Math.hypot(x - SAKURA_GARDEN.x, z - SAKURA_GARDEN.z) > SAKURA_GARDEN.radius + 1;
+    if (!lakeOk) return;
+    if (Math.hypot(x - SPIRIT_TREE.x, z - SPIRIT_TREE.z) < 5) return;
+    if (Math.hypot(x - PORTAL.x, z - PORTAL.z) < 4) return;
+    out.push({ x, z });
+  };
+  // North and south avenues: rows at x = ±6, every 5 blocks.
+  for (let z = -38; z <= 38; z += 5) {
+    if (Math.abs(z) <= PLAZA_HALF + 1) continue;
+    tryAdd(6, z);
+    tryAdd(-6, z);
+  }
+  // East and west avenues: rows at z = ±6, every 5 blocks (clear of branches).
+  for (let x = -38; x <= 38; x += 5) {
+    if (Math.abs(x) <= PLAZA_HALF + 1) continue;
+    tryAdd(x, 6);
+    tryAdd(x, -6);
+  }
+  return out;
+}
+
+/** Aligned stone lanterns beside the avenues and branch junctions. */
+export function lanternPositions(): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  const tryAdd = (x: number, z: number) => {
+    if (isPaved(x, z) || isCurb(x, z) || insideBuildingPad(x, z)) return;
+    if (Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.radius + 1.5) return;
+    if (Math.hypot(x - SPIRIT_TREE.x, z - SPIRIT_TREE.z) < 5) return;
+    if (Math.hypot(x - PORTAL.x, z - PORTAL.z) < 4) return;
+    if (Math.max(Math.abs(x), Math.abs(z)) > FLAT_BOUND - 2) return;
+    out.push({ x, z });
+  };
+  // Avenue edges, aligned in symmetric pairs on the lawn strip beside the curb.
+  for (const d of [-34, -22, 22, 34]) {
+    tryAdd(4, d);
+    tryAdd(-4, d);
+  }
+  for (const d of [-34, -22, 22, 34]) {
+    tryAdd(d, 4);
+    tryAdd(d, -4);
+  }
+  return out;
 }
 
 // ─── Deterministic terrain ────────────────────────────────────────────────────
@@ -145,31 +256,15 @@ function valueNoise(x: number, z: number): number {
 }
 
 /**
- * Terrain height (noise + features) at a column. Island shape: falls off toward
- * the ring, a gentle hill under the NE observatory, and a basin carved for the
- * SE lake. Flattening of pads and the plaza happens in the world generator's
- * `effectiveHeight`, which blends these values smoothly.
+ * Coastline terrain only. The sanctuary itself is a flat plateau handled by
+ * the world generator, so every road, plaza and shrine sits at the same level.
  */
 export function terrainHeight(x: number, z: number): number {
   const r = Math.sqrt(x * x + z * z);
-  // Island falloff: full land to 34, gone by 40.
-  const falloff = Math.max(0, Math.min(1, (40 - r) / 9));
-  const n = valueNoise(x * 0.08 + 3, z * 0.08 + 7); // 0..1
-  let h = 1.4 + n * 2.6 * falloff + falloff * 0.8;
-
-  // NE hill — the observatory sits above the campus.
-  const neD = dist2(x, z, 22, -22);
-  if (neD < 400) h += (1 - Math.sqrt(neD) / 20) * 2.2;
-
-  // NW rise for the sanctum.
-  const nwD = dist2(x, z, -22, -22);
-  if (nwD < 289) h += (1 - Math.sqrt(nwD) / 17) * 1.2;
-
-  // SE lake basin.
-  const lakeD = Math.sqrt(dist2(x, z, LAKE.x, LAKE.z));
-  if (lakeD < LAKE.radius) h -= (1 - lakeD / LAKE.radius) * 3.2;
-
-  return Math.max(0.4, h);
+  const falloff = Math.max(0, Math.min(1, (WORLD_HALF - r) / 8));
+  const n = valueNoise(x * 0.06 + 3, z * 0.06 + 7); // 0..1
+  // Zero at the rim (open sea), full meadow height on land.
+  return Math.max(0.4, (0.9 + n * 2.4) * falloff + falloff * 0.6);
 }
 
 /** Rounded column height used by physics and meshing (integers, min 1). */
@@ -177,12 +272,12 @@ export function columnHeight(x: number, z: number): number {
   return Math.max(1, Math.round(terrainHeight(x, z)));
 }
 
-/** True when the column is inside a building pad (flattened, no trees). */
+/** True when the column is inside a building pad (flattened, no trees).
+ *  Sized for the largest (Imperial, 12×12) shrine footprint plus a 3-block pad. */
 export function insideBuildingPad(x: number, z: number): boolean {
   for (const id of BUILDING_IDS) {
     const b = BUILDINGS[id];
-    const pad = 3;
-    if (Math.abs(x - b.x) <= b.w / 2 + pad && Math.abs(z - b.z) <= b.d / 2 + pad) return true;
+    if (Math.abs(x - b.x) <= 9 && Math.abs(z - b.z) <= 9) return true;
   }
   return false;
 }
