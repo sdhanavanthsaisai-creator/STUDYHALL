@@ -250,7 +250,7 @@ export default function GameMode() {
   }, [room, onPomodoroSync]);
 
   return (
-    <div className="absolute inset-0 overflow-hidden bg-background">
+    <div className="absolute inset-0 touch-manipulation overflow-hidden overscroll-none select-none bg-background">
       {use3D ? (
         <>
           <VoxelCampus multiplayer={room ? multiplayer : null} />

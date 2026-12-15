@@ -94,7 +94,7 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     const W = canvas.clientWidth;
     const H = canvas.clientHeight;
     canvas.width = W * dpr;
@@ -195,12 +195,12 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
       </div>
 
       {/* Header — same HUD vocabulary as the 3D campus */}
-      <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex items-start justify-between gap-2 px-3">
+      <div className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-20 flex items-start justify-between gap-2 px-3">
         <div className="glass-strong pointer-events-auto flex items-center gap-2 rounded-2xl border border-foreground/12 px-3 py-2">
           <span className="grid h-7 w-7 place-items-center rounded-lg bg-foreground text-[11px] font-black text-background">
             {(profile.name || 'S').slice(0, 1).toUpperCase()}
           </span>
-          <div className="leading-tight">
+          <div className="hidden leading-tight sm:block">
             <p className="text-[11px] font-bold">{profile.name || 'Student'}</p>
             <p className="text-[9px] uppercase tracking-wider text-muted-foreground">
               {reason === 'motion' ? 'Calm mode — 2.5D campus' : '2.5D campus (no WebGL)'}
@@ -221,31 +221,32 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
         <div className="pointer-events-auto flex items-center gap-1.5">
           <button
             onClick={() => setShopOpen(true)}
-            className="glass-strong flex h-9 items-center gap-1.5 rounded-full border border-foreground/12 px-3 text-[11px] font-semibold"
+            className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
             aria-label="Open the Style Boutique"
           >
             <Shirt className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Boutique</span>
           </button>
           <button
             onClick={() => { if (reason === 'motion') setSetting({ workspaceMode: 'app' }); else setSetting({ workspaceMode: 'app' }); }}
-            className="glass-strong flex h-9 items-center gap-1.5 rounded-full border border-foreground/12 px-3 text-[11px] font-semibold"
+            className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
+            aria-label="Switch to App Mode"
           >
-            <Gamepad2 className="h-3.5 w-3.5" /> App Mode
+            <Gamepad2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">App Mode</span>
           </button>
           {reason === 'webgl' && (
             <button
               onClick={() => window.location.reload()}
-              className="glass-strong flex h-9 items-center gap-1.5 rounded-full border border-foreground/12 px-3 text-[11px] font-semibold"
+              className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
               aria-label="Retry the 3D campus"
             >
-              <Boxes className="h-3.5 w-3.5" /> Retry 3D
+              <Boxes className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Retry 3D</span>
             </button>
           )}
         </div>
       </div>
 
       {/* Pomodoro clock (top centre) */}
-      <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
+      <div className="pointer-events-none absolute left-1/2 top-[calc(env(safe-area-inset-top,0px)+4.5rem)] z-20 -translate-x-1/2 md:top-3">
         <button
           onClick={() => open('tower')}
           className="island-shell pointer-events-auto flex h-10 items-center gap-2 rounded-full border border-foreground/12 px-4"
@@ -260,7 +261,7 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
       </div>
 
       {/* Building launcher rail (bottom) */}
-      <div className="absolute inset-x-0 bottom-3 z-20 mx-auto flex max-w-3xl snap-x gap-2 overflow-x-auto px-3 pb-1">
+      <div className="absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] z-20 mx-auto flex max-w-3xl snap-x gap-2 overflow-x-auto overscroll-contain px-3 pb-1">
         {buildingButtons.map((b) => (
           <button
             key={b.id}
@@ -293,16 +294,16 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
             role="dialog"
             aria-modal="true"
           >
-            <header className="flex items-center gap-3 border-b border-foreground/10 px-4 py-3 md:px-6">
+            <header className="flex items-center gap-3 border-b border-foreground/10 px-4 py-3 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] md:px-6 md:pt-3">
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-sm font-black tracking-tight">{meta.prompt}</h2>
                 <p className="hidden truncate text-xs text-muted-foreground sm:block">From the isometric campus</p>
               </div>
-              <Button size="sm" variant="outline" className="rounded-full" onClick={() => setOpenBuilding(null)}>
+              <Button size="sm" variant="outline" className="h-11 rounded-full sm:h-9" onClick={() => setOpenBuilding(null)}>
                 <X className="h-3.5 w-3.5" /> Exit <span className="kbd ml-1">Esc</span>
               </Button>
             </header>
-            <div className="slim-scroll min-h-0 flex-1 overflow-y-auto p-4 pb-24 md:p-6">
+            <div className="slim-scroll min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] md:p-6">
               <div className="mx-auto w-full max-w-6xl">
                 {openBuilding === 'observatory' && <AnalyticsModule />}
                 {openBuilding === 'guildhall' && <TimetableModule />}

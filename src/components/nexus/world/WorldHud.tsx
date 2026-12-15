@@ -264,30 +264,30 @@ function TowerPanel({ multiplayer, isHost }: { multiplayer: StudyRoomApi | null;
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
         {pomo.phase === 'idle' ? (
-          <Button size="sm" className="h-8 rounded-full px-3 text-xs" onClick={start}>
+          <Button size="sm" className="h-11 rounded-full px-3 text-xs sm:h-9" onClick={start}>
             <Play className="h-3.5 w-3.5" /> Start focus ({pomo.lengths.focus}m)
           </Button>
         ) : paused ? (
-          <Button size="sm" variant="secondary" className="h-8 rounded-full px-3 text-xs" onClick={resume}>
+          <Button size="sm" variant="secondary" className="h-11 rounded-full px-3 text-xs sm:h-9" onClick={resume}>
             <Play className="h-3.5 w-3.5" /> Resume
           </Button>
         ) : (
-          <Button size="sm" variant="secondary" className="h-8 rounded-full px-3 text-xs" onClick={pause}>
+          <Button size="sm" variant="secondary" className="h-11 rounded-full px-3 text-xs sm:h-9" onClick={pause}>
             <Pause className="h-3.5 w-3.5" /> Pause
           </Button>
         )}
         {pomo.phase === 'focus' && (
-          <Button size="sm" variant="outline" className="h-8 rounded-full px-3 text-xs" onClick={toBreak}>
+          <Button size="sm" variant="outline" className="h-11 rounded-full px-3 text-xs sm:h-9" onClick={toBreak}>
             <SkipForward className="h-3.5 w-3.5" /> Break
           </Button>
         )}
         {pomo.phase !== 'idle' && (
-          <Button size="sm" variant="outline" className="h-8 rounded-full px-3 text-xs" onClick={stop}>
+          <Button size="sm" variant="outline" className="h-11 rounded-full px-3 text-xs sm:h-9" onClick={stop}>
             <Square className="h-3.5 w-3.5" /> Stop
           </Button>
         )}
         <Button
-          size="sm" variant="outline" className="h-8 rounded-full px-3 text-xs"
+          size="sm" variant="outline" className="h-11 rounded-full px-3 text-xs sm:h-9"
           onClick={() => {
             clickTone('glass');
             window.dispatchEvent(new CustomEvent('nexus:ai-station', { detail: { station: 'clocktower' } }));
@@ -308,7 +308,7 @@ function TowerPanel({ multiplayer, isHost }: { multiplayer: StudyRoomApi | null;
 
 function Select({ value, onChange, options, label }: { value: string; onChange: (v: string) => void; options: [string, string][]; label: string }) {
   return (
-    <label className="glass-chip ml-auto flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] text-muted-foreground">
+    <label className="glass-chip ml-auto flex items-center gap-1.5 rounded-full px-2.5 py-2 text-[11px] text-muted-foreground sm:py-1">
       <span className="sr-only">{label}</span>
       <select
         value={value}
@@ -361,7 +361,7 @@ function ModuleOverlay() {
         aria-modal="true"
         aria-label={meta.title}
       >
-        <header className="flex items-center gap-3 border-b border-foreground/10 px-4 py-3 md:px-6">
+        <header className="flex items-center gap-3 border-b border-foreground/10 px-4 py-3 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] md:px-6 md:pt-3">
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-sm font-black tracking-tight">{meta.title}</h2>
             <p className="hidden truncate text-xs text-muted-foreground sm:block">{meta.blurb}</p>
@@ -372,7 +372,7 @@ function ModuleOverlay() {
                 <button
                   key={tab}
                   onClick={() => setWorkshopTab(tab)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-semibold capitalize transition-colors ${workshopTab === tab ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}
+                  className={`min-h-11 rounded-full px-3.5 py-1 text-[11px] font-semibold capitalize transition-colors sm:min-h-0 ${workshopTab === tab ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground'}`}
                 >
                   {tab}
                 </button>
@@ -390,11 +390,11 @@ function ModuleOverlay() {
               <Sparkles className="h-3.5 w-3.5" /> Ask the {STATIONS[meta.station].short}
             </Button>
           )}
-          <Button size="sm" variant="outline" className="shrink-0 rounded-full" onClick={() => setOpenBuilding(null)}>
-            <X className="h-3.5 w-3.5" /> Exit to Campus <span className="kbd ml-1">Esc</span>
+          <Button size="sm" variant="outline" className="h-11 shrink-0 rounded-full sm:h-9" onClick={() => setOpenBuilding(null)}>
+            <X className="h-3.5 w-3.5" /> Exit to Campus <span className="kbd ml-1 hidden sm:inline">Esc</span>
           </Button>
         </header>
-        <div className="slim-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-24 md:p-6">
+        <div className="slim-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] md:p-6">
           <div className="mx-auto w-full max-w-6xl">
             {openBuilding === 'observatory' && <AnalyticsModule />}
             {openBuilding === 'guildhall' && <TimetableModule />}
@@ -463,7 +463,7 @@ function HangoutDrawer({ multiplayer }: { multiplayer: StudyRoomApi | null }) {
         initial={motionLevel === 'off' ? false : { opacity: 0, y: 40 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 300, damping: 32 }}
-        className="glass-strong pointer-events-auto fixed inset-x-2 bottom-2 z-40 flex max-h-[52dvh] flex-col rounded-3xl border border-foreground/12 p-4 shadow-2xl sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[24rem]"
+        className="glass-strong pointer-events-auto fixed inset-x-2 bottom-[calc(env(safe-area-inset-bottom,0px)+0.5rem)] z-40 flex max-h-[52dvh] flex-col rounded-3xl border border-foreground/12 p-4 shadow-2xl sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[24rem]"
         role="dialog"
         aria-label="Break hangout"
       >
@@ -473,7 +473,7 @@ function HangoutDrawer({ multiplayer }: { multiplayer: StudyRoomApi | null }) {
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${isBreak ? 'bg-emerald-500/15 text-emerald-400' : 'bg-foreground/10 text-muted-foreground'}`}>
             {isBreak ? `Break · ${Math.ceil(pomoRemainingMs(pomo, Date.now()) / 60000)}m left` : 'Waiting for break'}
           </span>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setHangoutOpen(false)} aria-label="Close hangout">
+          <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-9 sm:w-9" onClick={() => setHangoutOpen(false)} aria-label="Close hangout">
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -487,7 +487,7 @@ function HangoutDrawer({ multiplayer }: { multiplayer: StudyRoomApi | null }) {
                 <button
                   key={s.title}
                   onClick={() => { setSong(i); setLine(0); multiplayer?.broadcastHangout({ kind: 'lyric', value: `${i}:0` }); }}
-                  className={`rounded-full px-2 py-0.5 text-[10px] ${song === i ? 'bg-foreground text-background' : 'bg-foreground/10 text-muted-foreground'}`}
+                  className={`rounded-full px-2.5 py-2 text-[10px] sm:py-0.5 ${song === i ? 'bg-foreground text-background' : 'bg-foreground/10 text-muted-foreground'}`}
                   aria-label={`Queue ${s.title}`}
                 >
                   {i + 1}
@@ -513,7 +513,7 @@ function HangoutDrawer({ multiplayer }: { multiplayer: StudyRoomApi | null }) {
         {/* Reactions + input */}
         <div className="flex items-center gap-1.5 pt-2">
           {['🔥', '👏', '🎵', '✨'].map((emoji) => (
-            <button key={emoji} onClick={() => react(emoji)} className="glass-chip h-8 w-8 rounded-full text-sm" aria-label={`React ${emoji}`}>
+            <button key={emoji} onClick={() => react(emoji)} className="glass-chip h-11 w-11 rounded-full text-sm sm:h-8 sm:w-8" aria-label={`React ${emoji}`}>
               {emoji}
             </button>
           ))}
@@ -522,10 +522,10 @@ function HangoutDrawer({ multiplayer }: { multiplayer: StudyRoomApi | null }) {
             onChange={(e) => setDraft(e.target.value.slice(0, 160))}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } }}
             placeholder="Chat with the room…"
-            className="h-8 flex-1 rounded-full text-xs"
+            className="h-11 flex-1 rounded-full text-xs sm:h-8"
             maxLength={160}
           />
-          <Button size="icon" className="h-8 w-8 shrink-0 rounded-full" onClick={send} aria-label="Send message">
+          <Button size="icon" className="h-11 w-11 shrink-0 rounded-full sm:h-8 sm:w-8" onClick={send} aria-label="Send message">
             <Send className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -579,7 +579,7 @@ function InviteModal({ room, onLeaveRoom }: { room: StudyRoom | null; onLeaveRoo
         <div className="flex items-center gap-2 pb-3">
           <Users className="h-4 w-4 text-primary" aria-hidden="true" />
           <h3 className="flex-1 text-sm font-black tracking-tight">Study with friends</h3>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setInviteOpen(false)} aria-label="Close invite dialog">
+          <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-9 sm:w-9" onClick={() => setInviteOpen(false)} aria-label="Close invite dialog">
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -603,7 +603,7 @@ function InviteModal({ room, onLeaveRoom }: { room: StudyRoom | null; onLeaveRoo
               {copied ? 'Link copied' : 'Copy invite link'}
             </Button>
             <Button
-              variant="outline" className="w-full rounded-full"
+              variant="outline" className="h-11 w-full rounded-full sm:h-10"
               onClick={() => { setRoomCode(null); onLeaveRoom(); }}
             >
               <LogOut className="h-4 w-4" /> Leave room (back to solo)
@@ -611,7 +611,7 @@ function InviteModal({ room, onLeaveRoom }: { room: StudyRoom | null; onLeaveRoo
           </div>
         ) : (
           <div className="space-y-3">
-            <Button className="w-full rounded-full" onClick={create} disabled={busy}>
+            <Button className="h-11 w-full rounded-full sm:h-10" onClick={create} disabled={busy}>
               {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               Create a study room
             </Button>
@@ -623,10 +623,10 @@ function InviteModal({ room, onLeaveRoom }: { room: StudyRoom | null; onLeaveRoo
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="NEX-402"
-                className="h-10 flex-1 rounded-full text-center font-mono tracking-widest"
+                className="h-11 flex-1 rounded-full text-center font-mono tracking-widest sm:h-10"
                 maxLength={7}
               />
-              <Button className="h-10 rounded-full px-4" onClick={join} disabled={busy || joinCode.trim().length < 4}>
+              <Button className="h-11 rounded-full px-4 sm:h-10" onClick={join} disabled={busy || joinCode.trim().length < 4}>
                 Join
               </Button>
             </div>
@@ -671,7 +671,7 @@ function Thumbstick() {
     <div
       ref={baseRef}
       data-hud
-      className="glass-strong pointer-events-auto fixed bottom-5 left-4 z-30 grid h-[7rem] w-[7rem] touch-none place-items-center rounded-full border border-foreground/15 md:hidden"
+      className="glass-strong pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] left-[calc(env(safe-area-inset-left,0px)+1rem)] z-30 hidden h-[7rem] w-[7rem] touch-none select-none place-items-center rounded-full border border-foreground/15 max-md:grid pointer-coarse:grid"
       onPointerDown={(e) => {
         activeId.current = e.pointerId;
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -820,7 +820,7 @@ export default function WorldHud({
     <>
       {/* Photo mode: everything hides except the exit chip. */}
       {photoMode && (
-        <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 -translate-x-1/2">
+        <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] left-1/2 z-40 -translate-x-1/2">
           <button
             onClick={() => { setHudHidden(false); clickTone('wood'); }}
             className="glass-strong pointer-events-auto flex items-center gap-1.5 rounded-full border border-foreground/12 px-3.5 py-1.5 text-[11px] font-semibold"
@@ -833,7 +833,7 @@ export default function WorldHud({
 
       {!photoMode && (<>
       {/* Top-left: avatar + prompt + streak + coins */}
-      <div className="pointer-events-none fixed left-3 top-3 z-30 flex items-start gap-2 max-sm:top-[calc(env(safe-area-inset-top,0px)+0.6rem)]">
+      <div className="pointer-events-none fixed left-[calc(env(safe-area-inset-left,0px)+0.75rem)] top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex items-start gap-2 md:left-3 md:top-3">
         <div className="glass-strong pointer-events-auto flex items-center gap-2 rounded-2xl border border-foreground/12 px-2.5 py-1.5">
           <span className="grid h-7 w-7 place-items-center rounded-lg bg-foreground text-[11px] font-black text-background">
             {(profile.name || 'S').slice(0, 1).toUpperCase()}
@@ -865,7 +865,7 @@ export default function WorldHud({
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="glass-strong pointer-events-none fixed left-1/2 top-[4.2rem] z-30 -translate-x-1/2 rounded-full border border-foreground/12 px-3.5 py-1.5 text-center"
+            className="glass-strong pointer-events-none fixed left-1/2 top-[4.2rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-full border border-foreground/12 px-3.5 py-1.5 text-center max-sm:top-[calc(env(safe-area-inset-top,0px)+7.2rem)]"
           >
             <p className="text-xs font-semibold">{nearMeta.prompt}</p>
             <p className="text-[10px] text-muted-foreground">
@@ -876,7 +876,7 @@ export default function WorldHud({
       </AnimatePresence>
 
       {/* Top-center: World Pomodoro pill */}
-      <div className="pointer-events-none fixed left-1/2 top-3 z-30 -translate-x-1/2 max-sm:top-[calc(env(safe-area-inset-top,0px)+0.6rem)]">
+      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 -translate-x-1/2 md:top-3 max-sm:top-[calc(env(safe-area-inset-top,0px)+3.75rem)]">
         <button
           onClick={() => { setTowerOpen((v) => !v); clickTone('wood'); }}
           className={`island-shell pointer-events-auto flex h-10 items-center gap-2 rounded-full border px-4 ${isBreak ? 'border-orange-400/40' : 'border-foreground/12'}`}
@@ -896,11 +896,11 @@ export default function WorldHud({
       </div>
 
       {/* Top-right: minimap + pills */}
-      <div className="pointer-events-none fixed right-3 top-3 z-30 flex flex-col items-end gap-2 max-sm:top-[calc(env(safe-area-inset-top,0px)+0.6rem)]">
+      <div className="pointer-events-none fixed right-[calc(env(safe-area-inset-right,0px)+0.75rem)] top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex flex-col items-end gap-2 md:right-3 md:top-3">
         <div className="pointer-events-auto flex items-center gap-1.5">
           <button
             onClick={() => { setShopOpen(true); clickTone('wood'); }}
-            className="glass-strong flex h-9 items-center gap-1.5 rounded-full border border-foreground/12 px-3 text-[11px] font-semibold"
+            className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
             aria-label="Open the Style Boutique"
           >
             <Shirt className="h-3.5 w-3.5" />
@@ -908,7 +908,7 @@ export default function WorldHud({
           </button>
           <button
             onClick={() => { setInviteOpen(true); }}
-            className="glass-strong flex h-9 items-center gap-1.5 rounded-full border border-foreground/12 px-3 text-[11px] font-semibold"
+            className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
             aria-label="Invite friends to a study room"
           >
             <Users className="h-3.5 w-3.5" />
@@ -916,7 +916,7 @@ export default function WorldHud({
           </button>
           <button
             onClick={() => setSetting({ workspaceMode: 'app' })}
-            className="glass-strong flex h-9 items-center gap-1.5 rounded-full border border-foreground/12 px-3 text-[11px] font-semibold"
+            className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
             aria-label="Switch to App Mode"
           >
             <Gamepad2 className="h-3.5 w-3.5" />
@@ -925,7 +925,7 @@ export default function WorldHud({
           </button>
           {/* Multi-angle cinema camera pills (C cycles, V flips first/third). */}
           <div
-            className="glass-strong flex items-center gap-0.5 rounded-full border border-foreground/12 p-0.5"
+            className="glass-strong hidden items-center gap-0.5 rounded-full border border-foreground/12 p-0.5 md:flex"
             role="group"
             aria-label="Camera modes"
           >
@@ -933,7 +933,7 @@ export default function WorldHud({
               <button
                 key={m}
                 onClick={() => { setCamera(m); clickTone('wood'); }}
-                className={`grid h-8 w-8 place-items-center rounded-full transition-colors ${cameraMode === m ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}`}
+                className={`grid h-11 w-11 place-items-center rounded-full transition-colors ${cameraMode === m ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}`}
                 aria-pressed={cameraMode === m}
                 aria-label={`${CAMERA_LABELS[m]} camera`}
                 title={`${CAMERA_LABELS[m]} camera`}
@@ -950,7 +950,14 @@ export default function WorldHud({
 
       {/* Mobile controls */}
       <Thumbstick />
-      <div className="pointer-events-none fixed bottom-5 right-4 z-30 flex flex-col items-end gap-2 md:hidden">
+      <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] right-[calc(env(safe-area-inset-right,0px)+1rem)] z-30 hidden flex-col items-end gap-2 max-md:flex pointer-coarse:flex">
+        <button
+          onClick={() => { cycleCamera(); clickTone('wood'); }}
+          className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15"
+          aria-label={`Cycle camera (${CAMERA_LABELS[cameraMode]})`}
+        >
+          {CAMERA_ICONS[cameraMode]}
+        </button>
         <button
           onClick={() => { inputBus.jump = true; }}
           className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15 text-xs font-bold"
@@ -970,7 +977,7 @@ export default function WorldHud({
       </div>
 
       {/* Desktop hints */}
-      <div className="pointer-events-none fixed bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-2.5 rounded-full bg-foreground/[0.06] px-3.5 py-1.5 text-[10px] text-muted-foreground md:flex">
+      <div className="pointer-events-none fixed bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-2.5 rounded-full bg-foreground/[0.06] px-3.5 py-1.5 text-[10px] text-muted-foreground pointer-fine:md:flex">
         <span><b className="text-foreground">WASD</b> move</span>
         <span><b className="text-foreground">drag</b> look</span>
         <span><b className="text-foreground">Space</b> jump</span>

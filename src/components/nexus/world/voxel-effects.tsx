@@ -15,6 +15,12 @@ import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LAKE, MONUMENT, BUILDINGS, SPIRIT_TREE } from './world-layout';
+import { worldDeviceProfile } from './device-profile';
+
+/** Scale a particle count for this device (phones run at half). */
+function scaled(n: number, min: number): number {
+  return Math.max(min, Math.round(n * worldDeviceProfile().particleScale));
+}
 
 // ─── Shared pool ──────────────────────────────────────────────────────────────
 
@@ -54,7 +60,7 @@ function writePool(pool: Pool): void {
 // ─── Streak flame (module state + module functions) ───────────────────────────
 
 let flameState: Pool | null = null;
-const flame = (): Pool => (flameState ??= makePool(90));
+const flame = (): Pool => (flameState ??= makePool(scaled(90, 40)));
 
 /** Advance + upload the monument flame; heights ride the streak level. */
 function stepFlame(dt: number, level: number, geo?: THREE.BufferGeometry): void {
@@ -90,7 +96,7 @@ function stepFlame(dt: number, level: number, geo?: THREE.BufferGeometry): void 
 let burstState: Pool | null = null;
 let burstCursor = 0;
 let nextBurstAt = 0;
-const bursts = (): Pool => (burstState ??= makePool(260));
+const bursts = (): Pool => (burstState ??= makePool(scaled(260, 120)));
 
 const FIREWORK_COLORS: [number, number, number][] = [
   [1, 0.55, 0.2], [1, 0.8, 0.35], [0.55, 0.85, 1], [0.5, 1, 0.75], [1, 0.5, 0.75], [0.85, 0.65, 1],
@@ -123,7 +129,7 @@ function stepBursts(dt: number, active: boolean, elapsed: number, geo?: THREE.Bu
       LAKE.x + (Math.random() - 0.5) * 16,
       12 + Math.random() * 5,
       LAKE.z + (Math.random() - 0.5) * 12,
-      46, 6.5,
+      scaled(46, 20), 6.5,
     );
   }
   const pool = bursts();
@@ -203,7 +209,7 @@ if (typeof window !== 'undefined') {
     if (detail.color === 'gold') color = [1, 0.85, 0.3];
     else if (detail.color === 'green') color = [0.5, 1, 0.7];
     else if (detail.kind === 'hangout') color = [Math.random(), 0.8, 1];
-    spawnBurst(target.x + 0.5, 6, target.z + 0.5, 36, 4.2, color);
+    spawnBurst(target.x + 0.5, 6, target.z + 0.5, scaled(36, 16), 4.2, color);
   });
 
   // Tier-up / expansion celebration: golden voxel rain over the whole plaza.
@@ -214,17 +220,17 @@ if (typeof window !== 'undefined') {
         (Math.random() - 0.5) * 16,
         10 + Math.random() * 4,
         (Math.random() - 0.5) * 16,
-        40, 6.2, gold,
+        scaled(40, 18), 6.2, gold,
       );
     }
-    spawnBurst(SPIRIT_TREE.x + 0.5, 7, SPIRIT_TREE.z + 0.5, 60, 5.5, [1, 0.92, 0.55]);
+    spawnBurst(SPIRIT_TREE.x + 0.5, 7, SPIRIT_TREE.z + 0.5, scaled(60, 24), 5.5, [1, 0.92, 0.55]);
   });
 }
 
 // ─── Spirit-tree fireflies (orbiting glow while a room focuses together) ──────
 
 let fireflyState: { positions: Float32Array; phases: number[] } | null = null;
-const FIREFLY_COUNT = 42;
+const FIREFLY_COUNT = scaled(42, 16);
 
 function fireflies(): { positions: Float32Array; phases: number[] } {
   if (!fireflyState) {

@@ -7,7 +7,7 @@
 // capped at 1.5, rendering paused whenever an overlay is open or the tab hides.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { deriveCampusState } from '@/lib/nexus/campus-evolution';
 import type { CampusState } from '@/lib/nexus/campus-evolution';
@@ -26,6 +26,39 @@ import { inputBus, resetInput } from './input-bus';
 import { useWorldUI, type WorldUIState } from './world-store';
 import type { StudyRoomApi } from '@/lib/nexus/world-multiplayer';
 import { BUILDINGS } from './world-layout';
+import { worldDeviceProfile } from './device-profile';
+
+/**
+ * Adaptive resolution: watch the real frame rate for two seconds and step the
+ * pixel ratio down on slow phones (never below 0.75) or back up when there is
+ * headroom (never above the device cap). Keeps the campus playable on weak
+ * GPUs without a settings toggle.
+ */
+function AdaptiveQuality({ maxDpr }: { maxDpr: number }) {
+  const sample = useRef({ time: 0, frames: 0, cooldown: 3 });
+  useFrame((state, rawDt) => {
+    const s = sample.current;
+    const dt = Math.min(rawDt, 0.25);
+    s.time += dt;
+    s.frames += 1;
+    s.cooldown = Math.max(0, s.cooldown - dt);
+    if (s.time < 2) return;
+    const fps = s.frames / s.time;
+    s.time = 0;
+    s.frames = 0;
+    if (s.cooldown > 0) return;
+    const cur = state.viewport.dpr;
+    if (fps < 38 && cur > 0.76) {
+      state.setDpr(Math.max(0.75, cur - 0.25));
+      s.cooldown = 4;
+    } else if (fps > 56 && cur < maxDpr - 0.01) {
+      state.setDpr(Math.min(maxDpr, cur + 0.25));
+      s.cooldown = 6;
+    }
+  });
+  return null;
+}
+
 
 export type { WorldUIState };
 
@@ -65,6 +98,7 @@ function cachedWorld(key: string, campus: CampusState): WorldGeometry {
 
 export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi | null }) {
   const { world, campus } = useCampusWorld();
+  const device = useMemo(() => worldDeviceProfile(), []);
   const setNearBuilding = useWorldUI((s) => s.setNearBuilding);
   const markWebglFailed = useWorldUI((s) => s.markWebglFailed);
   const setSetting = useNexus((s) => s.setSetting);
@@ -133,33 +167,47 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
   }, [overlayOpen]);
 
   // Look-drag on the canvas (mouse + touch). The thumbstick is a DOM sibling,
-  // so its pointer events never reach this handler. Wheel feeds the camera
-  // rig's iso/orbit zoom.
-  const dragging = useRef(false);
+  // so its pointer events never reach this handler. Only the first active
+  // pointer turns the camera: a second thumb on the glass must not hijack it.
+  // Wheel feeds the camera rig's iso/orbit zoom.
+  const activePointer = useRef<number | null>(null);
   const lastPX = useRef(0);
   const lastPY = useRef(0);
   const canvasHandlers = useMemo(() => ({
     onPointerDown: (e: React.PointerEvent) => {
       if ((e.target as HTMLElement).closest('[data-hud]')) return;
-      dragging.current = true;
+      if (activePointer.current !== null && activePointer.current !== e.pointerId) return;
+      activePointer.current = e.pointerId;
       lastPX.current = e.clientX;
       lastPY.current = e.clientY;
       (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     },
     onPointerMove: (e: React.PointerEvent) => {
-      if (!dragging.current) return;
+      if (activePointer.current !== e.pointerId) return;
       inputBus.lookDX += e.clientX - lastPX.current;
       inputBus.lookDY += e.clientY - lastPY.current;
       lastPX.current = e.clientX;
       lastPY.current = e.clientY;
     },
-    onPointerUp: () => { dragging.current = false; },
-    onPointerCancel: () => { dragging.current = false; },
+    onPointerUp: (e: React.PointerEvent) => {
+      if (activePointer.current !== e.pointerId) return;
+      activePointer.current = null;
+    },
+    onPointerCancel: (e: React.PointerEvent) => {
+      if (activePointer.current !== e.pointerId) return;
+      activePointer.current = null;
+    },
     onWheel: (e: React.WheelEvent) => {
       e.preventDefault();
       inputBus.wheelDelta += e.deltaY;
     },
   }), []);
+
+  // Leaving Game Mode (or unmounting) must not leave keys, jump or a drag stuck.
+  useEffect(() => () => {
+    activePointer.current = null;
+    resetInput();
+  }, []);
 
   const frameloop: 'always' | 'never' = overlayOpen || hidden ? 'never' : 'always';
 
@@ -178,7 +226,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
       onContextMenu={(e) => e.preventDefault()}
     >
       <Canvas
-        dpr={[1, 1.5]}
+        dpr={[1, device.dpr]}
         camera={{ fov: 62, near: 0.1, far: 160, position: [4, 8, 14] }}
         gl={{ antialias: false, powerPreference: 'high-performance' }}
         frameloop={frameloop}
@@ -202,6 +250,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
       >
         <CampusSky phase={pomoPhase} />
         <CampusLights flameLevel={campus.streakFlameLevel} />
+        <AdaptiveQuality maxDpr={device.dpr} />
         <CameraRig world={world} />
         <WorldBlocks world={world} />
         <Water />
