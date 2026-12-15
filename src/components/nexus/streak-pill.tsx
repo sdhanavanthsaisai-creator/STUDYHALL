@@ -38,8 +38,9 @@ export default function StreakPill({
   count: number;
   todayMinutes: number;
   variant?: 'primary' | 'mirror';
-  /** Opens the streak bubble. Without it the chip is a plain, non-focusable chip. */
-  onOpen?: () => void;
+  /** Opens the streak bubble on the chip that was tapped. Without it the chip
+      is a plain, non-focusable chip. */
+  onOpen?: (chip: HTMLButtonElement) => void;
   expanded?: boolean;
 }) {
   const mode = useEffectiveMotion();
@@ -73,9 +74,10 @@ export default function StreakPill({
     <motion.button
       type="button"
       data-flair={flair === 'none' ? undefined : flair}
+      data-streak-trigger=""
       className="glass-chip relative flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-foreground transition-shadow duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 data-[flair]:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
       title={`Current study streak · ${Math.round(progress * 100)}% of today's 30-minute goal`}
-      onClick={onOpen}
+      onClick={(event) => onOpen?.(event.currentTarget)}
       tabIndex={onOpen ? 0 : -1}
       aria-haspopup={onOpen ? 'dialog' : undefined}
       aria-expanded={onOpen ? Boolean(expanded) : undefined}

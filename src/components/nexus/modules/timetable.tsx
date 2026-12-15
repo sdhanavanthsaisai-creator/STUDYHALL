@@ -169,6 +169,7 @@ export default function TimetableModule() {
         />
         <KpiCard
           icon={Clock}
+          flip
           label="Contact hours"
           value={`${Math.round((weeklyMinutes / 60) * 10) / 10}h`}
           sub={`Grid ${settings.dayStart}–${settings.dayEnd} · ${settings.slotMinutes} min slots`}

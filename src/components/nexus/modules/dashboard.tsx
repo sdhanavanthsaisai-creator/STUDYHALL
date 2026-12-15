@@ -27,6 +27,7 @@ import {
 import { NAV_ICONS } from '../nav-icons';
 import StartHere from '../start-here';
 import StreakPill from '../streak-pill';
+import { useStreakUI } from '@/lib/nexus/streak-ui';
 import { RollingNumber } from '../motion/rolling-number';
 import { Reveal } from '../motion/reveal';
 import {
@@ -108,11 +109,7 @@ export default function DashboardModule() {
     };
   }, []);
 
-  const themeRaw = useChartTheme();
-  const theme = useMemo(
-    () => themeRaw,
-    [themeRaw.dark, themeRaw.text, themeRaw.subtext, themeRaw.split, themeRaw.bg, themeRaw.tooltipBg],
-  );
+  const theme = useChartTheme();
 
   // ── date labels (client-only component tree, safe to read clock) ──
   const now = new Date();
@@ -142,6 +139,8 @@ export default function DashboardModule() {
   const habitScore = pct(habitsDone, activeHabits.length);
 
   const streak = useMemo(() => computeStreak(dailyLogs), [dailyLogs]);
+  const streakOpen = useStreakUI((s) => s.open);
+  const toggleStreak = useStreakUI((s) => s.toggleFrom);
 
   const codingMinWeek = useMemo(() => {
     const ids = new Set(subjects.filter((s) => s.category === 'coding').map((s) => s.id));
@@ -384,8 +383,17 @@ export default function DashboardModule() {
         <div>
           <div className="flex items-center gap-2">
             <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-muted-foreground">{dateLabel}</p>
-            {/* Mirrors the top-bar tick: number and ring only, no second burst. */}
-            <StreakPill variant="mirror" count={streak.current} todayMinutes={todayMin} />
+            {/* Mirrors the top-bar tick: number and ring only, no second burst,
+                and opens the one shared streak bubble. */}
+            <span className="pointer-events-auto">
+              <StreakPill
+                variant="mirror"
+                count={streak.current}
+                todayMinutes={todayMin}
+                onOpen={toggleStreak}
+                expanded={streakOpen}
+              />
+            </span>
           </div>
           <h2 className="text-gradient mt-1.5 text-2xl font-black tracking-tight md:text-4xl">
             {greeting}, {profile.name}
@@ -420,6 +428,7 @@ export default function DashboardModule() {
         <Reveal index={0}>
           <KpiCard
             icon={Clock}
+            flip
             label="Today's study"
             value={minutesToHM(todayMin)}
             sub={`${todayPct}% of ${profile.dailyTargetHours}h target`}
@@ -432,6 +441,7 @@ export default function DashboardModule() {
         <Reveal index={1}>
           <KpiCard
             icon={CalendarDays}
+            flip
             label="Last 7 days"
             value={minutesToHM(weekMin)}
             sub={`Avg ${minutesToHM(Math.round(weekMin / 7))}/day`}
@@ -558,7 +568,7 @@ export default function DashboardModule() {
       {focusTasks.length === 0 ? (
         <EmptyState icon={Coffee} title="Nothing urgent — enjoy the calm" hint="No overdue or high-priority tasks right now." />
       ) : (
-        <div className="slim-scroll max-h-96 space-y-1.5 overflow-y-auto pr-1">
+        <div className="slim-scroll max-h-96 space-y-1.5 overflow-y-auto overflow-x-clip pr-1">
           {focusTasks.map((t) => {
             const overdue = !!t.dueDate && t.dueDate < today;
             return (
@@ -708,7 +718,7 @@ export default function DashboardModule() {
       {upcoming.length === 0 ? (
         <EmptyState icon={CalendarDays} title="No deadlines in the next 14 days" hint="Exams, assignments and task due dates will appear here." />
       ) : (
-        <div className="slim-scroll max-h-96 space-y-1.5 overflow-y-auto pr-1">
+        <div className="slim-scroll max-h-96 space-y-1.5 overflow-y-auto overflow-x-clip pr-1">
           {upcoming.map((item) => (
             <button
               key={item.id}

@@ -391,7 +391,8 @@ html[data-theme='riso'] {
   --popover: #fff9f0;
   --popover-foreground: #16110f;
   --primary: #ff4a2e;
-  --primary-foreground: #fff9f0;
+  /* Riso ink on the orange: cream label was 3.2:1, ink is 5.5:1. */
+  --primary-foreground: #16110f;
   --secondary: rgba(43, 70, 201, 0.08);
   --secondary-foreground: #2b46c9;
   --muted: rgba(22, 17, 15, 0.05);
@@ -410,7 +411,7 @@ html[data-theme='riso'] {
   --sidebar: #efe8dc;
   --sidebar-foreground: #16110f;
   --sidebar-primary: #ff4a2e;
-  --sidebar-primary-foreground: #fff9f0;
+  --sidebar-primary-foreground: #16110f;
   --sidebar-accent: rgba(255, 74, 46, 0.1);
   --sidebar-accent-foreground: #16110f;
   --sidebar-border: rgba(22, 17, 15, 0.14);
@@ -594,7 +595,8 @@ html[data-theme='clay'] {
   --secondary: rgba(43, 33, 24, 0.06);
   --secondary-foreground: #2b2118;
   --muted: rgba(43, 33, 24, 0.05);
-  --muted-foreground: rgba(43, 33, 24, 0.62);
+  /* 0.66 alpha keeps muted text at 4.5:1 on both clay stocks. */
+  --muted-foreground: rgba(43, 33, 24, 0.66);
   --accent: rgba(43, 33, 24, 0.08);
   --accent-foreground: #2b2118;
   --destructive: #8a2b1e;
@@ -656,7 +658,8 @@ html[data-theme='comic'] {
   --card-foreground: #141210;
   --popover: #fdf8ef;
   --popover-foreground: #141210;
-  --primary: #e23636;
+  /* A step darker than the old #e23636, so the cream label reaches 4.55:1. */
+  --primary: #d92e2e;
   --primary-foreground: #fff8f2;
   --secondary: rgba(11, 108, 240, 0.1);
   --secondary-foreground: #0b5fd0;
@@ -675,7 +678,7 @@ html[data-theme='comic'] {
   --chart-5: rgba(11, 108, 240, 0.45);
   --sidebar: #ece2d3;
   --sidebar-foreground: #141210;
-  --sidebar-primary: #e23636;
+  --sidebar-primary: #d92e2e;
   --sidebar-primary-foreground: #fff8f2;
   --sidebar-accent: rgba(226, 54, 54, 0.1);
   --sidebar-accent-foreground: #141210;
@@ -940,6 +943,92 @@ html[data-motion='off'] *::after {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
+   2b. Cursor shapes
+
+   `system` draws nothing here: the platform arrow stays. `crosshair` and `cell`
+   are CSS keywords over the whole surface, with the hand and text carets kept
+   on the things that need them. `large`, `dot` and `ring` hide the arrow and
+   place a follower element at the pointer instead — only on a fine pointer, so
+   a touch screen never loses the pointer it cannot see.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+html[data-cursor='crosshair'] { cursor: crosshair; }
+html[data-cursor='cell'] { cursor: cell; }
+html[data-cursor='crosshair'] *,
+html[data-cursor='cell'] * {
+  cursor: inherit;
+}
+html[data-cursor='crosshair'] :is(a, button, [role='button'], summary, select, label[for]),
+html[data-cursor='cell'] :is(a, button, [role='button'], summary, select, label[for]) {
+  cursor: pointer;
+}
+html[data-cursor='crosshair'] :is(input, textarea, [contenteditable='true']),
+html[data-cursor='cell'] :is(input, textarea, [contenteditable='true']) {
+  cursor: text;
+}
+html[data-cursor='crosshair'] :disabled,
+html[data-cursor='cell'] :disabled {
+  cursor: not-allowed;
+}
+
+.nxs-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: 999px;
+  background: #fff;
+  /* Difference keeps one colour legible on all sixteen moods. */
+  mix-blend-mode: difference;
+  /* No transition of any kind: a cursor that fades in or eases its size reads
+     as lag, and it must land on the size the moment the style changes. */
+  --nxs-anchor: translate(-50%, -50%);
+  transform: translate3d(var(--nxs-cursor-x, 0px), var(--nxs-cursor-y, 0px), 0) var(--nxs-anchor);
+}
+.nxs-cursor[data-on='1'] { opacity: 1; }
+
+html[data-cursor='dot'] .nxs-cursor { width: 10px; height: 10px; }
+html[data-cursor='ring'] .nxs-cursor {
+  width: 22px;
+  height: 22px;
+  background: transparent;
+  border: 2px solid #fff;
+}
+
+/* Large: a plain arrow for eyes that lose the small one. It sits on the point
+   by its tip, not its middle. White with a dark outline reads on every mood, so
+   it does not use the difference blend the dot relies on. */
+html[data-cursor='large'] .nxs-cursor {
+  /* `none` is only a whole-transform value, so the anchor gets a zero shift. */
+  --nxs-anchor: translate(0, 0);
+  width: 20px;
+  height: 26px;
+  border-radius: 0;
+  mix-blend-mode: normal;
+  clip-path: polygon(0 0, 0 22px, 5px 17px, 8px 26px, 12px 24px, 9px 15px, 16px 15px);
+  filter: drop-shadow(0 0 2px #000);
+}
+
+html[data-cursor='dot'] .nxs-cursor[data-down='1'] { width: 6px; height: 6px; }
+html[data-cursor='ring'] .nxs-cursor[data-down='1'] { width: 14px; height: 14px; }
+
+/* The arrow hides only while the follower is drawing. `data-cursor-live` is set
+   by that component after its listeners are on, so a blocked script, a browser
+   without `matchMedia` or a coarse pointer keeps a visible pointer. */
+@media (pointer: fine) {
+  html[data-cursor='large'][data-cursor-live='1'],
+  html[data-cursor='large'][data-cursor-live='1'] *,
+  html[data-cursor='dot'][data-cursor-live='1'],
+  html[data-cursor='dot'][data-cursor-live='1'] *,
+  html[data-cursor='ring'][data-cursor-live='1'],
+  html[data-cursor='ring'][data-cursor-live='1'] * {
+    cursor: none;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
    3. Press effects
    ───────────────────────────────────────────────────────────────────────────── */
 
@@ -985,9 +1074,10 @@ html[data-motion='off'] *::after {
 @keyframes nxs-press-spin { to { transform: rotate(180deg); } }
 @keyframes nxs-press-blink { 50% { outline-color: transparent; } }
 
-@keyframes nxs-press-layer {
-  0% { opacity: 0.55; transform: scale(0.2); }
-  100% { opacity: 0; transform: scale(2.4); }
+@keyframes nxs-press-fill {
+  0% { opacity: 0.6; background-size: 0% 0%; }
+  70% { opacity: 0.32; }
+  100% { opacity: 0; background-size: 260% 260%; }
 }
 @keyframes nxs-press-band {
   0% { opacity: 0; transform: translateX(-140%); }
@@ -1018,52 +1108,50 @@ html[data-motion='off'] *::after {
 [data-press='blink']:active { outline: 2px solid currentColor; animation: nxs-press-blink 260ms steps(2, end); }
 [data-press='tick']:active { animation: nxs-press-dip 90ms ease-out; }
 
-[data-press='spin']:active > svg,
-[data-press='spin']:active > svg:first-child {
+/* Only the glyph turns. A button can hold more than one SVG (a badge, a dot),
+   and turning the first one used to rotate the wrong shape. */
+[data-press='spin']:active > .lucide {
   animation: nxs-press-spin 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Layer effects: a pseudo-element anchored at the tap point. */
+
+
+/* Layer effects: one fill that grows from the tap point.
+   It fills the button box instead of a 12–120 px circle that used to grow past
+   the edges and paint over the tile next door. Size and opacity are paint-only,
+   so nothing reflows and no `overflow: hidden` is needed on the button (several
+   buttons hold badges and rings that must stay visible). */
 [data-press='ripple']::before,
 [data-press='ink']::before,
 [data-press='bloom']::before {
   content: '';
   position: absolute;
-  top: var(--press-y, 50%);
-  left: var(--press-x, 50%);
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
-  border-radius: 999px;
+  inset: 0;
+  border-radius: inherit;
+  background-repeat: no-repeat;
+  background-position: var(--press-x, 50%) var(--press-y, 50%);
+  background-size: 0 0;
   opacity: 0;
+  pointer-events: none;
   z-index: -1;
 }
 [data-press='ripple']::before {
-  background: currentColor;
-  opacity: 0;
-}
-[data-press='ripple']:active::before {
-  animation: nxs-press-layer 420ms ease-out;
+  background-image: radial-gradient(circle, currentColor 55%, transparent 72%);
 }
 [data-press='ink']::before {
-  width: 22px;
-  height: 22px;
-  margin: -11px 0 0 -11px;
-  background: color-mix(in oklab, currentColor 45%, transparent);
-}
-[data-press='ink']:active::before {
-  animation: nxs-press-layer 360ms ease-out;
+  background-image: radial-gradient(circle, color-mix(in oklab, currentColor 45%, transparent) 42%, transparent 70%);
 }
 [data-press='bloom']::before {
-  width: 120px;
-  height: 120px;
-  margin: -60px 0 0 -60px;
-  background: radial-gradient(circle, color-mix(in oklab, currentColor 28%, transparent), transparent 68%);
+  background-image: radial-gradient(circle, color-mix(in oklab, currentColor 28%, transparent), transparent 68%);
+}
+[data-press='ripple']:active::before {
+  animation: nxs-press-fill 420ms ease-out;
+}
+[data-press='ink']:active::before {
+  animation: nxs-press-fill 360ms ease-out;
 }
 [data-press='bloom']:active::before {
-  opacity: 0.9;
-  transform: scale(1);
-  animation: nxs-press-layer 380ms ease-out;
+  animation: nxs-press-fill 380ms ease-out;
 }
 
 /* Ring / band / rule effects */
@@ -1220,5 +1308,52 @@ html[data-motion='calm'] .nxs-dial-breathe {
   .nxs-pop,
   .nxs-dial-breathe {
     animation: none !important;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   3. Clock and calendar flip
+
+   A clock or calendar mark turns once on its own Y axis: the face rotates 180°
+   and the glyph counter-rotates, so the mark faces the reader again when the
+   flip ends. Only `transform` moves, the wrapper keeps the icon's exact size,
+   and a tap on a phone gets the same flip through `data-flip`.
+   ───────────────────────────────────────────────────────────────────────────── */
+.nxs-flip {
+  display: inline-flex;
+  perspective: 160px;
+  transform-style: preserve-3d;
+}
+.nxs-flip-face {
+  display: inline-flex;
+  transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nxs-flip-face > svg {
+  transform-style: preserve-3d;
+  transition: transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nxs-flip:hover .nxs-flip-face,
+.nxs-flip[data-flip='on'] .nxs-flip-face {
+  transform: rotateY(180deg);
+}
+.nxs-flip:hover .nxs-flip-face > svg,
+.nxs-flip[data-flip='on'] .nxs-flip-face > svg {
+  transform: rotateY(180deg);
+}
+
+/* Calm and off keep the mark still: a 3D turn is the heaviest thing on a card. */
+html[data-motion='calm'] .nxs-flip-face,
+html[data-motion='calm'] .nxs-flip-face > svg,
+html[data-motion='off'] .nxs-flip-face,
+html[data-motion='off'] .nxs-flip-face > svg {
+  transition: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nxs-flip-face,
+  .nxs-flip-face > svg {
+    transition: none !important;
+    transform: none !important;
   }
 }

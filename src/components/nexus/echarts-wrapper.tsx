@@ -1,44 +1,47 @@
 'use client';
 
 import * as echarts from 'echarts';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNexus } from '@/lib/nexus/store';
+import { cn } from '@/lib/utils';
+import { chartTheme, type ChartThemeInfo } from '@/lib/nexus/chart-theme';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
-import { chartPalette } from '@/lib/nexus/constants';
+export type { ChartThemeInfo };
 
-export interface ChartThemeInfo {
-  dark: boolean;
-  text: string;
-  subtext: string;
-  split: string;
-  bg: string;
-  tooltipBg: string;
-  palette: string[];
-}
-
-/** Roboto® RB/25 — canvas-safe monochrome series ramp (ECharts cannot resolve CSS vars). */
-const AXIS_TEXT_DARK = '#c9c9c9';
-const AXIS_TEXT_LIGHT = 'rgba(0,0,0,0.56)';
-
-/** Theme-aware colors for chart options. */
+/**
+ * Theme-aware colours for chart options.
+ *
+ * `chartTheme` answers light or dark from the mood list. On top of that, the
+ * real card stock is read from the document once the theme has painted, so a
+ * tinted mood (cream, navy, graphite) gets its own chart surface instead of a
+ * guessed black or white. Canvas cannot resolve a `var()`, hence the literal.
+ */
 export function useChartTheme(): ChartThemeInfo {
   const theme = useNexus((s) => s.settings.theme);
-  const dark = theme !== 'light';
-  return {
-    dark,
-    text: dark ? AXIS_TEXT_DARK : AXIS_TEXT_LIGHT,
-    subtext: dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.45)',
-    split: dark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.10)',
-    bg: dark ? '#0a0a0c' : '#ffffff',
-    tooltipBg: dark ? 'rgba(8,8,10,0.95)' : 'rgba(255,255,255,0.97)',
-    palette: chartPalette(dark),
-  };
+  const [surface, setSurface] = useState<string | null>(null);
+
+  useEffect(() => {
+    // A microtask runs after the whole commit, so the root element already
+    // carries the new `data-theme` when the card colour is read.
+    queueMicrotask(() => {
+      const card = getComputedStyle(document.documentElement).getPropertyValue('--card').trim();
+      setSurface(card || null);
+    });
+  }, [theme]);
+
+  // Memoised by value: every chart uses this object in its own `useMemo` deps,
+  // so a new identity on each render would rebuild every chart option.
+  return useMemo(() => {
+    const base = chartTheme(theme);
+    return surface ? { ...base, bg: surface } : base;
+  }, [theme, surface]);
 }
 
 export function baseTooltip(theme: ChartThemeInfo) {
   return {
-    backgroundColor: theme.tooltipBg,
-    borderColor: theme.dark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.12)',
+    backgroundColor: theme.bg,
+    borderColor: theme.split,
     textStyle: { color: theme.text, fontSize: 12 },
     extraCssText: 'backdrop-filter: blur(8px); border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,0.35);',
   };
@@ -54,6 +57,13 @@ export interface EChartProps {
 
 /** Thin, resilient ECharts wrapper with auto-resize + dispose. */
 export function EChart({ option, height = 280, className, onClick }: EChartProps) {
+  // Charts animate every series by default, and each tab switch mounts them
+  // again. Only `full` gets that motion: `calm`, `off` and a reduced-motion
+  // phone (which reads as `off`) draw the data at rest. `animationDurationUpdate`
+  // also drives the dataZoom glide, so a zero there makes the slider jump to
+  // the new window instead of sliding to it.
+  const motion = useEffectiveMotion();
+  const animate = motion === 'full';
   const ref = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const clickRef = useRef(onClick);
@@ -103,8 +113,22 @@ export function EChart({ option, height = 280, className, onClick }: EChartProps
   }, []);
 
   useEffect(() => {
-    chartRef.current?.setOption(option, true);
-  }, [option]);
+    chartRef.current?.setOption(
+      animate
+        ? option
+        : {
+            ...option,
+            animation: false,
+            animationDuration: 0,
+            animationDurationUpdate: 0,
+            animationEasingUpdate: 'linear',
+          },
+      true,
+    );
+  }, [option, animate]);
 
-  return <div ref={ref} className={className} style={{ width: '100%', height, ...(!className && {}) }} aria-hidden="true" />;
+  // `nxs-chart` caps the canvas: ECharts writes an inline pixel width on it, and
+  // after the window narrows that stale width used to widen the whole card and
+  // give the pane a horizontal scrollbar.
+  return <div ref={ref} className={cn('nxs-chart', className)} style={{ width: '100%', height }} aria-hidden="true" />;
 }

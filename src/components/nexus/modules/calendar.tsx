@@ -170,6 +170,7 @@ export default function CalendarModule() {
     <div className="space-y-5">
       <ModuleHeader
         icon={CalendarDays}
+        flip
         title={moduleMeta('calendar').label}
         subtitle={moduleMeta('calendar').blurb}
         actions={

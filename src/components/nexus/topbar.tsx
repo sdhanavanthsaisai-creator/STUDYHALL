@@ -10,7 +10,7 @@ import { motion } from 'framer-motion';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import type { ThemeId } from '@/lib/nexus/types';
 import { moduleMeta } from '@/lib/nexus/constants';
-import { revealThemeSwitch } from '@/lib/nexus/themes';
+import { revealThemeSwitch, themeById } from '@/lib/nexus/themes';
 import { todayKey, fmtDayFull, isOverdue, computeStreak, dayTotalMinutes } from '@/lib/nexus/utils';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -22,20 +22,27 @@ import StreakPopover from './streak-popover';
 import StreakAnnouncer from './motion/streak-announcer';
 import { ModeSwitcherPill } from './ModeSwitcher';
 
-const THEME_OPTIONS: { id: ThemeId; label: string; icon: LucideIcon; isNew?: boolean }[] = [
-  { id: 'comic', label: 'Comic Hero', icon: Zap, isNew: true },
-  { id: 'hud', label: 'Holo HUD', icon: Radar, isNew: true },
-  { id: 'dark', label: 'Obsidian Cyber Glass', icon: Moon },
-  { id: 'light', label: 'Frost Light', icon: Sun },
-  { id: 'oled', label: 'OLED Void', icon: MonitorSmartphone },
-  { id: 'cyberpunk', label: 'Graphite Fog', icon: Palette },
+/**
+ * The six quick moods this menu offers. Names, order and the "New" tag all
+ * come from THEMES, so a mood is renamed or released in one place.
+ */
+const QUICK_THEMES: { id: ThemeId; icon: LucideIcon }[] = [
+  { id: 'comic', icon: Zap },
+  { id: 'hud', icon: Radar },
+  { id: 'dark', icon: Moon },
+  { id: 'light', icon: Sun },
+  { id: 'oled', icon: MonitorSmartphone },
+  { id: 'cyberpunk', icon: Palette },
 ];
+
+const THEME_OPTIONS = QUICK_THEMES.map(({ id, icon }) => ({ ...themeById(id), icon }));
 
 type Notification = { id: string; title: string; detail: string; tone: 'danger' | 'warning' | 'info'; module: string };
 
 export default function Topbar() {
   const profile = useNexus((s) => s.profile);
   const theme = useNexus((s) => s.settings.theme);
+  const ActiveThemeIcon = THEME_OPTIONS.find((t) => t.id === theme)?.icon;
   const setSetting = useNexus((s) => s.setSetting);
   const tasks = useNexus((s) => s.tasks);
   const exams = useNexus((s) => s.exams);
@@ -193,10 +200,7 @@ export default function Topbar() {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="hidden shrink-0 xl:inline-flex" aria-label="Switch theme">
-              {THEME_OPTIONS.find((t) => t.id === theme)?.icon && (() => {
-                const I = THEME_OPTIONS.find((t) => t.id === theme)!.icon;
-                return <I className="h-4.5 w-4.5" aria-hidden="true" />;
-              })()}
+              {ActiveThemeIcon && <ActiveThemeIcon className="h-4.5 w-4.5" aria-hidden="true" />}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="glass-strong">

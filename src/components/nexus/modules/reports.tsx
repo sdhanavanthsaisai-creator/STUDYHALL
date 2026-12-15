@@ -44,7 +44,9 @@ function ReportRow({ label, value, right }: { label: string; value: ReactNode; r
     <TableRow className="border-border/50">
       <TableCell className="py-2 pl-0 text-xs text-muted-foreground">{label}</TableCell>
       <TableCell className="py-2 text-right font-mono text-sm font-semibold tabular-nums">{value}</TableCell>
-      <TableCell className="py-2 pr-0 text-right font-mono text-[11px]">{right}</TableCell>
+      {/* This column wraps instead of forcing the table wider than a phone
+          card, which used to cut the last characters and show a scrollbar. */}
+      <TableCell className="whitespace-normal py-2 pr-0 text-right font-mono text-[11px]">{right}</TableCell>
     </TableRow>
   );
 }

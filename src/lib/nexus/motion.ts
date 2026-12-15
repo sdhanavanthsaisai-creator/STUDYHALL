@@ -140,12 +140,22 @@ export type RadiusScale = (typeof RADIUS_SCALES)[number];
 export const GLASS_LEVELS = ['off', 'low', 'full'] as const;
 export type GlassLevel = (typeof GLASS_LEVELS)[number];
 
+/**
+ * Pointer shapes. `system` keeps the arrow the operating system draws; `large`
+ * draws a bigger arrow for eyes that lose the small one; the rest are a CSS
+ * keyword or an app-drawn follower.
+ */
+export const CURSOR_STYLES = ['system', 'large', 'crosshair', 'cell', 'dot', 'ring'] as const;
+export type CursorStyle = (typeof CURSOR_STYLES)[number];
+
 /** The "Feel" levers, and the value each one takes when nothing is stored. */
 export interface FeelSettings {
   density: Density;
   radius: RadiusScale;
   glass: GlassLevel;
   motion: MotionLevel;
+  /** Pointer shape for the whole app. */
+  cursor: CursorStyle;
   /** The press effect used by every button; `auto` gives each label its own. */
   press: PressStyle;
   pressSounds: boolean;
@@ -157,6 +167,7 @@ export const FEEL_DEFAULTS: FeelSettings = {
   radius: 'soft',
   glass: 'full',
   motion: 'full',
+  cursor: 'system',
   press: 'auto',
   pressSounds: false,
   haptics: true,
@@ -179,6 +190,7 @@ export function withFeelDefaults<T extends Partial<FeelSettings>>(settings: T): 
     radius: oneOf(settings.radius, RADIUS_SCALES) ?? FEEL_DEFAULTS.radius,
     glass: oneOf(settings.glass, GLASS_LEVELS) ?? FEEL_DEFAULTS.glass,
     motion: oneOf(settings.motion, MOTION_LEVELS) ?? FEEL_DEFAULTS.motion,
+    cursor: oneOf(settings.cursor, CURSOR_STYLES) ?? FEEL_DEFAULTS.cursor,
     press: oneOf(settings.press, PRESS_STYLES) ?? FEEL_DEFAULTS.press,
     pressSounds: typeof settings.pressSounds === 'boolean' ? settings.pressSounds : FEEL_DEFAULTS.pressSounds,
     haptics: typeof settings.haptics === 'boolean' ? settings.haptics : FEEL_DEFAULTS.haptics,

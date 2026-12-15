@@ -74,12 +74,12 @@ export default function AnalyticsModule() {
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <KpiCard
-          icon={Clock} label="Total Focus" tone="cyan"
+          icon={Clock} flip label="Total Focus" tone="cyan"
           value={minutesToHM(kpi.totalMinutes)}
           sub={`${kpi.activeDays} active of ${win.days.length} days`}
         />
         <KpiCard
-          icon={Timer} label="Sessions" tone="violet"
+          icon={Timer} flip label="Sessions" tone="violet"
           value={kpi.sessionCount} sub="in selected range"
         />
         <KpiCard

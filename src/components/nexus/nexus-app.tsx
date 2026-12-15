@@ -36,6 +36,7 @@ import SettingsModule from './modules/settings';
 import PopupHost from './popup-host';
 import WhatsNew from './whats-new';
 import MotionDirector from './motion-director';
+import CursorFollower from './motion/cursor-follower';
 import StreakProvider from './streak-provider';
 import EasterEggHost from './easter-egg';
 import { SupporterHubHost } from './donate-dialog';
@@ -93,8 +94,8 @@ export default function NexusApp() {
   const glass = useNexus((s) => s.settings.glass);
   const workspaceMode = useNexus((s) => s.settings.workspaceMode);
   const setSetting = useNexus((s) => s.setSetting);
+  const cursor = useNexus((s) => s.settings.cursor);
   const active = useUI((s) => s.activeModule);
-  const setActiveModule = useUI((s) => s.setActiveModule);
   const setPaletteOpen = useUI((s) => s.setPaletteOpen);
   const motionLevel = useEffectiveMotion();
 
@@ -109,7 +110,8 @@ export default function NexusApp() {
     root.dataset.density = density;
     root.dataset.radius = radius;
     root.dataset.glass = glass;
-  }, [density, radius, glass]);
+    root.dataset.cursor = cursor;
+  }, [density, radius, glass, cursor]);
 
   // Every module starts at the top — landing mid-page after switching tabs was
   // disorienting, worse on a laptop where the wheel had already scrolled far.
@@ -265,6 +267,7 @@ export default function NexusApp() {
       <PopupHost />
       <DynamicIsland />
       <MotionDirector />
+      <CursorFollower />
       <StreakProvider />
       <EasterEggHost />
       <SupporterHubHost />

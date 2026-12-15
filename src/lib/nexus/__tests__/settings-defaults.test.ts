@@ -1,13 +1,26 @@
 import { describe, expect, test } from 'bun:test';
 import { createEmptySnapshot, snapshotForCloud } from '@/lib/supabase';
 import { buildSeed } from '@/lib/nexus/seed';
-import { FEEL_DEFAULTS, withFeelDefaults } from '@/lib/nexus/motion';
+import { FEEL_DEFAULTS, withFeelDefaults, type FeelSettings } from '@/lib/nexus/motion';
+
+/** Only the Feel levers, so a test never fails over an unrelated setting. */
+const feelOf = (settings: FeelSettings) => ({
+  density: settings.density,
+  radius: settings.radius,
+  glass: settings.glass,
+  motion: settings.motion,
+  cursor: settings.cursor,
+  press: settings.press,
+  pressSounds: settings.pressSounds,
+  haptics: settings.haptics,
+});
 
 const FEEL = {
   density: 'comfy',
   radius: 'soft',
   glass: 'full',
   motion: 'full',
+  cursor: 'system',
   press: 'auto',
   pressSounds: false,
   haptics: true,
@@ -27,15 +40,7 @@ describe('feel defaults', () => {
     const snapshot = createEmptySnapshot();
     expect(snapshot.subjects).toEqual([]);
     expect(snapshot.tasks).toEqual([]);
-    expect({
-      density: snapshot.settings.density,
-      radius: snapshot.settings.radius,
-      glass: snapshot.settings.glass,
-      motion: snapshot.settings.motion,
-      press: snapshot.settings.press,
-      pressSounds: snapshot.settings.pressSounds,
-      haptics: snapshot.settings.haptics,
-    }).toEqual(FEEL);
+    expect(feelOf(snapshot.settings)).toEqual(FEEL);
   });
 
   test('first-run seed carries the defaults', () => {
@@ -74,21 +79,14 @@ describe('feel defaults', () => {
     const merged = withFeelDefaults(oldCloudSettings);
     expect(merged.theme).toBe('light');
     expect(merged.popupMood).toBe('calm');
-    expect({
-      density: merged.density,
-      radius: merged.radius,
-      glass: merged.glass,
-      motion: merged.motion,
-      press: merged.press,
-      pressSounds: merged.pressSounds,
-      haptics: merged.haptics,
-    }).toEqual(FEEL);
+    expect(feelOf(merged)).toEqual(FEEL);
   });
 
   test('a stored value that is not a known level falls back', () => {
-    const merged = withFeelDefaults({ density: 'comfy', motion: 'undefined', press: 'wobble' } as never);
+    const merged = withFeelDefaults({ density: 'comfy', motion: 'undefined', press: 'wobble', cursor: 'sparkle' } as never);
     expect(merged.motion).toBe('full');
     expect(merged.press).toBe('auto');
+    expect(merged.cursor).toBe('system');
     expect(merged.density).toBe('comfy');
   });
 

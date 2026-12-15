@@ -21,7 +21,7 @@ interface Action { id: string; label: string; icon: LucideIcon; run: () => void;
 
 const THEMES_UI: { id: ThemeId; label: string; icon: LucideIcon }[] = THEMES.map((t) => ({
   id: t.id,
-  label: t.isNew ? `${t.label} (new)` : t.label,
+  label: t.label,
   icon: t.dark ? Moon : Sun,
 }));
 

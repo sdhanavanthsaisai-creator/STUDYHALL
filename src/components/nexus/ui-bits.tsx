@@ -13,15 +13,28 @@ import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { MODULE_NAV } from '@/lib/nexus/constants';
 import { eggForModule } from '@/lib/nexus/easter-eggs';
 import { useEggTaps } from './easter-egg';
+import FlipIcon from './motion/flip-icon';
+
+/** A module or KPI mark, turning once when `flip` is set (clock, calendar). */
+function IconMark({ icon: Icon, size, flip }: {
+  icon: ComponentType<LucideProps>;
+  size: string;
+  flip?: boolean;
+}) {
+  const glyph = <Icon className={size} aria-hidden="true" />;
+  return flip ? <FlipIcon>{glyph}</FlipIcon> : glyph;
+}
 
 // ─── Module header ────────────────────────────────────────────────────────────
 export function ModuleHeader({
-  icon: Icon, title, subtitle, actions,
+  icon: Icon, title, subtitle, actions, flip,
 }: {
   icon?: ComponentType<LucideProps>;
   title: string;
   subtitle?: string;
   actions?: ReactNode;
+  /** Clock and calendar modules flip their mark on hover and tap. */
+  flip?: boolean;
 }) {
   // The page logo is also a secret: five quick taps open the module's egg.
   const moduleId = MODULE_NAV.find((m) => m.label === title)?.id;
@@ -36,7 +49,7 @@ export function ModuleHeader({
             aria-label={`${title} logo`}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary glow-soft transition-transform duration-150 active:scale-95"
           >
-            <Icon className="h-5 w-5" aria-hidden="true" />
+            <IconMark icon={Icon} size="h-5 w-5" flip={flip} />
           </button>
         )}
         <div>
@@ -61,7 +74,7 @@ const TONES: Record<string, { text: string; bg: string; ring: string }> = {
 };
 
 export function KpiCard({
-  icon: Icon, label, value, sub, tone = 'cyan', progress, onNavigate, navigateLabel,
+  icon: Icon, label, value, sub, tone = 'cyan', progress, onNavigate, navigateLabel, flip,
 }: {
   icon?: ComponentType<LucideProps>;
   label: string;
@@ -72,6 +85,8 @@ export function KpiCard({
   /** When set the whole card becomes a navigation control. */
   onNavigate?: () => void;
   navigateLabel?: string;
+  /** Clock and calendar marks flip on hover and tap. */
+  flip?: boolean;
 }) {
   const t = TONES[tone] ?? TONES.cyan;
   const body = (
@@ -86,7 +101,7 @@ export function KpiCard({
               onNavigate && 'group-hover:scale-105 group-hover:ring-1 group-hover:ring-foreground/20',
             )}
           >
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            <IconMark icon={Icon} size="h-3.5 w-3.5" flip={flip} />
           </span>
         )}
       </div>

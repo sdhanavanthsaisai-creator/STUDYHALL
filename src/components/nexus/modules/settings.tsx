@@ -8,8 +8,8 @@ import {
 import { toast } from 'sonner';
 import type { Settings, Subject, SubjectCategory } from '@/lib/nexus/types';
 import { THEMES, revealThemeSwitch } from '@/lib/nexus/themes';
-import type { Density, GlassLevel, MotionLevel, PressStyle, RadiusScale } from '@/lib/nexus/motion';
-import { PRESS_PRESETS } from '@/lib/nexus/motion';
+import type { CursorStyle, Density, GlassLevel, MotionLevel, PressStyle, RadiusScale } from '@/lib/nexus/motion';
+import { CURSOR_STYLES, PRESS_PRESETS } from '@/lib/nexus/motion';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { CATEGORY_META, INK_VARS, moduleMeta } from '@/lib/nexus/constants';
 import { clamp } from '@/lib/nexus/utils';
@@ -57,6 +57,16 @@ const MOTION_OPTIONS: { id: MotionLevel; label: string }[] = [
   { id: 'calm', label: 'Calm' },
   { id: 'off', label: 'Off' },
 ];
+const CURSOR_LABELS: Record<CursorStyle, string> = {
+  system: 'System',
+  large: 'Large',
+  crosshair: 'Crosshair',
+  cell: 'Cell',
+  dot: 'Dot',
+  ring: 'Ring',
+};
+/* Built from the catalogue, so a new style cannot be left out of the row. */
+const CURSOR_OPTIONS = CURSOR_STYLES.map((id) => ({ id, label: CURSOR_LABELS[id] }));
 
 function CardShell({ icon: Icon, title, hint, children, className }: {
   icon: typeof User;
@@ -163,21 +173,37 @@ function AppearanceCard() {
                 : 'border-border/60 hover:border-primary/30',
             )}
           >
-            {/* A miniature of the mood: stock, ink bar, secondary rule. */}
+            {/* A live miniature of the mood, drawn from the three colours it
+                declares: a title rail, a card with two lines of text, and a
+                primary button. Same stock each student gets once they pick. */}
             <span
-              className="flex h-12 flex-col justify-between overflow-hidden rounded-lg border p-2"
+              className="flex h-16 flex-col gap-1 overflow-hidden rounded-lg border p-1.5"
               style={{ backgroundColor: t.swatches[0], borderColor: t.swatches[2] }}
               aria-hidden="true"
             >
-              <span className="block h-1.5 w-8 rounded-full" style={{ backgroundColor: t.swatches[1], opacity: 0.85 }} />
-              <span className="block h-1.5 w-11 rounded-full" style={{ backgroundColor: t.swatches[2] }} />
+              <span className="flex items-center gap-1">
+                <span className="block h-1 w-1 rounded-full" style={{ backgroundColor: t.swatches[1] }} />
+                <span className="block h-1 flex-1 rounded-full" style={{ backgroundColor: t.swatches[1], opacity: 0.35 }} />
+              </span>
+              <span
+                className="flex flex-1 flex-col justify-center gap-1 rounded-md border px-1.5"
+                style={{
+                  backgroundColor: `color-mix(in oklab, ${t.swatches[0]} 88%, ${t.swatches[1]})`,
+                  borderColor: t.swatches[2],
+                }}
+              >
+                <span className="block h-1 w-10 rounded-full" style={{ backgroundColor: t.swatches[1] }} />
+                <span className="block h-1 w-7 rounded-full" style={{ backgroundColor: t.swatches[2], opacity: 0.8 }} />
+              </span>
+              <span className="flex items-center justify-between">
+                <span className="block h-2 w-9 rounded-full" style={{ backgroundColor: t.swatches[1] }} />
+                <span className="block h-2 w-2 rounded-full" style={{ backgroundColor: t.swatches[2] }} />
+              </span>
             </span>
             <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium leading-tight">
               {t.label}
               {t.isNew && (
-                <span className="rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary-foreground">
-                  New
-                </span>
+                <Badge variant="secondary" className="px-1.5 py-0 text-[9px] uppercase tracking-wide">New</Badge>
               )}
             </p>
             <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">{t.blurb}</p>
@@ -233,7 +259,7 @@ function LeverRow<T extends string>({
 function FeelCard() {
   const settings = useNexus((s) => s.settings);
   const setSetting = useNexus((s) => s.setSetting);
-  const { density, radius, glass, motion } = settings;
+  const { density, radius, glass, motion, cursor } = settings;
   const pressDef = PRESS_PRESETS.find((p) => p.id === settings.press) ?? null;
 
   return (
@@ -242,6 +268,7 @@ function FeelCard() {
       <LeverRow label="Corners" hint="radius scale" value={radius} options={RADIUS_OPTIONS} onChange={(id) => setSetting({ radius: id })} />
       <LeverRow label="Glass" hint="blur depth" value={glass} options={GLASS_OPTIONS} onChange={(id) => setSetting({ glass: id })} />
       <LeverRow label="Motion" hint="full · calm · off" value={motion} options={MOTION_OPTIONS} onChange={(id) => setSetting({ motion: id })} />
+      <LeverRow label="Cursor" hint="pointer shape" value={cursor} options={CURSOR_OPTIONS} onChange={(id) => setSetting({ cursor: id })} />
 
       <div className="space-y-1.5 rounded-xl border border-border/50 bg-muted/20 px-3 py-2.5">
         <div className="flex items-baseline justify-between gap-2">
@@ -251,7 +278,7 @@ function FeelCard() {
         <div
           role="group"
           aria-label="Press effect"
-          className="slim-scroll grid max-h-44 grid-cols-3 gap-1 overflow-y-auto rounded-lg border border-border/40 p-1"
+          className="slim-scroll grid max-h-44 grid-cols-3 content-start gap-1 overflow-y-auto rounded-lg border border-border/40 p-1 [grid-auto-rows:1.75rem] [scrollbar-gutter:stable]"
         >
           <button
             type="button"
@@ -272,7 +299,7 @@ function FeelCard() {
               aria-pressed={settings.press === preset.id}
               title={preset.note}
               className={cn(
-                'rounded-md px-1.5 py-1.5 text-[11px] transition-colors',
+                'flex items-center justify-center rounded-md px-1.5 text-center text-[11px] leading-tight transition-colors',
                 settings.press === preset.id
                   ? 'bg-foreground text-background'
                   : 'text-muted-foreground hover:text-foreground',
@@ -282,7 +309,9 @@ function FeelCard() {
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-muted-foreground">
+        {/* Two lines are reserved: the note changes length with the effect, and
+            without this the Click sounds and Haptics cards below jumped. */}
+        <p className="min-h-8 text-[11px] text-muted-foreground">
           {pressDef ? `${pressDef.note} Tap any button below to feel it.` : 'Each label picks its own effect. Tap one to use it everywhere.'}
         </p>
       </div>

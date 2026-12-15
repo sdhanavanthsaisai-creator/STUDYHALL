@@ -211,6 +211,7 @@ export default function SessionsModule() {
     <div className="space-y-5">
       <ModuleHeader
         icon={Timer}
+        flip
         title={moduleMeta('sessions').label}
         subtitle={moduleMeta('sessions').blurb}
         actions={
@@ -392,7 +393,7 @@ export default function SessionsModule() {
       {/* ── Week KPIs ───────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
-          icon={Clock} label="This week" tone="cyan"
+          icon={Clock} flip label="This week" tone="cyan"
           value={minutesToHM(weekTotal)}
           sub={`of ${minutesToHM(weeklyTarget)} target`}
           progress={(weekTotal / weeklyTarget) * 100}
@@ -403,7 +404,7 @@ export default function SessionsModule() {
           sub="logged this week"
         />
         <KpiCard
-          icon={Timer} label="Avg duration" tone="emerald"
+          icon={Timer} flip label="Avg duration" tone="emerald"
           value={weekSessions.length ? minutesToLabel(Math.round(avgDuration)) : '—'}
           sub="per session this week"
         />

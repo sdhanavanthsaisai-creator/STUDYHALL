@@ -10,7 +10,7 @@ export interface ThemeDef {
   label: string;
   blurb: string;
   dark: boolean;
-  /** Shown with a "New" tag in every picker. */
+  /** Shown with a "New" tag in the Appearance grid and the topbar menu. */
   isNew?: boolean;
   swatches: [string, string, string];
 }
@@ -18,7 +18,7 @@ export interface ThemeDef {
 /* The two newest moods lead the list, so they are the first thing the picker
    shows. The rest keep their original order. */
 export const THEMES: ThemeDef[] = [
-  { id: 'comic', label: 'Comic Hero', blurb: 'Newsprint cream, bold red ink, halftone dots.', dark: false, isNew: true, swatches: ['#f3ece0', '#e23636', '#0b6cf0'] },
+  { id: 'comic', label: 'Comic Hero', blurb: 'Newsprint cream, bold red ink, halftone dots.', dark: false, isNew: true, swatches: ['#f3ece0', '#d92e2e', '#0b6cf0'] },
   { id: 'hud', label: 'Holo HUD', blurb: 'Deep navy, cyan ink, thin rings and corner brackets.', dark: true, isNew: true, swatches: ['#060b14', '#5ff0ff', '#7fb2ff'] },
 
   { id: 'dark', label: 'Obsidian Cyber Glass', blurb: 'Black glass, white ink, moonlight aurora.', dark: true, swatches: ['#000000', '#ffffff', '#c9c9c9'] },
@@ -26,7 +26,7 @@ export const THEMES: ThemeDef[] = [
   { id: 'oled', label: 'OLED Void', blurb: 'True black for battery and contrast.', dark: true, swatches: ['#000000', '#ffffff', '#8a8a8a'] },
   { id: 'cyberpunk', label: 'Graphite Fog', blurb: 'Graphite panels, softened ink.', dark: true, swatches: ['#101014', '#f1f1f1', '#9aa0a6'] },
 
-  /* ── the ten new moods ─────────────────────────────────────────────────── */
+  /* ── the ten earlier moods ─────────────────────────────────────────────── */
   { id: 'paper', label: 'Paper & Ink', blurb: 'Warm archive paper, serif headings, no glow.', dark: false, swatches: ['#f6f1e7', '#1a1613', '#a8977f'] },
   { id: 'phosphor', label: 'Terminal Phosphor', blurb: 'Green mono screen with a scanline sheen.', dark: true, swatches: ['#04110a', '#7cffb2', '#2f7a55'] },
   { id: 'sakura', label: 'Sakura Dusk', blurb: 'Dusk lavender with petal-pink ink.', dark: true, swatches: ['#241826', '#ffc7de', '#7a5570'] },
