@@ -1,19 +1,39 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, KeyRound, LoaderCircle, Mail, ShieldCheck, Sparkles } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
+import { ArrowLeft, ArrowRight, KeyRound, LoaderCircle, Mail, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getSupabaseClient } from '@/lib/supabase';
 import { LEGAL_UPDATED } from '@/lib/legal/config';
 import { recordPolicyAcceptance } from '@/lib/account/bootstrap';
+import {
+  classifyAuthFailure,
+  MAX_TRANSIENT_RETRIES,
+  retryAuthRequest,
+  type AuthFailure,
+} from '@/lib/account/auth-errors';
 import AuthShell from '@/components/nexus/auth-shell';
 
-type AuthMode = 'signin' | 'signup' | 'forgot';
+export type AuthMode = 'signin' | 'signup' | 'forgot';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MODE_PATHS: Record<AuthMode, string> = {
+  signin: '/login',
+  signup: '/signup',
+  forgot: '/forgot-password',
+};
+
+/** Email links return to /auth/confirm, which handles both code and token_hash links. */
+function authCallbackUrl(nextPath?: string): string {
+  const base = `${window.location.origin}/auth/confirm`;
+  return nextPath ? `${base}?next=${encodeURIComponent(nextPath)}` : base;
+}
 
 export default function AuthScreen({
   configured,
   initialNotice,
+  initialMode = 'signin',
   recovering = false,
   onPasswordUpdated,
   demoAvailable = false,
@@ -21,119 +41,197 @@ export default function AuthScreen({
 }: {
   configured: boolean;
   initialNotice?: string;
+  initialMode?: AuthMode;
   recovering?: boolean;
   onPasswordUpdated?: () => void;
   demoAvailable?: boolean;
   onStartDemo?: () => void;
 }) {
-  const [mode, setMode] = useState<AuthMode>('signin');
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [notice, setNotice] = useState(initialNotice ?? '');
-  const [error, setError] = useState('');
+  const [errorInfo, setErrorInfo] = useState<AuthFailure | null>(null);
+  const [retryNote, setRetryNote] = useState('');
   const [busy, setBusy] = useState(false);
+  // A ref closes the double-click window before React re-renders the disabled
+  // button, so one click can never send two sign-up or sign-in requests.
+  const inFlightRef = useRef(false);
   // A new account cannot be created without an explicit yes. The build number
   // of the policy they accepted is stored with the sign-up so the acceptance is
   // auditable rather than implied by a line of small print.
   const [acceptedPolicy, setAcceptedPolicy] = useState(false);
 
-  const resetForm = (nextMode: AuthMode) => {
-    setMode(nextMode);
-    setError('');
-    setNotice('');
-    setAcceptedPolicy(false);
+  const syncModeUrl = (nextMode: AuthMode) => {
+    if (typeof window === 'undefined') return;
+    const path = MODE_PATHS[nextMode];
+    if (window.location.pathname !== path) {
+      window.history.replaceState(window.history.state, '', path);
+    }
   };
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError('');
+  const resetForm = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setErrorInfo(null);
     setNotice('');
+    setRetryNote('');
+    setAcceptedPolicy(false);
+    syncModeUrl(nextMode);
+  };
+
+  const failLocal = (message: string) => {
+    setErrorInfo({ kind: 'validation', message, retryable: false, status: null });
+  };
+
+  const runAuth = async () => {
+    if (inFlightRef.current) return;
+    setErrorInfo(null);
+    setNotice('');
+    setRetryNote('');
 
     if (!configured) {
-      setError('Add the Supabase project URL and anonymous key to .env.local, then restart Next.js.');
+      failLocal('Account services are not configured on this deployment. Please try again later.');
+      return;
+    }
+
+    const trimmedEmail = email.trim();
+    if (!recovering && !EMAIL_PATTERN.test(trimmedEmail)) {
+      failLocal('Enter a valid email address.');
       return;
     }
     if (mode === 'signup' && !recovering && !acceptedPolicy) {
-      setError('Please accept the Privacy Policy and Terms of Service to create your account.');
+      failLocal('Please accept the Privacy Policy and Terms of Service to create your account.');
       return;
     }
-    if (mode === 'signup' && password !== confirmPassword) {
-      setError('Your passwords do not match.');
+    if (mode === 'signup' && !recovering && password !== confirmPassword) {
+      failLocal('Your passwords do not match.');
       return;
     }
-    if (password.length > 0 && password.length < 8) {
-      setError('Use a password with at least 8 characters.');
+    if ((mode === 'signup' || recovering) && password.length < 8) {
+      failLocal('Use a password with at least 8 characters.');
+      return;
+    }
+    if (!recovering && mode !== 'forgot' && password.length === 0) {
+      failLocal('Enter your password.');
       return;
     }
 
     const supabase = getSupabaseClient();
     if (!supabase) {
-      setError('Supabase is not configured. Check the public environment variables and restart the app.');
+      failLocal('Account services are not configured. Check the public environment variables and restart the app.');
       return;
     }
 
+    const flow = recovering ? 'recovery' : mode === 'signup' ? 'signup' : mode === 'forgot' ? 'reset' : 'signin';
+    const onRetry = (attempt: number, delayMs: number) => {
+      setRetryNote(`Connection problem. Retrying automatically (attempt ${attempt} of ${MAX_TRANSIENT_RETRIES}) in ${Math.max(1, Math.ceil(delayMs / 1000))}s…`);
+    };
+
+    inFlightRef.current = true;
     setBusy(true);
     try {
       if (recovering) {
-        const { error: updateError } = await supabase.auth.updateUser({ password });
-        if (updateError) throw updateError;
-        window.history.replaceState(null, '', window.location.pathname);
-        onPasswordUpdated?.();
+        const { failure } = await retryAuthRequest(
+          async () => {
+            const result = await supabase.auth.updateUser({ password });
+            return { value: result, error: result.error };
+          },
+          { flow: 'recovery', onRetry },
+        );
+        if (failure) {
+          setErrorInfo(failure);
+          return;
+        }
+        window.history.replaceState(null, '', '/');
         setNotice('Password updated. You can continue to your workspace.');
+        onPasswordUpdated?.();
         return;
       }
 
       if (mode === 'signup') {
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: {
-            emailRedirectTo: `${window.location.origin}/`,
-            data: {
-              privacy_accepted_at: new Date().toISOString(),
-              privacy_version: LEGAL_UPDATED,
-            },
+        const { value, failure } = await retryAuthRequest(
+          async () => {
+            const result = await supabase.auth.signUp({
+              email: trimmedEmail,
+              password,
+              options: {
+                emailRedirectTo: authCallbackUrl(),
+                data: {
+                  privacy_accepted_at: new Date().toISOString(),
+                  privacy_version: LEGAL_UPDATED,
+                },
+              },
+            });
+            return { value: result, error: result.error };
           },
-        });
-        if (signUpError) throw signUpError;
+          { flow: 'signup', onRetry },
+        );
+        if (failure) {
+          setErrorInfo(failure);
+          return;
+        }
 
-        if (data.session?.user.email_confirmed_at) {
-          setNotice('Your email is verified. Loading your workspace…');
+        const data = value?.data;
+        // With email confirmation enabled Supabase hides duplicate accounts by
+        // returning a user with no identities instead of an error.
+        if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          setErrorInfo(classifyAuthFailure({ code: 'user_already_exists', message: 'User already registered', status: 422 }, 'signup'));
+          return;
+        }
+
+        if (data?.session?.user.email_confirmed_at) {
+          setNotice('Account created. Loading your workspace…');
         } else {
           setMode('signin');
+          syncModeUrl('signin');
           setPassword('');
           setConfirmPassword('');
-          setNotice('Account created. Please check your email to verify your account before logging in.');
+          setAcceptedPolicy(false);
+          setNotice('Account created. Check your inbox and open the verification link before signing in.');
         }
         return;
       }
 
       if (mode === 'forgot') {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-          redirectTo: `${window.location.origin}/?flow=recovery`,
-        });
-        if (resetError) throw resetError;
+        const { failure } = await retryAuthRequest(
+          async () => {
+            const result = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+              redirectTo: authCallbackUrl('/?flow=recovery'),
+            });
+            return { value: result, error: result.error };
+          },
+          { flow: 'reset', onRetry },
+        );
+        if (failure) {
+          setErrorInfo(failure);
+          return;
+        }
         setNotice('If an account exists for that email, we sent a password reset link. Check your inbox.');
         return;
       }
 
-      const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (signInError) {
-        if (signInError.code === 'email_not_confirmed' || /email not confirmed/i.test(signInError.message)) {
-          throw new Error('Please check your email to verify your account before logging in.');
-        }
-        throw signInError;
+      const { value, failure } = await retryAuthRequest(
+        async () => {
+          const result = await supabase.auth.signInWithPassword({
+            email: trimmedEmail,
+            password,
+          });
+          return { value: result, error: result.error };
+        },
+        { flow: 'signin', onRetry },
+      );
+      if (failure) {
+        setErrorInfo(failure);
+        return;
       }
 
       // Accounts created before the policy version was recorded have none, so
       // record the revision accepted here — signing in states agreement to the
       // current terms. A stale version is left alone: the workspace then asks
       // that account to accept the newer text instead of consenting for them.
-      const stampedVersion = signInData.user?.user_metadata?.privacy_version;
+      const signInData = value?.data;
+      const stampedVersion = signInData?.user?.user_metadata?.privacy_version;
       if (typeof stampedVersion !== 'string' || stampedVersion.length === 0) {
         const recorded = await recordPolicyAcceptance(LEGAL_UPDATED);
         // Keep the metadata copy for deployments that cannot read the ledger.
@@ -147,10 +245,16 @@ export default function AuthScreen({
         }
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Authentication failed. Please try again.');
+      setErrorInfo(classifyAuthFailure(cause, flow));
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
+  };
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void runAuth();
   };
 
   const heading = recovering
@@ -167,6 +271,13 @@ export default function AuthScreen({
       : mode === 'forgot'
         ? 'We’ll send a secure reset link to your email.'
         : 'Sign in to continue to your personal study space.';
+  const busyLabel = recovering
+    ? 'Updating password…'
+    : mode === 'signup'
+      ? 'Creating account…'
+      : mode === 'forgot'
+        ? 'Sending link…'
+        : 'Signing in…';
 
   return (
     <AuthShell>
@@ -178,11 +289,20 @@ export default function AuthScreen({
         <p className="mt-1.5 text-sm text-muted-foreground">{subheading}</p>
       </div>
 
-      {initialNotice && !notice && (
+      {initialNotice && !notice && !errorInfo && (
         <p role="status" className="mb-4 rounded-xl border border-primary/20 bg-primary/[0.07] px-3 py-2.5 text-sm text-foreground/90">{initialNotice}</p>
       )}
       {notice && <p role="status" className="mb-4 rounded-xl border border-primary/20 bg-primary/[0.07] px-3 py-2.5 text-sm text-foreground/90">{notice}</p>}
-      {error && <p role="alert" className="mb-4 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">{error}</p>}
+      {errorInfo && (
+        <div role="alert" className="mb-4 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+          <p>{errorInfo.message}</p>
+        </div>
+      )}
+      {retryNote && (
+        <p role="status" aria-live="polite" className="mb-4 rounded-xl border border-border/60 bg-background/40 px-3 py-2 text-xs text-muted-foreground">
+          {retryNote}
+        </p>
+      )}
 
       {!configured && (
         <div className="mb-5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] p-4 text-sm">
@@ -191,7 +311,7 @@ export default function AuthScreen({
         </div>
       )}
 
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} aria-busy={busy} className="space-y-4">
         {!recovering && (
           <label className="block space-y-1.5 text-sm font-medium">
             <span>Email address</span>
@@ -201,7 +321,7 @@ export default function AuthScreen({
         {mode !== 'forgot' && (
           <label className="block space-y-1.5 text-sm font-medium">
             <span>{recovering ? 'New password' : 'Password'}</span>
-            <Input type="password" autoComplete={recovering ? 'new-password' : mode === 'signup' ? 'new-password' : 'current-password'} minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" disabled={busy || !configured} className="h-11 rounded-xl bg-background/45" />
+            <Input type="password" autoComplete={recovering ? 'new-password' : mode === 'signup' ? 'new-password' : 'current-password'} minLength={recovering || mode === 'signup' ? 8 : undefined} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={recovering || mode === 'signup' ? 'At least 8 characters' : 'Your password'} disabled={busy || !configured} className="h-11 rounded-xl bg-background/45" />
           </label>
         )}
         {mode === 'signup' && !recovering && (
@@ -233,13 +353,25 @@ export default function AuthScreen({
 
         <Button
           type="submit"
-          disabled={busy || !configured || (mode === 'signup' && !recovering && !acceptedPolicy)}
+          disabled={busy || !configured}
           className="h-11 w-full rounded-xl font-semibold"
         >
           {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : recovering ? <KeyRound className="h-4 w-4" /> : mode === 'forgot' ? <Mail className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
-          {busy ? 'Please wait…' : recovering ? 'Update password' : mode === 'signup' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
+          {busy ? busyLabel : recovering ? 'Update password' : mode === 'signup' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : 'Sign in'}
           {!busy && <ArrowRight className="ml-auto h-4 w-4 opacity-70" />}
         </Button>
+
+        {errorInfo?.retryable && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void runAuth()}
+            disabled={busy || !configured}
+            className="h-10 w-full rounded-xl"
+          >
+            <RefreshCw className="h-4 w-4" /> Try again
+          </Button>
+        )}
       </form>
 
       {!recovering && configured && (

@@ -38,7 +38,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. In Supabase → Authentication → URL Configuration, add your local and deployed URLs so sign-in links return to the right place.
+Open http://localhost:3000. Auth screens live at `/` and `/login`, `/signup`, `/forgot-password`, and email links return to `/auth/confirm`. In Supabase → Authentication → URL Configuration, set the Site URL to your deployed origin and add these Redirect URLs for every origin you use (for example `https://nexusos-sigma.vercel.app/**` and `http://localhost:3000/**`). Email templates can use either the default `{{ .ConfirmationURL }}` or link directly to `/auth/confirm?token_hash={{ .TokenHash }}&type=email` (or `type=recovery`).
 
 ## Build & start
 

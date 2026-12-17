@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import type { User } from '@supabase/supabase-js';
 import { LoaderCircle, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import AuthScreen from '@/components/nexus/auth-screen';
+import AuthScreen, { type AuthMode } from '@/components/nexus/auth-screen';
 import OnboardingWizard from '@/components/nexus/onboarding-wizard';
 import PolicyConsentGate from '@/components/nexus/policy-consent-gate';
 import { CloudSyncContext, type CloudSyncState } from '@/components/nexus/cloud-context';
@@ -34,9 +34,18 @@ type GateStatus = 'checking' | 'auth' | 'policy' | 'onboarding' | 'ready';
 const DEMO_ENABLED = process.env.NEXT_PUBLIC_DEMO_MODE === '1';
 type ProfileStatus = { exists: boolean; completed: boolean; plan: unknown };
 
-export default function AuthGate({ children }: { children: ReactNode }) {
+export default function AuthGate({ children, initialMode = 'signin' }: { children: ReactNode; initialMode?: AuthMode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const recoveryFlow = searchParams.get('flow') === 'recovery';
+  const authError = searchParams.get('auth_error');
+  const initialNoticeParam = searchParams.get('notice');
+  const redirectError = searchParams.get('error') || searchParams.get('error_code');
+  const paramNotice = authError === 'config'
+    ? 'Supabase returned the email link without creating a session. Confirm that the email template links to /auth/confirm with token_hash and type.'
+    : authError === 'verification' || redirectError
+      ? 'That verification link is invalid or expired. Request a new email link to continue.'
+      : initialNoticeParam ?? '';
   // Without a configured account service there is no signed-in session to
   // check, so start on the sign-in screen instead of a shared local workspace.
   const accountServiceReady = Boolean(getSupabaseClient());
@@ -46,7 +55,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   // in or out must never stomp on it, and it must never be mistaken for a session.
   const [demo, setDemo] = useState(false);
   const [syncState, setSyncState] = useState<CloudSyncState>(accountServiceReady ? 'connecting' : 'offline');
-  const [notice, setNotice] = useState('');
+  // Capture the URL notice once: the effect below strips the query string, and
+  // the message must survive until the auth screen mounts.
+  const [notice, setNotice] = useState(paramNotice);
   const [recovering, setRecovering] = useState(false);
   const [recoverError, setRecoverError] = useState('');
   const revisionRef = useRef('');
@@ -54,15 +65,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const lastProfileRef = useRef<ProfileStatus | null>(null);
   const hydratedUserRef = useRef<string | null>(null);
   const nexusHydrated = useNexus((state) => state._hydrated);
-  const recoveryFlow = searchParams.get('flow') === 'recovery';
-  const authError = searchParams.get('auth_error');
-  const initialNotice = searchParams.get('notice');
-  const paramNotice = authError === 'config'
-    ? 'Supabase returned the email link without creating a session. Confirm that the email template links to /auth/confirm with token_hash and type.'
-    : authError === 'verification'
-      ? 'That verification link is invalid or expired. Request a new email link to continue.'
-      : initialNotice ?? '';
-  const displayNotice = notice || paramNotice;
+  const displayNotice = notice;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -76,9 +79,19 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, [gate, demo]);
 
   useEffect(() => {
-    if (!authError && !initialNotice) return;
+    if (!authError && !initialNoticeParam && !redirectError) return;
     router.replace('/');
-  }, [authError, initialNotice, router]);
+  }, [authError, initialNoticeParam, redirectError, router]);
+
+  // Once a session is active (policy gate, onboarding or workspace), keep the
+  // canonical root URL even when the user arrived through /login or /signup.
+  useEffect(() => {
+    if (gate === 'checking' || gate === 'auth' || typeof window === 'undefined') return;
+    const path = window.location.pathname;
+    if (path === '/login' || path === '/signup' || path === '/forgot-password') {
+      window.history.replaceState(window.history.state, '', '/');
+    }
+  }, [gate]);
 
   const checkAccount = useCallback(async (current: User) => {
     if (!current.email_confirmed_at) {
@@ -401,7 +414,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (gate === 'auth') {
-    return <AuthScreen configured={accountServiceReady} initialNotice={displayNotice} recovering={recovering || recoveryFlow} onPasswordUpdated={() => { setRecovering(false); router.replace('/'); }} demoAvailable={DEMO_ENABLED} onStartDemo={startDemo} />;
+    return <AuthScreen configured={accountServiceReady} initialNotice={displayNotice} initialMode={initialMode} recovering={recovering || recoveryFlow} onPasswordUpdated={() => { setRecovering(false); router.replace('/'); }} demoAvailable={DEMO_ENABLED} onStartDemo={startDemo} />;
   }
 
   if (gate === 'onboarding') {
