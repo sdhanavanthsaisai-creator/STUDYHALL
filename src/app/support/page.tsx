@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Coffee, HeartHandshake, Server, Sparkles } from 'lucide-react';
+import { BadgeCheck, Coffee, HeartHandshake, Server, Sparkles } from 'lucide-react';
 import SupportForm from '@/components/support/support-form';
 import { BRAND, CONTACT } from '@/lib/legal/config';
 import {
@@ -21,10 +21,20 @@ const WHERE_IT_GOES = [
   { icon: Coffee, title: 'Late-night fixes', body: 'Bugs reported on a Sunday get fixed on a Sunday.' },
 ];
 
+/**
+ * The feature name comes from the supporter hub link, so it is only ever text.
+ * Trim it, flatten whitespace and cap the length before it reaches the page.
+ */
+function cleanBoost(value?: string | string[]): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value;
+  const text = raw?.replace(/\s+/g, ' ').trim().slice(0, 60);
+  return text ? text : undefined;
+}
+
 export default async function SupportPage({
   searchParams,
 }: {
-  searchParams: Promise<{ amount?: string | string[] }>;
+  searchParams: Promise<{ amount?: string | string[]; boost?: string | string[] }>;
 }) {
   const razorpayLive = isRazorpayConfigured();
   const youpiLive = isYoupiConfigured();
@@ -33,6 +43,7 @@ export default async function SupportPage({
   const params = await searchParams;
   const rawAmount = Array.isArray(params.amount) ? params.amount[0] : params.amount;
   const initialAmount = normaliseCustomAmount(rawAmount) ?? undefined;
+  const boost = cleanBoost(params.boost);
 
   return (
     <main className="relative min-h-screen bg-background px-4 py-10 text-foreground sm:py-14">
@@ -56,6 +67,19 @@ export default async function SupportPage({
             to keep it that way, you can leave an optional contribution.
           </p>
         </header>
+
+        {boost && (
+          <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-border/60 bg-foreground/[0.05] px-3.5 py-3">
+            <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-foreground/80" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold leading-tight">Boosting: {boost}</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                You picked this from the roadmap. A contribution helps us build it sooner — it still unlocks nothing,
+                because nothing here is locked.
+              </p>
+            </div>
+          </div>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-[1.1fr_0.9fr]">
           <section className="glass rounded-3xl border border-border/60 p-5 sm:p-6">

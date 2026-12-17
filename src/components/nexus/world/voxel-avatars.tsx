@@ -57,7 +57,7 @@ function nameplateTexture(name: string, status: WorldPresence['status']): THREE.
   return tex;
 }
 
-function RemoteAvatar({ peer, world }: { peer: WorldPresence; world: WorldGeometry }) {
+function RemoteAvatar({ peer, world, realistic = false }: { peer: WorldPresence; world: WorldGeometry; realistic?: boolean }) {
   const group = useRef<THREE.Group>(null);
   const sprite = useRef<THREE.Sprite>(null);
   const current = useRef({ x: peer.x ?? 0, y: peer.y ?? 3, z: peer.z ?? 0 });
@@ -127,7 +127,7 @@ function RemoteAvatar({ peer, world }: { peer: WorldPresence; world: WorldGeomet
 
   return (
     <group ref={group}>
-      <CharacterAvatar config={config} skin={skin} poseRef={poseRef} walkRef={walkRef} emote={emote} />
+      <CharacterAvatar config={config} skin={skin} poseRef={poseRef} walkRef={walkRef} emote={emote} castShadow={realistic} />
       <sprite ref={sprite} position={[0, 2.35, 0]} scale={[2.6, 0.65, 1]}>
         <spriteMaterial map={tex} transparent depthTest={false} />
       </sprite>
@@ -135,12 +135,12 @@ function RemoteAvatar({ peer, world }: { peer: WorldPresence; world: WorldGeomet
   );
 }
 
-export function RemoteAvatars({ peers, world }: { peers: WorldPresence[]; world: WorldGeometry }) {
+export function RemoteAvatars({ peers, world, realistic = false }: { peers: WorldPresence[]; world: WorldGeometry; realistic?: boolean }) {
   return (
     <>
       {peers
         .filter((p) => p.user_id !== 'self' && p.x != null)
-        .map((p) => <RemoteAvatar key={p.user_id} peer={p} world={world} />)}
+        .map((p) => <RemoteAvatar key={p.user_id} peer={p} world={world} realistic={realistic} />)}
     </>
   );
 }

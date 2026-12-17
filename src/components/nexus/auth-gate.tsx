@@ -22,6 +22,7 @@ import { acceptedCurrentPolicy } from '@/lib/legal/config';
 import { withFeelDefaults } from '@/lib/nexus/motion';
 import { withEggDefaults } from '@/lib/nexus/easter-eggs';
 import { withWardrobeDefaults } from '@/lib/nexus/wardrobe-catalog';
+import { setDemoModeActive } from '@/lib/nexus/demo-mode';
 
 type GateStatus = 'checking' | 'auth' | 'policy' | 'onboarding' | 'ready';
 
@@ -310,11 +311,13 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     // The demo bypasses storage rehydration, so mint its Focus Coins here —
     // reconcile is idempotent, so the next real boot mints nothing twice.
     useNexus.getState().reconcileWardrobe();
+    setDemoModeActive(true);
     setDemo(true);
     setSyncState('offline');
   }, []);
 
   const exitDemo = useCallback(() => {
+    setDemoModeActive(false);
     setDemo(false);
     setSyncState('offline');
   }, []);

@@ -19,6 +19,7 @@ import MoodCard from './settings-mood';
 import PersonalizationCard from './settings-personalization';
 import { useAccountSession } from '../account-context';
 import AiCard from './settings-ai-card';
+import ProfileCharacterStage from '@/components/nexus/ProfileCharacterStage';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { hapticPulse } from '@/lib/nexus/feedback';
@@ -98,6 +99,7 @@ function ProfileCard() {
 
   return (
     <CardShell icon={User} title="Profile" hint="Auto-saves as you type">
+      <ProfileCharacterStage useEquipped />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="pf-name" className="text-xs">Name</Label>

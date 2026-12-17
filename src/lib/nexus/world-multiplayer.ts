@@ -16,6 +16,8 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getSupabaseClient } from '@/lib/supabase';
 import { sanitizeAvatarConfig, type AvatarConfig } from './wardrobe-catalog';
 import { presenceSkinId } from './skin-catalog';
+import { withBuildingLevels, UPGRADE_BUILDING_IDS } from './building-upgrades';
+import type { BuildingId } from './campus-evolution';
 
 // ─── Wire types (mirrors the migration) ───────────────────────────────────────
 
@@ -40,7 +42,20 @@ export type MemberStatus = 'focusing' | 'break' | 'exploring' | 'in_building' | 
 /** Coarse pose peers see: never finer-grained than cosmetic state. */
 export type PeerPose = 'idle' | 'walking' | 'studying' | 'singing';
 
+/** Non-sensitive sanctuary showcase data shared over presence. */
+export interface SanctuarySummary {
+  buildingLevels?: Partial<Record<BuildingId, number>>;
+  totalFocusHours?: number;
+  unlockedPlotsCount?: number;
+  equippedAvatarConfig?: AvatarConfig;
+}
+
 export interface WorldPresence {
+  /** Non-sensitive sanctuary summary (levels, hours, plot count, equipped look). */
+  buildingLevels?: Partial<Record<BuildingId, number>>;
+  totalFocusHours?: number;
+  unlockedPlotsCount?: number;
+  equippedAvatarConfig?: AvatarConfig;
   /** Presence key — the auth user id ('self' only for the local player). */
   user_id: string;
   display_name: string;
@@ -206,8 +221,12 @@ export interface UseStudyRoomOptions {
   avatarPreset: string;
   /** Equipped cosmetics — the ONLY look data ever broadcast. */
   avatarConfig?: AvatarConfig;
+  /** Sanctuary showcase summary (levels, focus hours, plots, look). */
+  sanctuary?: SanctuarySummary;
   /** False in solo mode: the campus then runs 100% locally with no network. */
   enabled: boolean;
+  /** Demo mode: run a local room with a seeded friend, no network or sign-in. */
+  demo?: boolean;
   onPomodoroSync?: (event: PomodoroSyncEvent) => void;
 }
 
@@ -221,6 +240,8 @@ export interface StudyRoomApi {
   broadcastStatus: (status: MemberStatus, activeBuilding: string | null) => void;
   /** Re-announce the equipped look + current pose (called on wardrobe changes). */
   broadcastAvatar: (config: AvatarConfig, pose: PeerPose, skinId?: string | null) => void;
+  /** Re-announce the non-sensitive sanctuary showcase summary. */
+  broadcastSanctuary: (summary: SanctuarySummary) => void;
   /** Share the current emote id (or null to clear) — catalog ids only. */
   broadcastEmote: (emoteId: string | null) => void;
   broadcastPomodoro: (event: PomodoroSyncInput) => void;
@@ -233,8 +254,73 @@ function sanitizeEmoteId(raw: unknown): string | null {
   return typeof raw === 'string' && (PEER_EMOTES as readonly string[]).includes(raw) ? raw : null;
 }
 
+function cleanSanctuary(raw: SanctuarySummary | undefined): SanctuarySummary {
+  if (!raw) return {};
+  const out: SanctuarySummary = {};
+  if (raw.buildingLevels) {
+    const full = withBuildingLevels(raw.buildingLevels);
+    const levels: Partial<Record<BuildingId, number>> = {};
+    for (const id of UPGRADE_BUILDING_IDS) levels[id] = full[id];
+    out.buildingLevels = levels;
+  }
+  if (Number.isFinite(raw.totalFocusHours)) {
+    out.totalFocusHours = Math.max(0, Math.round(Number(raw.totalFocusHours) * 10) / 10);
+  }
+  if (Number.isFinite(raw.unlockedPlotsCount)) {
+    out.unlockedPlotsCount = Math.min(5, Math.max(1, Math.round(Number(raw.unlockedPlotsCount))));
+  }
+  out.equippedAvatarConfig = sanitizeAvatarConfig(raw.equippedAvatarConfig);
+  return out;
+}
+
+/** Local-only demo room and seeded friend presence (no Supabase, no sign-in). */
+export const DEMO_ROOM: StudyRoom = {
+  id: 'demo-room',
+  room_code: 'NEX-000',
+  host_user_id: 'demo-self',
+  name: 'Demo Study Room',
+  timer_phase: 'idle',
+  timer_duration_sec: 1500,
+  break_duration_sec: 300,
+  timer_started_at: null,
+  is_public: false,
+  created_at: '2026-01-01T00:00:00.000Z',
+};
+
+export const DEMO_PEER_ID = 'demo-peer-mika';
+
+const DEMO_PEER_LOOK = sanitizeAvatarConfig({
+  character: 'scholar',
+  outfit: 'festival',
+  hair: 'wavy',
+  hairColor: 'sakura',
+  accessory: 'scarf',
+});
+
+export const DEMO_PEER_PRESENCE: WorldPresence = {
+  user_id: DEMO_PEER_ID,
+  display_name: 'Mika Sato',
+  avatar_preset: 'crystal',
+  status: 'focusing',
+  active_building: null,
+  characterId: DEMO_PEER_LOOK.character,
+  outfitId: DEMO_PEER_LOOK.outfit,
+  hairId: DEMO_PEER_LOOK.hair,
+  hairColorId: DEMO_PEER_LOOK.hairColor,
+  accessoryId: DEMO_PEER_LOOK.accessory,
+  pose: 'studying',
+  buildingLevels: withBuildingLevels({
+    observatory: 5, sanctum: 4, guildhall: 3, workshop: 5,
+    vault: 2, boutique: 5, pavilion: 3, tower: 4,
+  }),
+  totalFocusHours: 63.5,
+  unlockedPlotsCount: 4,
+  equippedAvatarConfig: DEMO_PEER_LOOK,
+  x: -4, y: 2.5, z: 7, yaw: 0.5,
+};
+
 export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
-  const { room, displayName, avatarPreset, avatarConfig, enabled, onPomodoroSync } = options;
+  const { room, displayName, avatarPreset, avatarConfig, sanctuary, enabled, demo = false, onPomodoroSync } = options;
 
   const [peers, setPeers] = useState<Record<string, WorldPresence>>({});
   const [chat, setChat] = useState<ChatBubble[]>([]);
@@ -244,13 +330,13 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
   const presenceRef = useRef<WorldPresence | null>(null);
   const keyRef = useRef<string>('self');
   const pomoRef = useRef(onPomodoroSync);
-  const metaRef = useRef({ displayName, avatarPreset, avatarConfig: sanitizeAvatarConfig(avatarConfig) });
+  const metaRef = useRef({ displayName, avatarPreset, avatarConfig: sanitizeAvatarConfig(avatarConfig), sanctuary: cleanSanctuary(sanctuary) });
 
   // Keep the latest callbacks/metadata reachable from channel handlers without
   // re-subscribing (synced in an effect, per React's ref rules).
   useEffect(() => {
     pomoRef.current = onPomodoroSync;
-    metaRef.current = { displayName, avatarPreset, avatarConfig: sanitizeAvatarConfig(avatarConfig) };
+    metaRef.current = { displayName, avatarPreset, avatarConfig: sanitizeAvatarConfig(avatarConfig), sanctuary: cleanSanctuary(sanctuary) };
   });
 
   const track = useCallback((patch: Partial<WorldPresence>) => {
@@ -261,6 +347,7 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
       avatar_preset: metaRef.current.avatarPreset, status: 'exploring', active_building: null,
       characterId: look.character, outfitId: look.outfit, hairId: look.hair,
       hairColorId: look.hairColor, accessoryId: look.accessory, pose: 'idle' as PeerPose,
+      ...metaRef.current.sanctuary,
     }), ...patch };
     void ch?.track(presenceRef.current);
   }, []);
@@ -284,6 +371,11 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
       hairColorId: look.hairColor, accessoryId: look.accessory, pose,
       skinId: presenceSkinId(skinId),
     });
+  }, [track]);
+
+  const broadcastSanctuary = useCallback((summary: SanctuarySummary) => {
+    const clean = cleanSanctuary(summary);
+    track(clean);
   }, [track]);
 
   const broadcastEmote = useCallback((emoteId: string | null) => {
@@ -333,6 +425,25 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
   }, []);
 
   useEffect(() => {
+    if (demo) {
+      // Demo room: no network. Seed one friend so the roster and the friend
+      // Sanctuary Showcase can be tested end to end.
+      if (!enabled || !room) return () => {};
+      keyRef.current = 'self';
+      const meta = metaRef.current;
+      const look = meta.avatarConfig;
+      const self: WorldPresence = {
+        user_id: 'self', display_name: meta.displayName, avatar_preset: meta.avatarPreset,
+        status: 'exploring', active_building: null,
+        characterId: look.character, outfitId: look.outfit, hairId: look.hair,
+        hairColorId: look.hairColor, accessoryId: look.accessory, pose: 'idle',
+        ...meta.sanctuary,
+      };
+      presenceRef.current = self;
+      setPeers({ self, [DEMO_PEER_PRESENCE.user_id]: { ...DEMO_PEER_PRESENCE } });
+      setConnection('live');
+      return () => { presenceRef.current = null; setPeers({}); setChat([]); setConnection('offline'); };
+    }
     const client = getSupabaseClient();
     if (!client || !enabled || !room) {
       // No setState in the effect body: the disabled case is derived at render.
@@ -386,6 +497,14 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
               pose: (['idle', 'walking', 'studying', 'singing'] as const).includes(p.pose as never)
                 ? (p.pose as PeerPose) : 'idle',
               activeEmote: sanitizeEmoteId(p.activeEmote),
+              buildingLevels: p.buildingLevels && typeof p.buildingLevels === 'object'
+                ? withBuildingLevels(p.buildingLevels) : undefined,
+              totalFocusHours: Number.isFinite(p.totalFocusHours)
+                ? Math.max(0, Math.round(Number(p.totalFocusHours) * 10) / 10) : undefined,
+              unlockedPlotsCount: Number.isFinite(p.unlockedPlotsCount)
+                ? Math.min(5, Math.max(1, Math.round(Number(p.unlockedPlotsCount)))) : undefined,
+              equippedAvatarConfig: p.equippedAvatarConfig
+                ? sanitizeAvatarConfig(p.equippedAvatarConfig) : look,
               x: typeof p.x === 'number' ? p.x : undefined,
               y: typeof p.y === 'number' ? p.y : undefined,
               z: typeof p.z === 'number' ? p.z : undefined,
@@ -447,7 +566,7 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
       setChat([]);
       if (channel) void client.removeChannel(channel);
     };
-  }, [room?.id, room?.room_code, enabled, track]);
+  }, [room?.id, room?.room_code, enabled, track, demo]);
 
   // Solo mode is derived, not stored: with no room the campus is fully local.
   const live = Boolean(enabled && room);
@@ -464,6 +583,7 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
     broadcastMove,
     broadcastStatus,
     broadcastAvatar,
+    broadcastSanctuary,
     broadcastEmote,
     broadcastPomodoro,
     broadcastHangout,

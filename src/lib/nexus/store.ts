@@ -15,8 +15,10 @@ import { INK_VARS, DASHBOARD_WIDGETS_DEFAULT, POPUP_DEFAULTS } from './constants
 import { parseTimetableImport } from './timetable';
 import { GEMINI_DEFAULT_MODEL as DEFAULT_GEMINI_MODEL, RETIRED_GEMINI_MODELS } from './ai-providers';
 import { FEEL_DEFAULTS, withFeelDefaults } from './motion';
+import { WEATHER_DEFAULTS, withWeatherDefaults } from './weather-system';
 import { addDays, addDaysKey, computeStreak, dateKey, todayKey, uid } from './utils';
-import { personaFor } from './campus-evolution';
+import { personaFor, type BuildingId } from './campus-evolution';
+import { withBuildingLevels } from './building-upgrades';
 import {
   emptyWardrobe, sanitizeAvatarConfig, sessionClaimKey, starterOutfitFor, streakClaimKey,
   STREAK_BONUS_AT, wardrobePrice, withWardrobeDefaults, bundledSkinPrice, type AvatarConfig,
@@ -89,6 +91,8 @@ export interface NexusStore extends NexusData {
   celebrate: (milestone: number) => void;
   /** Claim the daily streak tick for a local date key (idempotent). */
   markStreakTick: (date: string) => void;
+  /** Raise one building's level (1–5); never lowers or exceeds the cap. */
+  setBuildingLevel: (id: BuildingId, level: number) => void;
   /** Record a hidden feature discovery once; later calls are no-ops. */
   discoverEgg: (id: string) => void;
   setEquippedFlair: (flair: EggFlair) => void;
@@ -119,6 +123,7 @@ const emptyState: NexusData = {
     theme: 'dark', confettiEnabled: true, reduce3d: false,
     workspaceMode: 'app',
     ...FEEL_DEFAULTS,
+    ...WEATHER_DEFAULTS,
     aiProvider: 'nexus', geminiKey: '', geminiModel: DEFAULT_GEMINI_MODEL,
     openaiKey: '', openaiModel: '', openaiBaseUrl: '',
     dashboardWidgets: [...DASHBOARD_WIDGETS_DEFAULT],
@@ -134,6 +139,7 @@ const emptyState: NexusData = {
   easterEggs: emptyEasterEggs(),
   wardrobe: emptyWardrobe(),
   campusCelebrated: [],
+  buildingLevels: withBuildingLevels(null),
 };
 
 export const useNexus = create<NexusStore>()(
@@ -705,6 +711,13 @@ export const useNexus = create<NexusStore>()(
         set((s) => ({
           campusCelebrated: keys.length > 0 ? [...s.campusCelebrated, ...keys] : s.campusCelebrated,
         })),
+      setBuildingLevel: (id, level) =>
+        set((s) => {
+          const current = s.buildingLevels?.[id] ?? 1;
+          const next = Math.min(5, Math.max(1, Math.round(Number.isFinite(level) ? level : 1)));
+          if (next <= current) return s;
+          return { buildingLevels: withBuildingLevels({ ...s.buildingLevels, [id]: next }) };
+        }),
 
       // ── data management ──
       importData: (json) => {
@@ -717,7 +730,7 @@ export const useNexus = create<NexusStore>()(
           if (parsedTimetable && !parsedTimetable.ok) return { ok: false, error: `Timetable: ${parsedTimetable.error}` };
           set({
             profile: { ...cur.profile, ...data.profile },
-            settings: { ...cur.settings, ...data.settings },
+            settings: withWeatherDefaults({ ...cur.settings, ...data.settings }),
             subjects: data.subjects ?? cur.subjects,
             skills: data.skills ?? cur.skills,
             dailyLogs: data.dailyLogs ?? cur.dailyLogs,
@@ -739,6 +752,7 @@ export const useNexus = create<NexusStore>()(
             easterEggs: withEggDefaults(data.easterEggs ?? cur.easterEggs),
             wardrobe: withWardrobeDefaults(data.wardrobe ?? cur.wardrobe),
             campusCelebrated: Array.isArray(data.campusCelebrated) ? data.campusCelebrated : cur.campusCelebrated,
+            buildingLevels: withBuildingLevels(data.buildingLevels ?? cur.buildingLevels),
           });
           // Imported sessions/streaks may not have been minted on this device.
           get().reconcileWardrobe();
@@ -753,7 +767,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 12,
+      version: 14,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -859,6 +873,15 @@ export const useNexus = create<NexusStore>()(
           // existing users); custom imports are device-local and never sync.
           s.wardrobe = withWardrobeDefaults(s.wardrobe);
         }
+        if (version < 13) {
+          // v13 — Auto / Custom sanctuary weather. Older saves start on Auto
+          // with Sakura Breeze as the fallback custom preset.
+          s.settings = withWeatherDefaults(s.settings ?? {});
+        }
+        if (version < 14) {
+          // v14 — universal Lv.1–5 building upgrades synced with the snapshot.
+          s.buildingLevels = withBuildingLevels(s.buildingLevels);
+        }
         return s;
       },
       // The one place feel settings are filled in: every load of saved data
@@ -869,10 +892,11 @@ export const useNexus = create<NexusStore>()(
         return {
           ...current,
           ...saved,
-          settings: withFeelDefaults({ ...current.settings, ...(saved.settings ?? {}) }),
+          settings: withWeatherDefaults(withFeelDefaults({ ...current.settings, ...(saved.settings ?? {}) })),
           easterEggs: withEggDefaults(saved.easterEggs),
           wardrobe: withWardrobeDefaults(saved.wardrobe),
           campusCelebrated: Array.isArray(saved.campusCelebrated) ? saved.campusCelebrated : [],
+          buildingLevels: withBuildingLevels(saved.buildingLevels),
         } as NexusStore;
       },
       partialize: (s) => {

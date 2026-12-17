@@ -5,6 +5,7 @@
 // value is a target angle; avatars blend toward it inside useFrame only.
 
 export type AvatarEmoteId = 'wave' | 'cheer' | 'bow' | 'write' | 'dance' | 'clap' | 'heart' | 'stretch';
+export type CompanionMood = 'idle' | 'thinking' | 'talking' | 'celebrating';
 
 export interface EmoteDef {
   id: AvatarEmoteId;
@@ -63,15 +64,13 @@ function ramp(ms: number, start: number, end: number): number {
 }
 
 /**
- * Amplitude for the articulated arms and emote motion.
- *   • reduce3d or motion === 'off' (this includes prefers-reduced-motion via
+ * Amplitude for avatar arm and emote motion.
+ *   • full motion with reduce3d off → 1.
+ *   • reduce3d, calm or off (off also covers prefers-reduced-motion through
  *     useEffectiveMotion) → 0: arm sway, swing and emote motion stop.
- *   • motion === 'calm' → 0.35: the motion is lowered but still visible.
- *   • full + reduce3d off → 1.
  */
 export function armMotionScale(reduce3d: boolean, motion: 'full' | 'calm' | 'off'): number {
-  if (reduce3d || motion === 'off') return 0;
-  return motion === 'calm' ? 0.35 : 1;
+  return !reduce3d && motion === 'full' ? 1 : 0;
 }
 
 /**
@@ -230,4 +229,90 @@ export function emoteAt(
       break;
   }
   return { joints: j, weight, def };
+}
+
+/**
+ * Expressive AI-companion pose at `seconds` on the clock. Shared by both
+ * avatar rigs; the avatar blends toward it every frame so the character can
+ * think (hand on chin), read/talk (scroll hand + gesturing hand) or celebrate
+ * (fist-pump/cheer) without changing the 8-emote wheel.
+ */
+export function companionAt(mood: CompanionMood, seconds: number): EmoteJoints {
+  const s = seconds;
+  const j: EmoteJoints = { ...BASE };
+  switch (mood) {
+    case 'thinking': {
+      // Right hand rests on the chin; left arm holds a glowing study scroll.
+      j.armLX = -0.82;
+      j.armLZ = 0.22;
+      j.elbowL = -1.24;
+      j.wristLX = -0.18;
+      j.wristLZ = 0.2;
+      j.armRX = -1.12 + Math.sin(s * 1.2) * 0.025;
+      j.armRZ = -0.52;
+      j.elbowR = -1.95 + Math.sin(s * 1.2) * 0.03;
+      j.wristRX = -0.15;
+      j.wristRZ = 0.32;
+      j.fingerR = 0.35;
+      j.headX = 0.08 + Math.sin(s * 1.4) * 0.025;
+      j.headZ = 0.12 + Math.sin(s * 0.9) * 0.025;
+      j.twist = 0.04 + Math.sin(s * 0.8) * 0.02;
+      j.lean = 0.025;
+      j.rootY = 0;
+      break;
+    }
+    case 'talking': {
+      // Left hand holds the open scroll; right hand gestures with the beat.
+      const beat = Math.sin(s * 2.4);
+      j.armLX = -0.86;
+      j.armLZ = 0.2;
+      j.elbowL = -1.25;
+      j.wristLX = -0.2;
+      j.wristLZ = 0.18;
+      j.fingerL = 0.3;
+      j.armRX = -1.08 - Math.abs(Math.sin(s * 2.1)) * 0.42;
+      j.armRZ = 0.08 + beat * 0.24;
+      j.elbowR = -1.18 + Math.sin(s * 3.2) * 0.3;
+      j.wristRX = Math.sin(s * 2.8) * 0.25;
+      j.wristRZ = Math.sin(s * 2.8 + 0.5) * 0.18;
+      j.fingerR = 0.3;
+      j.headX = 0.04 + Math.sin(s * 2.7) * 0.055;
+      j.headZ = Math.sin(s * 1.9) * 0.05;
+      j.twist = Math.sin(s * 1.3) * 0.055;
+      j.lean = 0.01;
+      break;
+    }
+    case 'celebrating': {
+      // Energetic fist-pump / cheer.
+      const pump = Math.sin(s * 7);
+      j.armLX = -2.55 + pump * 0.2;
+      j.armRX = -2.55 - pump * 0.2;
+      j.armLZ = -0.36;
+      j.armRZ = 0.36;
+      j.elbowL = -0.34 - Math.max(0, pump) * 0.36;
+      j.elbowR = -0.34 - Math.max(0, -pump) * 0.36;
+      j.wristLX = -0.18;
+      j.wristRX = -0.18;
+      j.fingerL = 0.8;
+      j.fingerR = 0.8;
+      j.headX = -0.12 + Math.abs(pump) * 0.04;
+      j.headZ = pump * 0.06;
+      j.rootY = Math.abs(Math.sin(s * 7)) * 0.1;
+      j.twist = Math.sin(s * 3.5) * 0.08;
+      break;
+    }
+    default: {
+      // Friendly open posture, subtle breathing and a gentle look toward the user.
+      j.armLX = 0.05;
+      j.armRX = 0.05;
+      j.armLZ = 0.14;
+      j.armRZ = -0.14;
+      j.elbowL = -0.18 + Math.sin(s * 1.5) * 0.02;
+      j.elbowR = -0.18 + Math.sin(s * 1.5 + 0.6) * 0.02;
+      j.headX = 0.03 + Math.sin(s * 1.2) * 0.025;
+      j.headZ = Math.sin(s * 0.8) * 0.04;
+      break;
+    }
+  }
+  return j;
 }

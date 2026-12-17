@@ -7,10 +7,11 @@ import type { BuildingId } from '@/lib/nexus/campus-evolution';
 import {
   BUILDINGS, BUILDING_IDS, FLAT_BOUND, LAKE, inRoad, inPlaza, isPaved,
 } from '@/components/nexus/world/world-layout';
+import { buildingLevelDef, clampBuildingLevel, type BuildingLevel } from '@/lib/nexus/building-upgrades';
 
 // ─── Shrine size tiers ────────────────────────────────────────────────────────
 
-export type ShrineTier = 1 | 2 | 3 | 4;
+export type ShrineTier = BuildingLevel;
 
 export interface ShrineSize {
   tier: ShrineTier;
@@ -24,29 +25,31 @@ export interface ShrineSize {
   costTimber: number;
 }
 
+function sizeFor(id: BuildingId, level: ShrineTier): ShrineSize {
+  const d = buildingLevelDef(id, level);
+  return { tier: level, side: d.side, name: d.name, blurb: d.blurb, costCoins: d.costCoins, costTimber: d.costTimber };
+}
+
+/** Generic five-step size table (the per-building names live in building-upgrades). */
 export const SHRINE_SIZES: Record<ShrineTier, ShrineSize> = {
-  1: { tier: 1, side: 6, name: 'Compact Wooden Chapel', blurb: 'Single cedar roof, one torii gate, a small altar screen.', costCoins: 0, costTimber: 0 },
-  2: { tier: 2, side: 8, name: 'Expanded Vermilion Shrine', blurb: 'Wider veranda, twin stone lanterns, a bigger study hall.', costCoins: 300, costTimber: 2 },
-  3: { tier: 3, side: 10, name: 'Grand Two-Tier Temple', blurb: 'Layered ceramic eaves, koi border, inner scroll racks.', costCoins: 700, costTimber: 5 },
-  4: { tier: 4, side: 12, name: 'Imperial Golden Pagoda', blurb: 'Three-tier pagoda spire, gold finials and a sakura ring.', costCoins: 1400, costTimber: 9 },
+  1: sizeFor('observatory', 1),
+  2: sizeFor('observatory', 2),
+  3: sizeFor('observatory', 3),
+  4: sizeFor('observatory', 4),
+  5: sizeFor('observatory', 5),
 };
 
 export function clampTier(value: number): ShrineTier {
-  const n = Math.round(Number.isFinite(value) ? value : 1);
-  return Math.min(4, Math.max(1, n)) as ShrineTier;
+  return clampBuildingLevel(value);
 }
 
-/** Next size tier and its price, or null when already at Imperial. */
-export function nextShrineSize(current: number): { tier: ShrineTier; size: ShrineSize; cost: number; timber: number } | null {
+/** Next size tier and its price, or null when already at Lv.5. */
+export function nextShrineSize(current: number, id: BuildingId = 'observatory'): { tier: ShrineTier; size: ShrineSize; cost: number; timber: number } | null {
   const tier = clampTier(current);
-  if (tier >= 4) return null;
+  if (tier >= 5) return null;
   const next = (tier + 1) as ShrineTier;
-  return {
-    tier: next,
-    size: SHRINE_SIZES[next],
-    cost: SHRINE_SIZES[next].costCoins,
-    timber: SHRINE_SIZES[next].costTimber,
-  };
+  const size = sizeFor(id, next);
+  return { tier: next, size, cost: size.costCoins, timber: size.costTimber };
 }
 
 export interface Footprint {

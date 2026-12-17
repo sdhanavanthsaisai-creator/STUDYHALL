@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { toast } from 'sonner';
-import { Loader2, Mic, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
+import { Loader2, Mic, Sparkles, Trash2, TriangleAlert, Volume2, VolumeX } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import { useEggTaps } from './easter-egg';
 import { MarkdownMath } from './markdown-math';
+import AiCompanionStage from './AiCompanionStage';
+import type { CompanionMood } from '@/components/nexus/world/CharacterRig';
 import { buildAiStats, mockCoachReply } from '@/lib/nexus/ai-context';
 import { STATIONS, isStationId, type StationId } from '@/lib/nexus/station-personas';
 import { cn } from '@/lib/utils';
@@ -93,7 +95,14 @@ export default function AIDrawer() {
   const [preparing, setPreparing] = useState(false);
   /** Active campus specialist persona (set by station buttons in Game Mode). */
   const [station, setStation] = useState<StationId | null>(null);
+  const [companionOpen, setCompanionOpen] = useState(true);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [celebrate, setCelebrate] = useState(false);
+  const [explaining, setExplaining] = useState(false);
+  const [ttsSupported, setTtsSupported] = useState(false);
   const dictRef = useRef<{ start: () => void; stop: () => void; abort: () => void } | null>(null);
+  const celebrateTimer = useRef<number | null>(null);
+  const explainTimer = useRef<number | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const offlineToastedRef = useRef(false);
   const sendRef = useRef<(raw?: string) => Promise<void>>(() => Promise.resolve());
@@ -153,6 +162,67 @@ export default function AIDrawer() {
     if (!open) setStation(null);
   }, [open]);
 
+  // Read-aloud is optional and only offered when the browser supports speech.
+  useEffect(() => {
+    setTtsSupported(typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined');
+    return () => {
+      window.clearTimeout(celebrateTimer.current ?? undefined);
+      window.clearTimeout(explainTimer.current ?? undefined);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    };
+  }, []);
+
+  const markAssistantMood = (text: string) => {
+    const praise = /(congrat|great job|well done|excellent|amazing|awesome|proud of|perfect|keep it up|milestone|🎉|🔥)/i.test(text);
+    if (celebrateTimer.current) window.clearTimeout(celebrateTimer.current);
+    if (explainTimer.current) window.clearTimeout(explainTimer.current);
+    if (praise) {
+      setExplaining(false);
+      setCelebrate(true);
+      celebrateTimer.current = window.setTimeout(() => setCelebrate(false), 4200);
+    } else {
+      setCelebrate(false);
+      setExplaining(true);
+      explainTimer.current = window.setTimeout(() => setExplaining(false), 5000);
+    }
+  };
+
+  const stopSpeaking = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    setSpeakingId(null);
+  };
+
+  const speakableText = (md: string) => md
+    .replace(/```[\s\S]*?```/g, ' code block. ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[#*_`>|$]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1500);
+
+  const toggleSpeak = (id: string, content: string) => {
+    if (!ttsSupported) return;
+    if (speakingId === id) {
+      stopSpeaking();
+      return;
+    }
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(speakableText(content));
+      utter.lang = 'en-US';
+      utter.rate = 1;
+      utter.pitch = 1;
+      utter.onend = () => setSpeakingId((cur) => (cur === id ? null : cur));
+      utter.onerror = () => setSpeakingId((cur) => (cur === id ? null : cur));
+      setSpeakingId(id);
+      synth.speak(utter);
+    } catch {
+      setSpeakingId(null);
+      toast.error('Read aloud is not available on this device');
+    }
+  };
+
   const send = async (raw?: string) => {
     const content = (raw ?? input).trim();
     if (!content || loading) return;
@@ -163,6 +233,9 @@ export default function AIDrawer() {
     setInput('');
     setLoading(true);
     setProviderError(null);
+    setCelebrate(false);
+    setExplaining(false);
+    stopSpeaking();
     addChat({ role: 'user', content });
     const userMsg = { role: 'user' as const, content };
     const history = [...chat, userMsg].slice(-10).map((m) => ({ role: m.role, content: m.content }));
@@ -171,7 +244,9 @@ export default function AIDrawer() {
     // No key for the chosen provider is not a failure — answer from the offline
     // coach and point at Settings instead of reporting a provider error.
     if (settings.aiProvider !== 'nexus' && !providerKey) {
-      addChat({ role: 'assistant', content: mockCoachReply(content, buildAiStats(useNexus.getState())), provider: 'offline' });
+      const offlineText = mockCoachReply(content, buildAiStats(useNexus.getState()));
+      addChat({ role: 'assistant', content: offlineText, provider: 'offline' });
+      markAssistantMood(offlineText);
       setLoading(false);
       return;
     }
@@ -201,15 +276,13 @@ export default function AIDrawer() {
       // Our own throttle, not the provider's: say so plainly and still answer
       // from the offline coach so the panel keeps working.
       if (res.status === 429) {
-        addChat({
-          role: 'assistant',
-          content: mockCoachReply(
-            content,
-            buildAiStats(useNexus.getState()),
-            'Too many messages just now — wait a moment and ask again.',
-          ),
-          provider: 'offline',
-        });
+        const coolingText = mockCoachReply(
+          content,
+          buildAiStats(useNexus.getState()),
+          'Too many messages just now — wait a moment and ask again.',
+        );
+        addChat({ role: 'assistant', content: coolingText, provider: 'offline' });
+        markAssistantMood(coolingText);
         toast.error('Coach is cooling down', {
           description: data?.error ?? 'Too many messages just now. Try again in a moment.',
         });
@@ -222,6 +295,7 @@ export default function AIDrawer() {
       if (!res.ok && !data?.text) throw new Error(`Coach request failed (${res.status})`);
       if (!data?.text) throw new Error('Empty reply from coach');
       addChat({ role: 'assistant', content: data.text, provider: data.mock ? 'mock' : (data.provider ?? settings.aiProvider) });
+      markAssistantMood(data.text);
     } catch {
       // Route missing / provider down → deterministic offline fallback.
       const text = mockCoachReply(
@@ -230,6 +304,7 @@ export default function AIDrawer() {
         'The coach service could not be reached — check your connection and try again.',
       );
       addChat({ role: 'assistant', content: text, provider: 'offline' });
+      markAssistantMood(text);
       if (!offlineToastedRef.current) {
         offlineToastedRef.current = true;
         toast.info('Coach is in offline mode', { description: 'Using built-in replies. Add an AI key in Settings for full coaching.' });
@@ -305,17 +380,30 @@ export default function AIDrawer() {
     rec.start();
   };
 
-  // Never leave the microphone hot: closing the drawer releases it.
+  // Never leave the microphone hot or speech playing: closing releases both.
   useEffect(() => {
     if (open) return;
     dictRef.current?.abort();
     dictRef.current = null;
     setDictating(false);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+    setSpeakingId(null);
   }, [open]);
 
   useEffect(() => () => {
     dictRef.current?.abort();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
   }, []);
+
+  const companionMood: CompanionMood = loading
+    ? 'thinking'
+    : speakingId
+      ? 'talking'
+      : celebrate
+        ? 'celebrating'
+        : explaining
+          ? 'talking'
+          : 'idle';
 
   const onTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -361,6 +449,7 @@ export default function AIDrawer() {
               className="h-8 w-8"
               onClick={() => {
                 if (!chat.length) return;
+                stopSpeaking();
                 clearChat();
                 setProviderError(null);
                 toast.success('Chat cleared');
@@ -397,6 +486,23 @@ export default function AIDrawer() {
           </div>
         )}
 
+        {/* Companion stage — dockable and collapsible */}
+        <div className="border-b border-border/60">
+          <div className="flex items-center justify-between gap-2 px-3 py-2">
+            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Study Companion</span>
+            <button
+              type="button"
+              onClick={() => setCompanionOpen((v) => !v)}
+              aria-expanded={companionOpen}
+              data-testid="toggle-companion"
+              className="rounded-full border border-border/70 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            >
+              {companionOpen ? 'Hide Companion' : 'Show Companion'}
+            </button>
+          </div>
+          {companionOpen && <AiCompanionStage mood={companionMood} className="h-40 sm:h-44" />}
+        </div>
+
         {/* Messages */}
         {chat.length === 0 && !loading ? (
           <EmptyChatState />
@@ -416,10 +522,32 @@ export default function AIDrawer() {
                     {/* The user's own question can hold maths too, so both sides
                         go through the same Markdown + KaTeX renderer. */}
                     <Markdown content={m.content} />
-                    {m.role === 'assistant' && (m.provider === 'mock' || m.provider === 'offline') && (
-                      <Badge variant="outline" className="mt-2 text-[9px] uppercase tracking-wider text-muted-foreground">
-                        offline mode
-                      </Badge>
+                    {m.role === 'assistant' && ((m.provider === 'mock' || m.provider === 'offline') || ttsSupported) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {(m.provider === 'mock' || m.provider === 'offline') && (
+                          <Badge variant="outline" className="text-[9px] uppercase tracking-wider text-muted-foreground">
+                            offline mode
+                          </Badge>
+                        )}
+                        {ttsSupported && (
+                          <button
+                            type="button"
+                            onClick={() => toggleSpeak(m.id, m.content)}
+                            aria-pressed={speakingId === m.id}
+                            aria-label={speakingId === m.id ? 'Mute read aloud' : 'Read aloud'}
+                            data-testid={`ai-speak-${m.id}`}
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors',
+                              speakingId === m.id
+                                ? 'border-primary/50 bg-primary/15 text-primary'
+                                : 'border-border/70 text-muted-foreground hover:border-primary/40 hover:text-foreground',
+                            )}
+                          >
+                            {speakingId === m.id ? <VolumeX className="h-3 w-3" aria-hidden="true" /> : <Volume2 className="h-3 w-3" aria-hidden="true" />}
+                            {speakingId === m.id ? 'Mute' : 'Read Aloud'}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>

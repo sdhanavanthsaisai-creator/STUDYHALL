@@ -36,6 +36,7 @@ interface PlayerProps {
   onNearBuilding: (id: ReturnType<typeof nearestBuilding>) => void;
   onPortalWarp: () => void;
   onMoveBroadcast?: (x: number, y: number, z: number, yaw: number) => void;
+  realistic?: boolean;
 }
 
 /** Does the player AABB at feet position (px,py,pz) overlap any solid block? */
@@ -80,10 +81,11 @@ function supportBelow(world: WorldGeometry, px: number, pz: number, fromY: numbe
 
 // ─── Controller ───────────────────────────────────────────────────────────────
 
-export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadcast }: PlayerProps) {
+export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadcast, realistic = false }: PlayerProps) {
   const cameraMode = useWorldUI((s) => s.camera);
   const emote = useWorldUI((s) => s.emote);
   const resetTick = useWorldUI((s) => s.resetTick);
+  const fastTravel = useWorldUI((s) => s.fastTravel);
   const groupRef = useRef<THREE.Group>(null);
 
   const pos = useRef({ x: SPAWN.x, y: 6, z: SPAWN.z });
@@ -111,6 +113,30 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     playerRef.z = pos.current.z;
     playerRef.yaw = yaw.current;
   }, [world]);
+
+  // Fast Travel from the Sanctuary Map: land at the shrine entrance, clear
+  // momentum and consume the one-shot request so it never fires twice.
+  useEffect(() => {
+    if (!fastTravel) return;
+    const g = groundHeightAt(world, fastTravel.x, fastTravel.z) + 1;
+    pos.current.x = fastTravel.x;
+    pos.current.y = g + 0.1;
+    pos.current.z = fastTravel.z;
+    vel.current.x = 0;
+    vel.current.y = 0;
+    vel.current.z = 0;
+    grounded.current = false;
+    visualY.current = pos.current.y;
+    faceYaw.current = yaw.current;
+    playerRef.x = pos.current.x;
+    playerRef.y = pos.current.y;
+    playerRef.z = pos.current.z;
+    playerRef.yaw = yaw.current;
+    playerRef.moving = false;
+    const ui = useWorldUI.getState();
+    ui.setWalkPath(null);
+    ui.clearFastTravel(fastTravel.tick);
+  }, [fastTravel, world]);
 
   // Reset View / Center on Character: snap the orbit behind the character.
   useEffect(() => {
@@ -146,7 +172,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     if (!e.nativeEvent.isPrimary) return;
     // The Sim map (Diorama) and Build Mode own their gestures: taps and two-finger
     // holds must never open the emote wheel there.
-    if (ui.buildMode || ui.camera === 'iso' || ui.openBuilding || ui.emoteOpen) return;
+    if (ui.buildMode || ui.camera === 'iso' || ui.openBuilding || ui.emoteOpen || ui.mapOpen) return;
     const x = e.clientX;
     const y = e.clientY;
     const startId = e.nativeEvent.pointerId;
@@ -209,7 +235,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       // Build Mode, interior overlays and the iso Sim map own the keyboard: no walking.
       const ui = useWorldUI.getState();
-      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen) return;
+      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen || ui.mapOpen) return;
       const k = e.key.toLowerCase();
       if (k === ' ') {
         e.preventDefault();
@@ -240,7 +266,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     const v = vel.current;
     const nowMs = performance.now();
     const walkPath = useWorldUI.getState().walkPath;
-    const frozen = useWorldUI.getState().openBuilding !== null || useWorldUI.getState().buildMode;
+    const frozen = useWorldUI.getState().openBuilding !== null || useWorldUI.getState().buildMode || useWorldUI.getState().mapOpen;
 
     // Auto-walk (minimap click): follow the A* waypoints, popping each on
     // arrival; the last pop clears the route and hands control back.
@@ -421,10 +447,10 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
   return (
     <group ref={groupRef} position={[SPAWN.x, 6, SPAWN.z]} onPointerDown={beginLongPress}>
       {cameraMode !== 'first' && (
-        <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} />
+        <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} castShadow={realistic} />
       )}
-      {/* simple blob shadow keeps the avatar grounded visually */}
-      <mesh position={[0, 0.03, 0]} rotation-x={-Math.PI / 2}>
+      {/* simple blob shadow keeps the avatar grounded visually (real shadows replace it) */}
+      <mesh position={[0, 0.03, 0]} rotation-x={-Math.PI / 2} visible={!realistic}>
         <planeGeometry args={[0.72, 0.72]} />
         <meshBasicMaterial color="#000000" transparent opacity={0.28} depthWrite={false} />
       </mesh>

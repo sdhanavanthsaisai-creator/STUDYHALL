@@ -67,11 +67,12 @@ function drawBlock(
   ctx.closePath(); ctx.fill();
 }
 
-const TIER_COLORS: Record<number, string> = { 1: '#a07a4a', 2: '#9aa0a6', 3: '#3f8f5f', 4: '#6fd6e8' };
+const TIER_COLORS: Record<number, string> = { 1: '#a07a4a', 2: '#9aa0a6', 3: '#3f8f5f', 4: '#6fd6e8', 5: '#d8b04c' };
 
 export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'webgl' }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const campus = useCampusState();
+  const buildingLevels = useNexus((s) => s.buildingLevels);
   const dailyLogs = useNexus((s) => s.dailyLogs);
   const setSetting = useNexus((s) => s.setSetting);
   const profile = useNexus((s) => s.profile);
@@ -125,7 +126,7 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
     const order = [...BUILDING_IDS].sort((a, b) => (BUILDINGS[a].x + BUILDINGS[a].z) - (BUILDINGS[b].x + BUILDINGS[b].z));
     for (const id of order) {
       const b = BUILDINGS[id];
-      const tier = campus.buildings[id].tier;
+      const tier = Math.max(1, Math.min(5, Math.round(buildingLevels?.[id] ?? 1)));
       const color = TIER_COLORS[tier] ?? TIER_COLORS[1];
       const w = b.w / sc;
       const d = b.d / sc;
@@ -133,8 +134,9 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
       const bz = b.z / sc;
       drawBlock(ctx, bx - w / 2, bz - d / 2, 1, color, cx, cy, w, d);
       drawBlock(ctx, bx - w / 2.6, bz - d / 2.6, 2.1, color, cx, cy, w * 0.8, d * 0.8);
-      // Roof cap + tier beacon
-      drawBlock(ctx, bx - w / 3.4, bz - d / 3.4, 2.3, tier >= 4 ? '#6fd6e8' : '#a07a4a', cx, cy, w * 0.6, d * 0.6);
+      // Roof cap + tier beacon (gold crown at Lv.5)
+      drawBlock(ctx, bx - w / 3.4, bz - d / 3.4, 2.3, tier >= 5 ? '#ffd86b' : tier >= 4 ? '#6fd6e8' : '#a07a4a', cx, cy, w * 0.6, d * 0.6);
+      if (tier >= 4) drawBlock(ctx, bx - w / 8, bz - d / 8, 3.2, tier >= 5 ? '#ffe7a6' : '#9bf7ff', cx, cy, w * 0.25, d * 0.25);
       if (hovered === id) {
         ctx.fillStyle = 'rgba(255,255,255,0.9)';
         ctx.font = '700 11px ui-monospace, monospace';
@@ -143,7 +145,7 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
         ctx.fillText(b.glyph, tx, ty);
       }
     }
-  }, [campus, hovered, streak.current]);
+  }, [campus, buildingLevels, hovered, streak.current]);
 
   const remaining = pomoRemainingMs(pomo, Date.now());
   const clock = `${String(Math.floor(remaining / 60000)).padStart(2, '0')}:${String(Math.floor((remaining % 60000) / 1000)).padStart(2, '0')}`;
@@ -186,7 +188,7 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
   const buildingButtons = BUILDING_IDS.map((id) => ({
     id,
     label: BUILDINGS[id].prompt,
-    tier: campus.buildings[id].tier,
+    tier: Math.max(1, Math.min(5, Math.round(buildingLevels?.[id] ?? 1))),
     blurb: campus.buildings[id].blurb,
   }));
 
@@ -279,7 +281,7 @@ export default function IsometricFallbackMap({ reason }: { reason: 'motion' | 'w
           >
             <span className="flex w-full items-center justify-between">
               <span className="text-[11px] font-bold leading-tight">{b.label}</span>
-              <span className="rounded-full bg-foreground/10 px-1.5 py-0.5 text-[9px] font-bold">{`T${b.tier}`}</span>
+              <span className="rounded-full bg-foreground/10 px-1.5 py-0.5 text-[9px] font-bold">{`Lv.${b.tier}`}</span>
             </span>
             <span className="line-clamp-2 text-[9px] leading-snug text-muted-foreground">{b.blurb}</span>
             <span className="mt-0.5 flex items-center gap-1 text-[9px] font-semibold text-primary">

@@ -14,6 +14,7 @@ import {
   findDecorationAt, occupiedRectangles, rotatedSize, validateDecoration,
 } from '@/lib/nexus/sanctuary-expansion';
 import { useSanctuary } from '@/lib/nexus/sanctuary-store';
+import { useNexus } from '@/lib/nexus/store';
 import { useWorldUI } from './world-store';
 
 const GROUND_Y = 3;
@@ -23,7 +24,7 @@ export function BuildGhost() {
   const type = useWorldUI((s) => s.buildItem);
   const movingId = useWorldUI((s) => s.movingDecorationId);
   const rotation = useWorldUI((s) => s.buildRotation);
-  const purchasedTiers = useSanctuary((s) => s.purchasedTiers);
+  const purchasedTiers = useNexus((s) => s.buildingLevels);
   const unlockedTerraces = useSanctuary((s) => s.unlockedTerraces);
   const decorations = useSanctuary((s) => s.decorations);
   const addDecoration = useSanctuary((s) => s.addDecoration);

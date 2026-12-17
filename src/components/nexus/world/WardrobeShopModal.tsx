@@ -7,7 +7,8 @@
 // or UV-mapped Bedrock skin rig). Right: the catalog with Equip / Unlock
 // buttons and the coin balance in tabular-nums. The "My Imports" tab parses
 // .mcpack / .png files entirely in the browser and stores them on this device
-// only. With reduced motion the turntable stops (still fully usable).
+// only. The turntable stops when motion is calm, off, or reduce3d is on
+// (still fully usable).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
@@ -147,6 +148,7 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
   const purchaseSkin = useNexus((s) => s.purchaseSkin);
   const equipSkin = useNexus((s) => s.equipSkin);
   const motionLevel = useEffectiveMotion();
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
 
   const [category, setCategory] = useState<ShopTab>('skins');
   const [preview, setPreview] = useState<AvatarConfig>(() => sanitizeAvatarConfig(equipped));
@@ -157,7 +159,7 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
   const previewPose = pomoPhase === 'focus' ? 'studying' as const : 'idle' as const;
 
   const items = useMemo(() => WARDROBE_ITEMS.filter((i) => i.category === category), [category]);
-  const spin = motionLevel !== 'off';
+  const spin = motionLevel === 'full' && !reduce3d;
 
   // Show whatever is currently worn when the boutique opens.
   useEffect(() => {

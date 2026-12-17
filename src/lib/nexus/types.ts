@@ -2,6 +2,8 @@
 import type { CoachProfileContext, OnboardingPlan } from './onboarding/types';
 import type { CursorStyle, Density, GlassLevel, MotionLevel, PressStyle, RadiusScale } from './motion';
 import type { AvatarConfig } from './wardrobe-catalog';
+import type { WeatherMode, WeatherPreset } from './weather-system';
+import type { BuildingId } from './campus-evolution';
 
 export type ID = string;
 
@@ -242,6 +244,9 @@ export interface Friend {
   weekMinutes: number[];
   note: string;
   addedAt: string;
+  /** Optional showcase look captured from a study room or friend card. */
+  avatarConfig?: Partial<AvatarConfig>;
+  skinId?: string | null;
 }
 
 export interface Settings {
@@ -289,6 +294,9 @@ export interface Settings {
   pressSounds: boolean;
   /** Vibration on press, where the device supports it. */
   haptics: boolean;
+  /** Sanctuary weather: Auto follows clock/Pomodoro, Custom pins a preset. */
+  weatherMode: WeatherMode;
+  customWeather: WeatherPreset;
 }
 
 // ─── Hidden feature discoveries (easter eggs) ────────────────────────────────
@@ -374,6 +382,8 @@ export interface NexusData {
   wardrobe: WardrobeState;
   /** Campus evolution milestones already celebrated (building stages, expansions). */
   campusCelebrated: string[];
+  /** Synced Lv.1–5 upgrade levels for every campus building. */
+  buildingLevels: Record<BuildingId, number>;
 }
 
 /** Compact stats snapshot sent to the AI coach. */

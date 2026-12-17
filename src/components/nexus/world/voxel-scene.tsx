@@ -6,7 +6,7 @@
 // notices the world. Dynamic pieces (player, peers, particles) live elsewhere.
 
 import { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { seasonVoxelTexture, voxelTexture, type VoxelSeason, type VoxelTextureId } from './voxel-textures';
 import type { SimPhase } from '@/lib/nexus/sim-engine';
@@ -17,6 +17,8 @@ import { APPROACH_GATES } from './sakura-roads';
 import { useIsland, pomoRemainingMs } from '@/lib/nexus/island-store';
 import { useNexus } from '@/lib/nexus/store';
 import { pad2 } from '@/lib/nexus/utils';
+import { pickLanternLights, type WorldShaderPreset } from './shader-preset';
+import type { WeatherDef } from '@/lib/nexus/weather-system';
 
 const GLOW_TYPES = new Set<VoxelTextureId>(['lantern', 'crystal', 'portal', 'gold', 'emerald', 'copper']);
 
@@ -39,14 +41,24 @@ function getWaterTexture(): THREE.CanvasTexture {
 
 const SEASONAL_BLOCKS = new Set<VoxelTextureId>(['leaves', 'sakura', 'grass_top', 'grass_side']);
 
-function materialFor(t: VoxelTextureId, season: VoxelSeason, lanternGlow: number): THREE.Material {
+function materialFor(
+  t: VoxelTextureId,
+  season: VoxelSeason,
+  lanternGlow: number,
+  realistic: boolean,
+  highDetail: boolean,
+): THREE.Material {
   if (t === 'lantern') {
     // Lanterns sit dim and warm by day, then shine bright at evening and night.
     const color = new THREE.Color(LANTERN_DAY_COLOR).lerp(new THREE.Color(LANTERN_NIGHT_COLOR), lanternGlow);
     return new THREE.MeshBasicMaterial({ map: voxelTexture('lantern'), color, toneMapped: false });
   }
   if (t === 'glass') {
-    return new THREE.MeshLambertMaterial({ map: voxelTexture('glass'), transparent: true, opacity: 0.62, depthWrite: false });
+    const map = voxelTexture('glass');
+    if (realistic && highDetail) {
+      return new THREE.MeshStandardMaterial({ map, transparent: true, opacity: 0.6, depthWrite: false, roughness: 0.15, metalness: 0.15 });
+    }
+    return new THREE.MeshLambertMaterial({ map, transparent: true, opacity: 0.62, depthWrite: false });
   }
   const map = SEASONAL_BLOCKS.has(t) ? seasonVoxelTexture(t, season) : voxelTexture(t);
   if (t === 'leaves' || t === 'sakura') {
@@ -54,14 +66,25 @@ function materialFor(t: VoxelTextureId, season: VoxelSeason, lanternGlow: number
   }
   if (GLOW_TYPES.has(t)) {
     // Unlit "emissive" blocks: portal pads, tier-3/4 accents.
-    return new THREE.MeshBasicMaterial({ map });
+    const emissiveGlow = realistic && (t === 'portal' || t === 'crystal');
+    return new THREE.MeshBasicMaterial({ map, toneMapped: !emissiveGlow });
+  }
+  if (realistic && highDetail) {
+    // Desktop Realistic keeps textures crisp while adding sun/moon highlights.
+    return new THREE.MeshStandardMaterial({ map, roughness: 0.88, metalness: 0.02 });
   }
   return new THREE.MeshLambertMaterial({ map });
 }
 
-export function BlockField({ blocks, tex, season, lanternGlow }: { blocks: VoxelBlock[]; tex: VoxelTextureId; season: VoxelSeason; lanternGlow: number }) {
+export function BlockField({ blocks, tex, season, lanternGlow, realistic = false, highDetail = false }: {
+  blocks: VoxelBlock[]; tex: VoxelTextureId; season: VoxelSeason; lanternGlow: number;
+  realistic?: boolean; highDetail?: boolean;
+}) {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const material = useMemo(() => materialFor(tex, season, lanternGlow), [tex, season, lanternGlow]);
+  const material = useMemo(
+    () => materialFor(tex, season, lanternGlow, realistic, highDetail),
+    [tex, season, lanternGlow, realistic, highDetail],
+  );
   const count = Math.max(1, blocks.length);
 
   useEffect(() => {
@@ -80,7 +103,14 @@ export function BlockField({ blocks, tex, season, lanternGlow }: { blocks: Voxel
   useEffect(() => () => material.dispose(), [material]);
 
   return (
-    <instancedMesh key={count} ref={ref} args={[undefined, undefined, count]} frustumCulled={false} castShadow={false} receiveShadow={false}>
+    <instancedMesh
+      key={count}
+      ref={ref}
+      args={[undefined, undefined, count]}
+      frustumCulled={false}
+      castShadow={realistic && tex !== 'glass' && tex !== 'lantern'}
+      receiveShadow={realistic}
+    >
       <boxGeometry args={[1, 1, 1]} />
       <primitive object={material} attach="material" />
     </instancedMesh>
@@ -88,7 +118,9 @@ export function BlockField({ blocks, tex, season, lanternGlow }: { blocks: Voxel
 }
 
 /** Small decorative cubes (torch flames) at half scale. */
-export function TorchField({ points, lanternGlow }: { points: { x: number; y: number; z: number }[]; lanternGlow: number }) {
+export function TorchField({ points, lanternGlow, realistic = false }: {
+  points: { x: number; y: number; z: number }[]; lanternGlow: number; realistic?: boolean;
+}) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const count = Math.max(1, points.length);
   const color = useMemo(
@@ -108,7 +140,7 @@ export function TorchField({ points, lanternGlow }: { points: { x: number; y: nu
     mesh.instanceMatrix.needsUpdate = true;
   }, [points]);
   return (
-    <instancedMesh key={count} ref={ref} args={[undefined, undefined, count]} frustumCulled={false}>
+    <instancedMesh key={count} ref={ref} args={[undefined, undefined, count]} frustumCulled={false} castShadow={realistic} receiveShadow={realistic}>
       <boxGeometry args={[1, 1, 1]} />
       <meshBasicMaterial map={voxelTexture('lantern')} color={color} toneMapped={false} />
     </instancedMesh>
@@ -136,10 +168,11 @@ function getGlowTexture(): THREE.CanvasTexture {
 }
 
 /** Warm point-cloud halos over every lantern and torch; fades in at dusk. */
-export function LanternGlow({ lanterns, torches, glow }: {
+export function LanternGlow({ lanterns, torches, glow, realistic = false }: {
   lanterns: { x: number; y: number; z: number }[];
   torches: { x: number; y: number; z: number }[];
   glow: number;
+  realistic?: boolean;
 }) {
   const mat = useRef<THREE.PointsMaterial>(null);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
@@ -159,7 +192,7 @@ export function LanternGlow({ lanterns, torches, glow }: {
   useFrame((state) => {
     if (!mat.current) return;
     const pulse = reduce3d ? 1 : 0.88 + Math.sin(state.clock.elapsedTime * 2.2) * 0.12;
-    mat.current.opacity = glow * 0.85 * pulse;
+    mat.current.opacity = glow * (realistic ? 1.12 : 0.85) * pulse;
   });
 
   if (count === 0) return null;
@@ -171,11 +204,11 @@ export function LanternGlow({ lanterns, torches, glow }: {
       <pointsMaterial
         ref={mat}
         map={getGlowTexture()}
-        color="#ffd48a"
-        size={3.6}
+        color={realistic ? '#ffc57a' : '#ffd48a'}
+        size={realistic ? 4.4 : 3.6}
         sizeAttenuation
         transparent
-        opacity={glow * 0.85}
+        opacity={glow * (realistic ? 1.12 : 0.85)}
         depthWrite={false}
         blending={THREE.AdditiveBlending}
         toneMapped={false}
@@ -185,7 +218,10 @@ export function LanternGlow({ lanterns, torches, glow }: {
 }
 
 /** All static blocks of the world, batched by texture. */
-export function WorldBlocks({ world, season, lanternGlow }: { world: WorldGeometry; season: VoxelSeason; lanternGlow: number }) {
+export function WorldBlocks({ world, season, lanternGlow, realistic = false, highDetail = false }: {
+  world: WorldGeometry; season: VoxelSeason; lanternGlow: number;
+  realistic?: boolean; highDetail?: boolean;
+}) {
   const fields = useMemo(() => {
     const out: { tex: VoxelTextureId; blocks: VoxelBlock[] }[] = [];
     world.byType.forEach((blocks, tex) => out.push({ tex, blocks }));
@@ -194,28 +230,46 @@ export function WorldBlocks({ world, season, lanternGlow }: { world: WorldGeomet
   return (
     <>
       {fields.map((f) => (
-        <BlockField key={f.tex} tex={f.tex} blocks={f.blocks} season={season} lanternGlow={lanternGlow} />
+        <BlockField key={f.tex} tex={f.tex} blocks={f.blocks} season={season} lanternGlow={lanternGlow} realistic={realistic} highDetail={highDetail} />
       ))}
-      <TorchField points={world.torches} lanternGlow={lanternGlow} />
-      <LanternGlow lanterns={world.lanterns} torches={world.torches} glow={lanternGlow} />
+      <TorchField points={world.torches} lanternGlow={lanternGlow} realistic={realistic} />
+      <LanternGlow lanterns={world.lanterns} torches={world.torches} glow={lanternGlow} realistic={realistic} />
     </>
   );
 }
 
 // ─── Water ────────────────────────────────────────────────────────────────────
 
-export function Water() {
+export function Water({ realistic = false, animate = true }: { realistic?: boolean; animate?: boolean }) {
   const mat = useRef<THREE.MeshBasicMaterial>(null);
+  const standardMat = useRef<THREE.MeshStandardMaterial>(null);
   useFrame((_, dt) => {
-    const tex = getWaterTexture();
-    tex.offset.y += dt * 0.015;
-    tex.offset.x += Math.sin(performance.now() / 6000) * dt * 0.006;
-    if (mat.current) mat.current.opacity = 0.52 + Math.sin(performance.now() / 2400) * 0.05;
+    if (animate) {
+      const tex = getWaterTexture();
+      tex.offset.y += dt * 0.015;
+      tex.offset.x += Math.sin(performance.now() / 6000) * dt * 0.006;
+    }
+    const wave = animate ? Math.sin(performance.now() / 2400) * 0.05 : 0;
+    if (mat.current) mat.current.opacity = 0.52 + wave;
+    if (standardMat.current) standardMat.current.opacity = 0.58 + wave * 0.7;
   });
   return (
-    <mesh rotation-x={-Math.PI / 2} position={[0, WATER_LEVEL + 0.02, 0]}>
+    <mesh rotation-x={-Math.PI / 2} position={[0, WATER_LEVEL + 0.02, 0]} receiveShadow={realistic}>
       <planeGeometry args={[WORLD_HALF * 2 + 24, WORLD_HALF * 2 + 24]} />
-      <meshBasicMaterial ref={mat} map={getWaterTexture()} transparent opacity={0.55} depthWrite={false} />
+      {realistic ? (
+        <meshStandardMaterial
+          ref={standardMat}
+          map={getWaterTexture()}
+          color="#b6dcf2"
+          transparent
+          opacity={0.58}
+          roughness={0.18}
+          metalness={0.22}
+          depthWrite={false}
+        />
+      ) : (
+        <meshBasicMaterial ref={mat} map={getWaterTexture()} transparent opacity={0.55} depthWrite={false} />
+      )}
     </mesh>
   );
 }
@@ -229,10 +283,101 @@ const NIGHT_SKY = new THREE.Color('#0b1322');
 const BREAK_SKY = new THREE.Color('#3d2431');
 const STAR_GEO_POINTS = 240;
 
-export function CampusSky({ phase, season, simPhase }: { phase: CampusPhase; season: VoxelSeason; simPhase: SimPhase }) {
+const SKY_TOP_BLUE = new THREE.Color('#1f5f9f');
+const SKY_HORIZON_WARM = new THREE.Color('#ffe2c2');
+const SKY_TOP_TMP = new THREE.Color();
+const SKY_HORIZON_TMP = new THREE.Color();
+const SKY_SUN_DIR = new THREE.Vector3();
+// Shared per-frame scratch colours for the weather blend (zero allocations).
+const WX_TOP = new THREE.Color();
+const WX_HORIZON = new THREE.Color();
+const WX_SUN = new THREE.Color();
+const WX_HEMI_SKY = new THREE.Color();
+const WX_HEMI_GROUND = new THREE.Color();
+const WX_SCRATCH = new THREE.Color();
+
+const SKY_DOME_VERTEX = `
+  varying vec3 vSkyDir;
+  void main() {
+    vec4 world = modelMatrix * vec4(position, 1.0);
+    vSkyDir = world.xyz - cameraPosition;
+    gl_Position = projectionMatrix * viewMatrix * world;
+  }
+`;
+
+const SKY_DOME_FRAGMENT = `
+  uniform vec3 uTop;
+  uniform vec3 uHorizon;
+  uniform vec3 uSunColor;
+  uniform vec3 uSunDir;
+  uniform float uGlow;
+  varying vec3 vSkyDir;
+  void main() {
+    vec3 dir = normalize(vSkyDir);
+    float h = clamp(dir.y, 0.0, 1.0);
+    vec3 col = mix(uHorizon, uTop, pow(h, 0.55));
+    float sun = max(dot(dir, normalize(uSunDir)), 0.0);
+    col += uSunColor * (pow(sun, 180.0) * 1.3 + pow(sun, 8.0) * 0.22 * uGlow);
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+export function CampusSky({ phase, season, simPhase, shader = 'classic', shadowMapSize = 0, fogNear = 48, fogFar = 95, weather = null }: {
+  phase: CampusPhase; season: VoxelSeason; simPhase: SimPhase;
+  shader?: WorldShaderPreset; shadowMapSize?: number; fogNear?: number; fogFar?: number;
+  /** Active Auto / Custom weather; null keeps the plain seasonal palette. */
+  weather?: WeatherDef | null;
+}) {
   const dir = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
   const stars = useRef<THREE.Points>(null);
+  const fog = useRef<THREE.Fog>(null);
+  const skyMat = useRef<THREE.ShaderMaterial>(null);
+  const scene = useThree((s) => s.scene);
+  const realistic = shader === 'realistic';
+  // Smoothly damped atmosphere state: every target change eases in over ~1s.
+  const blend = useRef({
+    top: new THREE.Color('#1f5f9f'),
+    horizon: new THREE.Color('#8fc3ea'),
+    sun: new THREE.Color('#fff4e0'),
+    hemiSky: new THREE.Color('#d8ecff'),
+    hemiGround: new THREE.Color('#5a6a44'),
+    sunScale: 1,
+    hemiScale: 1,
+    fogNear,
+    fogFar,
+    starAlpha: 0,
+    glow: 0.55,
+  }).current;
+  const domeUniforms = useRef({
+    uTop: { value: new THREE.Color('#3f74ad') },
+    uHorizon: { value: new THREE.Color('#8fc3ea') },
+    uSunColor: { value: new THREE.Color('#fff4e0') },
+    uSunDir: { value: new THREE.Vector3(0.35, 0.8, 0.4) },
+    uGlow: { value: 0.55 },
+  }).current;
+
+  // Release the shadow map on preset switch / unmount so toggling the shader
+  // never leaves a stale GPU texture behind.
+  useEffect(() => {
+    const shadow = dir.current?.shadow;
+    if (!shadow) return;
+    if (shadow.map) {
+      shadow.map.dispose();
+      shadow.map = null;
+    }
+    if (realistic && shadowMapSize > 0) {
+      shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    }
+    return () => {
+      if (shadow.map) {
+        shadow.map.dispose();
+        shadow.map = null;
+      }
+    };
+  }, [realistic, shadowMapSize]);
 
   const starPositions = useMemo(() => {
     const arr = new Float32Array(STAR_GEO_POINTS * 3);
@@ -254,7 +399,9 @@ export function CampusSky({ phase, season, simPhase }: { phase: CampusPhase; sea
   const palette = SEASON_PALETTES[season];
   const skyHex = skyColorFor(season, simPhase, isBreak);
 
-  useFrame(() => {
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt || 0.016, 0.1);
+    const k = 1 - Math.exp(-dt * 2.2);
     // Sun arc follows the local clock; evening drops it low and warm.
     const now = new Date();
     const hour = now.getHours() + now.getMinutes() / 60;
@@ -262,31 +409,97 @@ export function CampusSky({ phase, season, simPhase }: { phase: CampusPhase; sea
       : isEvening ? 0.26
       : isNight ? 1.15
       : THREE.MathUtils.clamp(((hour - 6) / 12) * Math.PI, 0.22, Math.PI - 0.22);
+    const baseDir = isBreak ? 0.85
+      : isNight ? 0.3
+      : isEvening ? 0.95
+      : season === 'winter' ? 1.32
+      : season === 'autumn' ? 1.2
+      : 1.25;
+    const baseHemi = isBreak ? 0.55 : isNight ? 0.34 : isEvening ? 0.58 : 0.78;
+    const baseStars = isBreak ? 0.4 : isNight ? 0.9 : isEvening ? 0.35 : 0;
+    const baseSunHex = isBreak ? '#ffb066'
+      : isNight ? '#8fb0ff'
+      : isEvening ? (season === 'winter' ? '#ffc2a8' : '#ffb36b')
+      : season === 'autumn' ? '#ffd9a0'
+      : season === 'winter' ? '#eef4ff'
+      : '#fff4e0';
+
+    // 1) Base season/phase palette.
+    if (realistic) {
+      WX_TOP.set(skyHex).lerp(SKY_TOP_BLUE, isNight ? 0.25 : isBreak ? 0.35 : 0.42);
+      WX_HORIZON.set(skyHex).lerp(SKY_HORIZON_WARM, isNight ? 0.12 : isBreak ? 0.35 : 0.42);
+    } else {
+      WX_TOP.set(skyHex);
+      WX_HORIZON.set(skyHex);
+    }
+    WX_SUN.set(baseSunHex);
+    WX_HEMI_SKY.set(palette.ambient.sky);
+    WX_HEMI_GROUND.set(palette.ambient.ground);
+    let sunScale = 1;
+    let hemiScale = 1;
+    let fogNearTarget = fogNear;
+    let fogFarTarget = fogFar;
+    let starTarget = baseStars;
+    let glowTarget = isBreak ? 0.7 : isNight ? 0.3 : isEvening ? 1.1 : 0.6;
+
+    // 2) Weather overlay targets (sky, fog, sun/moon, ambient, stars, lantern mood).
+    if (weather) {
+      WX_HORIZON.lerp(WX_SCRATCH.set(weather.sky), 0.78);
+      WX_TOP.lerp(WX_SCRATCH.set(weather.skyTop), realistic ? 0.72 : 0);
+      WX_SUN.set(weather.sun);
+      WX_HEMI_SKY.set(weather.hemiSky);
+      WX_HEMI_GROUND.set(weather.hemiGround);
+      sunScale = weather.sunScale;
+      hemiScale = weather.hemiScale;
+      fogNearTarget = fogNear * weather.fogNearScale;
+      fogFarTarget = fogFar * weather.fogFarScale;
+      starTarget = Math.max(starTarget, weather.stars);
+      glowTarget = weather.glow;
+    }
+
+    // 3) Ease every value toward its target — a weather switch is a smooth fade.
+    blend.top.lerp(WX_TOP, k);
+    blend.horizon.lerp(WX_HORIZON, k);
+    blend.sun.lerp(WX_SUN, k);
+    blend.hemiSky.lerp(WX_HEMI_SKY, k);
+    blend.hemiGround.lerp(WX_HEMI_GROUND, k);
+    blend.sunScale += (sunScale - blend.sunScale) * k;
+    blend.hemiScale += (hemiScale - blend.hemiScale) * k;
+    blend.fogNear += (fogNearTarget - blend.fogNear) * k;
+    blend.fogFar += (fogFarTarget - blend.fogFar) * k;
+    blend.starAlpha += (starTarget - blend.starAlpha) * k;
+    blend.glow += (glowTarget - blend.glow) * k;
+
     if (dir.current) {
       dir.current.position.set(Math.cos(ang) * 60, Math.max(6, Math.sin(ang) * 70), 24);
-      dir.current.intensity = isBreak ? 0.85
-        : isNight ? 0.3
-        : isEvening ? 0.95
-        : season === 'winter' ? 1.32
-        : season === 'autumn' ? 1.2
-        : 1.25;
-      dir.current.color.set(
-        isBreak ? '#ffb066'
-          : isNight ? '#8fb0ff'
-          : isEvening ? (season === 'winter' ? '#ffc2a8' : '#ffb36b')
-          : season === 'autumn' ? '#ffd9a0'
-          : season === 'winter' ? '#eef4ff'
-          : '#fff4e0',
-      );
+      dir.current.intensity = baseDir * (realistic ? (isNight ? 1.15 : 1.28) : 1) * blend.sunScale;
+      dir.current.color.copy(blend.sun);
     }
     if (hemi.current) {
-      hemi.current.color.set(palette.ambient.sky);
-      hemi.current.groundColor.set(palette.ambient.ground);
-      hemi.current.intensity = isBreak ? 0.55 : isNight ? 0.34 : isEvening ? 0.58 : 0.78;
+      hemi.current.color.copy(blend.hemiSky);
+      hemi.current.groundColor.copy(blend.hemiGround);
+      hemi.current.intensity = baseHemi * (realistic ? 0.72 : 1) * blend.hemiScale;
     }
     if (stars.current) {
-      stars.current.visible = isNight || isEvening || isBreak;
-      (stars.current.material as THREE.PointsMaterial).opacity = isBreak ? 0.4 : isNight ? 0.9 : 0.35;
+      stars.current.visible = blend.starAlpha > 0.02;
+      (stars.current.material as THREE.PointsMaterial).opacity = blend.starAlpha;
+    }
+    if (fog.current) {
+      fog.current.color.copy(blend.horizon);
+      fog.current.near = blend.fogNear;
+      fog.current.far = blend.fogFar;
+    }
+    if (scene.background instanceof THREE.Color) scene.background.copy(blend.horizon);
+    if (skyMat.current) {
+      const u = skyMat.current.uniforms;
+      (u.uTop!.value as THREE.Color).copy(realistic ? blend.top : blend.horizon);
+      (u.uHorizon!.value as THREE.Color).copy(blend.horizon);
+      if (dir.current) {
+        (u.uSunColor!.value as THREE.Color).copy(blend.sun);
+        SKY_SUN_DIR.copy(dir.current.position).normalize();
+        (u.uSunDir!.value as THREE.Vector3).copy(SKY_SUN_DIR);
+      }
+      u.uGlow!.value = blend.glow;
     }
   });
 
@@ -294,9 +507,38 @@ export function CampusSky({ phase, season, simPhase }: { phase: CampusPhase; sea
     <>
       {/* Declarative scene background + fog — season + sim-phase palette. */}
       <color attach="background" args={[skyHex]} />
-      <fog attach="fog" args={[skyHex, 48, 95]} />
+      <fog ref={fog} attach="fog" args={[skyHex, fogNear, fogFar]} />
+      {realistic && (
+        <mesh renderOrder={-1} frustumCulled={false}>
+          <sphereGeometry args={[130, 24, 16]} />
+          <shaderMaterial
+            ref={skyMat}
+            uniforms={domeUniforms}
+            vertexShader={SKY_DOME_VERTEX}
+            fragmentShader={SKY_DOME_FRAGMENT}
+            side={THREE.BackSide}
+            depthWrite={false}
+            fog={false}
+          />
+        </mesh>
+      )}
       <hemisphereLight ref={hemi} args={[palette.ambient.sky, palette.ambient.ground, 0.75]} />
-      <directionalLight ref={dir} position={[40, 60, 24]} intensity={1.2} />
+      <directionalLight
+        ref={dir}
+        position={[40, 60, 24]}
+        intensity={1.2}
+        castShadow={realistic}
+        shadow-mapSize-width={shadowMapSize || 512}
+        shadow-mapSize-height={shadowMapSize || 512}
+        shadow-camera-near={1}
+        shadow-camera-far={180}
+        shadow-camera-left={-60}
+        shadow-camera-right={60}
+        shadow-camera-top={60}
+        shadow-camera-bottom={-60}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.05}
+      />
       <points ref={stars}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[starPositions, 3]} />
@@ -454,21 +696,48 @@ export function AnalyticsHologram({ bars }: { bars: number[] }) {
   );
 }
 
-// ─── Key point lights (budget: 4) ─────────────────────────────────────────────
+// ─── Key point lights (budget: 4 classic / 6 realistic) ──────────────────────
 
-export function CampusLights({ flameLevel, lanternGlow = 0 }: { flameLevel: number; lanternGlow?: number }) {
+export function CampusLights({ flameLevel, lanternGlow = 0, shader = 'classic', lanterns = [], lanternLightCount = 0, animate = true }: {
+  flameLevel: number; lanternGlow?: number; shader?: WorldShaderPreset;
+  lanterns?: { x: number; y: number; z: number }[]; lanternLightCount?: number; animate?: boolean;
+}) {
   const fire = useRef<THREE.PointLight>(null);
   const pavilionLight = useRef<THREE.PointLight>(null);
+  const accentRefs = useRef<(THREE.PointLight | null)[]>([]);
   const pavilion = BUILDINGS.pavilion;
+  const accent = useMemo(
+    () => (shader === 'realistic' ? pickLanternLights(lanterns, lanternLightCount) : []),
+    [shader, lanterns, lanternLightCount],
+  );
   useFrame((state) => {
     if (fire.current) fire.current.intensity = 8 + Math.sin(state.clock.elapsedTime * 9) * 2 + flameLevel * 1.6 + lanternGlow * 2;
     if (pavilionLight.current) pavilionLight.current.intensity = 7 + lanternGlow * 5;
+    if (accent.length > 0) {
+      const t = state.clock.elapsedTime;
+      accentRefs.current.forEach((light, i) => {
+        if (!light) return;
+        const flicker = animate ? 1 + Math.sin(t * 5.4 + i * 2.3) * 0.06 : 1;
+        light.intensity = (2.4 + lanternGlow * 11) * flicker;
+      });
+    }
   });
   return (
     <>
       <pointLight ref={fire} position={[MONUMENT.x, 3.8, MONUMENT.z]} color="#ff9a3d" intensity={10} distance={16} decay={2} />
       <pointLight position={[PORTAL.x, 4.6, PORTAL.z]} color="#22d3a5" intensity={6} distance={12} decay={2} />
       <pointLight ref={pavilionLight} position={[pavilion.x, pavilion.ground + 3, pavilion.z]} color="#ffb066" intensity={7} distance={18} decay={2} />
+      {accent.map((p, i) => (
+        <pointLight
+          key={`lantern-light-${i}-${p.x}-${p.y}-${p.z}`}
+          ref={(el) => { accentRefs.current[i] = el; }}
+          position={[p.x + 0.5, p.y + 0.6, p.z + 0.5]}
+          color="#ffb466"
+          intensity={2.4}
+          distance={15}
+          decay={2}
+        />
+      ))}
     </>
   );
 }
@@ -486,7 +755,7 @@ const LANTERN_NIGHT_TMP = new THREE.Color(LANTERN_NIGHT_COLOR);
  * the firefly swarm rises (see voxel-effects). The group-focus multiplier on
  * Focus Coins rides the same condition.
  */
-export function SpiritTree({ bloom, season, lanternGlow = 0 }: { bloom: boolean; season: VoxelSeason; lanternGlow?: number }) {
+export function SpiritTree({ bloom, season, lanternGlow = 0, realistic = false }: { bloom: boolean; season: VoxelSeason; lanternGlow?: number; realistic?: boolean }) {
   const canopy = useRef<THREE.Group>(null);
   const glow = useRef<THREE.PointLight>(null);
   const studs = useRef<THREE.Group>(null);
@@ -523,30 +792,30 @@ export function SpiritTree({ bloom, season, lanternGlow = 0 }: { bloom: boolean;
   return (
     <group position={[x + 0.5, 2, z + 0.5]}>
       {/* trunk */}
-      <mesh position={[0, 1.4, 0]}>
+      <mesh position={[0, 1.4, 0]} castShadow={realistic} receiveShadow={realistic}>
         <cylinderGeometry args={[0.28, 0.42, 2.8, 8]} />
         <meshLambertMaterial color="#6a4c2c" />
       </mesh>
       {/* branches */}
-      <mesh position={[0.5, 2.5, 0.1]} rotation={[0, 0, -0.7]}>
+      <mesh position={[0.5, 2.5, 0.1]} rotation={[0, 0, -0.7]} castShadow={realistic} receiveShadow={realistic}>
         <cylinderGeometry args={[0.09, 0.14, 1.4, 6]} />
         <meshLambertMaterial color="#6a4c2c" />
       </mesh>
-      <mesh position={[-0.45, 2.7, -0.15]} rotation={[0, 0, 0.75]}>
+      <mesh position={[-0.45, 2.7, -0.15]} rotation={[0, 0, 0.75]} castShadow={realistic} receiveShadow={realistic}>
         <cylinderGeometry args={[0.09, 0.14, 1.3, 6]} />
         <meshLambertMaterial color="#6a4c2c" />
       </mesh>
       {/* canopy of three leaf clusters */}
       <group ref={canopy} position={[0, 3.9, 0]}>
-        <mesh>
+        <mesh castShadow={realistic} receiveShadow={realistic}>
           <icosahedronGeometry args={[1.25, 1]} />
           <meshLambertMaterial color="#4a8c3b" flatShading />
         </mesh>
-        <mesh position={[0.85, -0.25, 0.3]}>
+        <mesh position={[0.85, -0.25, 0.3]} castShadow={realistic} receiveShadow={realistic}>
           <icosahedronGeometry args={[0.85, 1]} />
           <meshLambertMaterial color="#41823a" flatShading />
         </mesh>
-        <mesh position={[-0.8, -0.15, -0.35]}>
+        <mesh position={[-0.8, -0.15, -0.35]} castShadow={realistic} receiveShadow={realistic}>
           <icosahedronGeometry args={[0.8, 1]} />
           <meshLambertMaterial color="#54a044" flatShading />
         </mesh>

@@ -12,7 +12,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Camera, Coins, Eye, Focus, Gamepad2, Hammer, LoaderCircle, LogOut, Music2, Orbit,
   Pause, Play, Send, Shirt, SkipForward, Square, Users, Video, X, Copy, Check, Sparkles,
-  Smile, RotateCcw, LocateFixed,
+  Smile, RotateCcw, LocateFixed, Map as MapIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,19 +22,23 @@ import { computeStreak, pad2 } from '@/lib/nexus/utils';
 import { clickTone } from '@/lib/nexus/feedback';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { STATIONS } from '@/lib/nexus/station-personas';
+import { buildingLevelsSum, withBuildingLevels } from '@/lib/nexus/building-upgrades';
 import {
-  createStudyRoom, joinStudyRoom, sanitizePeerText,
+  createStudyRoom, joinStudyRoom, sanitizePeerText, DEMO_ROOM,
   type PomodoroSyncInput, type StudyRoom, type StudyRoomApi,
 } from '@/lib/nexus/world-multiplayer';
 import type { BuildingId } from '@/lib/nexus/campus-evolution';
-import { BUILDINGS, PLAZA_HALF, ROADS, SAKURA_GARDEN, SKY_BRIDGE, SPIRIT_TREE, AMPHITHEATER, WORLD_HALF, dist2 } from './world-layout';
-import { findPath, getActiveWorld } from './voxel-world';
+import { BUILDINGS, PLAZA_HALF, ROADS, SAKURA_GARDEN, SKY_BRIDGE, SPIRIT_TREE, AMPHITHEATER, WORLD_HALF } from './world-layout';
 import { interactBuilding, playerRef, useWorldUI, CAMERA_ORDER, CAMERA_LABELS, type CameraMode } from './world-store';
 import { inputBus } from './input-bus';
 import { useCampusState } from './use-campus';
 import SimStatus from './SimStatus';
 import EmoteWheel from './EmoteSystem';
 import { worldBurst } from './voxel-effects';
+import WeatherControlPill from './WeatherControlPill';
+import SanctuaryMapModal from './SanctuaryMapModal';
+import SanctuaryShowcaseModal from './SanctuaryShowcaseModal';
+import { isDemoModeActive } from '@/lib/nexus/demo-mode';
 
 import AnalyticsModule from '@/components/nexus/modules/analytics';
 import TimetableModule from '@/components/nexus/modules/timetable';
@@ -53,7 +57,7 @@ const wz = (z: number): number => ((z + WORLD_HALF + 4) / (WORLD_HALF * 2 + 8)) 
 function Minimap({ peers }: { peers: StudyRoomApi['peerList'] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const campus = useCampusState();
-  const setWalkPath = useWorldUI((s) => s.setWalkPath);
+  const setMapOpen = useWorldUI((s) => s.setMapOpen);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -161,40 +165,25 @@ function Minimap({ peers }: { peers: StudyRoomApi['peerList'] }) {
     return () => cancelAnimationFrame(raf);
   }, [campus, peers]);
 
-  const onClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const mx = ((e.clientX - rect.left) / rect.width) * MAP_PX;
-    const mz = ((e.clientY - rect.top) / rect.height) * MAP_PX;
-    const worldX = (mx / MAP_PX) * (WORLD_HALF * 2 + 8) - WORLD_HALF - 4;
-    const worldZ = (mz / MAP_PX) * (WORLD_HALF * 2 + 8) - WORLD_HALF - 4;
-    if (Math.abs(worldX) > WORLD_HALF || Math.abs(worldZ) > WORLD_HALF) return;
-    // Snap to the nearest building door when the click is close to one.
-    let tx = worldX;
-    let tz = worldZ;
-    for (const id of Object.keys(BUILDINGS) as BuildingId[]) {
-      const b = BUILDINGS[id];
-      if (dist2(worldX, worldZ, b.x, b.z) < 36) {
-        tx = b.door.x;
-        tz = b.door.z;
-        break;
-      }
-    }
-    // A* over the real block grid; straight-line fallback if unreachable.
-    const world = getActiveWorld();
-    const route = world ? findPath(world, playerRef.x, playerRef.z, tx, tz) : null;
-    setWalkPath(route ?? [{ x: tx, z: tz }]);
-    clickTone('glass');
+  const openMap = () => {
+    setMapOpen(true);
+    clickTone('wood');
   };
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={148}
-      height={148}
-      onClick={onClick}
-      className="glass-strong h-[118px] w-[118px] cursor-pointer rounded-xl border border-foreground/15 sm:h-[132px] sm:w-[132px]"
-      aria-label="Campus map — click a building to walk there"
-    />
+    <button
+      type="button"
+      data-testid="minimap-open-map"
+      onClick={openMap}
+      className="glass-strong group relative block h-[84px] w-[84px] shrink-0 cursor-pointer overflow-hidden rounded-xl border border-foreground/15 transition-transform active:scale-[0.97] sm:h-[118px] sm:w-[118px] md:h-[132px] md:w-[132px]"
+      aria-label="Open the full Sanctuary map"
+      title="Open the full Sanctuary map"
+    >
+      <canvas ref={canvasRef} width={148} height={148} className="pointer-events-none h-full w-full" aria-hidden="true" />
+      <span className="pointer-events-none absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white backdrop-blur-sm">
+        <MapIcon className="h-2.5 w-2.5" /> Map
+      </span>
+    </button>
   );
 }
 
@@ -553,7 +542,16 @@ function InviteModal({ room, onLeaveRoom }: { room: StudyRoom | null; onLeaveRoo
 
   if (!inviteOpen) return null;
 
+  const enterRoom = (joined: StudyRoom) => {
+    setRoomCode(joined.room_code);
+    window.dispatchEvent(new CustomEvent<StudyRoom>('nexus:world-room-joined', { detail: joined }));
+  };
+
   const create = async () => {
+    if (isDemoModeActive()) {
+      enterRoom(DEMO_ROOM);
+      return;
+    }
     setBusy(true);
     setError('');
     const res = await createStudyRoom({ name: `${profile.name || 'Student'}'s campus`, displayName: profile.name || 'Student', avatarPreset: 'oak' });
@@ -566,6 +564,11 @@ function InviteModal({ room, onLeaveRoom }: { room: StudyRoom | null; onLeaveRoo
   const join = async () => {
     const code = joinCode.trim().toUpperCase();
     if (!code) return;
+    if (isDemoModeActive()) {
+      if (code === DEMO_ROOM.room_code) enterRoom(DEMO_ROOM);
+      else setError(`Demo mode has one local room: ${DEMO_ROOM.room_code}`);
+      return;
+    }
     setBusy(true);
     setError('');
     const res = await joinStudyRoom(code, profile.name || 'Student', 'oak');
@@ -636,7 +639,9 @@ function InviteModal({ room, onLeaveRoom }: { room: StudyRoom | null; onLeaveRoo
             </div>
             {error && <p className="text-center text-xs text-red-400">{error}</p>}
             <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-              Solo campus is fully offline — rooms are optional and privacy-first.
+              {isDemoModeActive()
+                ? `Demo mode opens local room ${DEMO_ROOM.room_code} with a seeded friend so you can try the showcase.`
+                : 'Solo campus is fully offline — rooms are optional and privacy-first.'}
             </p>
           </div>
         )}
@@ -721,12 +726,16 @@ export default function WorldHud({
 }) {
   const nearBuilding = useWorldUI((s) => s.nearBuilding);
   const openBuilding = useWorldUI((s) => s.openBuilding);
+  const mapOpen = useWorldUI((s) => s.mapOpen);
   const cameraMode = useWorldUI((s) => s.camera);
   const setCamera = useWorldUI((s) => s.setCamera);
   const cycleCamera = useWorldUI((s) => s.cycleCamera);
   const quickToggleCamera = useWorldUI((s) => s.quickToggleCamera);
   const hudHidden = useWorldUI((s) => s.hudHidden);
   const setHudHidden = useWorldUI((s) => s.setHudHidden);
+  const shaderMode = useWorldUI((s) => s.shader);
+  const setShader = useWorldUI((s) => s.setShader);
+  const realisticShader = shaderMode === 'realistic';
   const buildMode = useWorldUI((s) => s.buildMode);
   const setBuildMode = useWorldUI((s) => s.setBuildMode);
   const rotateBuildItem = useWorldUI((s) => s.rotateBuildItem);
@@ -746,10 +755,16 @@ export default function WorldHud({
   const campus = useCampusState();
   const { text, phase } = usePomoLabel();
   const [towerOpen, setTowerOpen] = useState(false);
+  // Store the peer id, not a snapshot: the modal follows live presence updates
+  // and closes if the friend leaves the room.
+  const [showcasePeerId, setShowcasePeerId] = useState<string | null>(null);
 
   const streak = useMemo(() => computeStreak(dailyLogs), [dailyLogs]);
   const isBreak = pomo.phase === 'break' || pomo.phase === 'longBreak';
   const peers = multiplayer?.peerList ?? [];
+  const showcasePeer = showcasePeerId
+    ? peers.find((p) => p.user_id === showcasePeerId) ?? null
+    : null;
   const photoMode = cameraMode === 'orbit' && hudHidden;
 
   // E = interact, M = back to App Mode, C = cycle cameras, V = quick first/third,
@@ -763,6 +778,11 @@ export default function WorldHud({
       const world = useWorldUI.getState();
       if (world.openBuilding) return; // full input isolation in the interior
       const k = e.key.toLowerCase();
+      // The Sanctuary Map owns the keyboard while open: only Esc closes it.
+      if (world.mapOpen) {
+        if (k === 'escape') { world.setMapOpen(false); clickTone('wood'); }
+        return;
+      }
       // Emote wheel owns 1–8 and Esc (see EmoteSystem); block background keys.
       if (world.emoteOpen) return;
       if (world.buildMode) {
@@ -842,7 +862,7 @@ export default function WorldHud({
   }, [tasks, habitRecords, pressSounds]);
 
   const nearMeta = nearBuilding ? BUILDINGS[nearBuilding] : null;
-  const overlayFrozen = openBuilding !== null || buildMode;
+  const overlayFrozen = openBuilding !== null || buildMode || mapOpen;
 
   const interact = useCallback(() => {
     const near = useWorldUI.getState().nearBuilding;
@@ -938,9 +958,9 @@ export default function WorldHud({
             onClick={() => { setShopOpen(true); clickTone('wood'); }}
             className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
             aria-label="Open the Style Boutique"
+            title="Style Boutique"
           >
             <Shirt className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">Boutique</span>
           </button>
           <button
             onClick={() => { setInviteOpen(true); }}
@@ -948,17 +968,15 @@ export default function WorldHud({
             aria-label="Invite friends to a study room"
           >
             <Users className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{peers.length > 0 ? `${peers.length + 1} here` : 'Invite'}</span>
+            <span className="hidden 2xl:inline">{peers.length > 0 ? `${peers.length + 1} here` : 'Invite'}</span>
           </button>
           <button
             onClick={() => { if (!buildMode) { setEmoteOpen(true); clickTone('wood'); } }}
-            className="glass-strong hidden h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:flex sm:w-auto sm:justify-start sm:px-3"
+            className="glass-strong hidden h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold lg:flex"
             aria-label="Open the emote wheel"
             title="Emotes — wave, cheer, bow and more (E in open space, or G anywhere)"
           >
             <Smile className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">Emotes</span>
-            <span className="kbd hidden md:inline">E</span>
           </button>
           <button
             onClick={() => { resetView(); clickTone('wood'); }}
@@ -967,7 +985,6 @@ export default function WorldHud({
             title={buildMode || cameraMode === 'iso' ? 'Center on Character' : 'Reset View'}
           >
             {buildMode || cameraMode === 'iso' ? <LocateFixed className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
-            <span className="hidden lg:inline">{buildMode || cameraMode === 'iso' ? 'Center' : 'Reset view'}</span>
           </button>
           <button
             onClick={() => { setBuildMode(!buildMode); clickTone('wood'); }}
@@ -977,21 +994,18 @@ export default function WorldHud({
             title="Sanctuary Builder — drag and drop shrines and decorations"
           >
             <Hammer className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Build</span>
-            <span className="kbd hidden md:inline">B</span>
           </button>
           <button
             onClick={() => setSetting({ workspaceMode: 'app' })}
             className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
             aria-label="Switch to App Mode"
+            title="Switch to App Mode"
           >
             <Gamepad2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">App Mode</span>
-            <span className="kbd hidden md:inline">M</span>
           </button>
           {/* Multi-angle cinema camera pills (C cycles, V flips first/third). */}
           <div
-            className="glass-strong hidden items-center gap-0.5 rounded-full border border-foreground/12 p-0.5 md:flex"
+            className="glass-strong hidden items-center gap-0.5 rounded-full border border-foreground/12 p-0.5 xl:flex"
             role="group"
             aria-label="Camera modes"
           >
@@ -1009,8 +1023,30 @@ export default function WorldHud({
             ))}
           </div>
         </div>
-        <div className="pointer-events-auto hidden md:block">
+        <div className="pointer-events-auto flex flex-col items-end gap-2">
           <Minimap peers={peers} />
+          <WeatherControlPill />
+          {peers.length > 0 && (
+            <div className="flex max-w-[200px] flex-wrap justify-end gap-1" data-testid="friend-roster" aria-label="Friends in this room">
+              {peers.map((p) => {
+                const lvl = buildingLevelsSum(withBuildingLevels(p.buildingLevels ?? {}));
+                return (
+                  <button
+                    key={p.user_id}
+                    type="button"
+                    onClick={() => { setShowcasePeerId(p.user_id); clickTone('wood'); }}
+                    data-testid={`friend-roster-${p.user_id}`}
+                    aria-label={`Open ${p.display_name || 'friend'}'s sanctuary showcase`}
+                    className="glass-strong flex max-w-full items-center gap-1.5 rounded-full border border-foreground/12 px-2.5 py-1 text-[10px] font-semibold transition-colors hover:border-foreground/30"
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+                    <span className="max-w-[84px] truncate">{p.display_name || 'Friend'}</span>
+                    <span className="shrink-0 rounded-full bg-foreground/10 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">Lv.{lvl}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1037,6 +1073,15 @@ export default function WorldHud({
           aria-label={`Cycle camera (${CAMERA_LABELS[cameraMode]})`}
         >
           {CAMERA_ICONS[cameraMode]}
+        </button>
+        <button
+          onClick={() => { setShader(realisticShader ? 'classic' : 'realistic'); clickTone('wood'); }}
+          className={`glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border ${realisticShader ? 'border-amber-400/50 bg-amber-400/15 text-amber-500' : 'border-foreground/15'}`}
+          aria-pressed={realisticShader}
+          aria-label={`Toggle Realistic Shader (currently ${realisticShader ? 'Realistic' : 'Classic'})`}
+          title={`Shader: ${realisticShader ? 'Realistic' : 'Classic'}`}
+        >
+          <Sparkles className="h-4 w-4" />
         </button>
         <button
           onClick={() => { setBuildMode(!buildMode); clickTone('wood'); }}
@@ -1081,7 +1126,7 @@ export default function WorldHud({
         <span><b className="text-foreground">B</b> build</span>
         <span><b className="text-foreground">R</b> rotate</span>
         <span><b className="text-foreground">M</b> app mode</span>
-        <span className="flex items-center gap-1"><Camera className="h-3 w-3" /> minimap click = walk · wheel = zoom</span>
+        <span className="flex items-center gap-1"><Camera className="h-3 w-3" /> minimap = full map · wheel = zoom</span>
       </div>
 
       </>)}
@@ -1090,6 +1135,8 @@ export default function WorldHud({
       <ModuleOverlay />
       <HangoutDrawer multiplayer={multiplayer} />
       <InviteModal room={room} onLeaveRoom={onLeaveRoom} />
+      <SanctuaryMapModal peers={peers} />
+      <SanctuaryShowcaseModal peer={showcasePeer} onClose={() => setShowcasePeerId(null)} />
     </>
   );
 }

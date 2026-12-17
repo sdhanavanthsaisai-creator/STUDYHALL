@@ -15,15 +15,17 @@ import { useIsland } from '@/lib/nexus/island-store';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { clickTone } from '@/lib/nexus/feedback';
 import {
-  campusMilestoneKeys, deriveCampusState,
+  campusMilestoneKeys, cumulativeFocusHours, deriveCampusState,
 } from '@/lib/nexus/campus-evolution';
+import { useSanctuary } from '@/lib/nexus/sanctuary-store';
 import { resolveAvatarConfig } from '@/lib/nexus/wardrobe-catalog';
 import {
-  joinStudyRoom, leaveStudyRoom, useStudyRoom,
+  joinStudyRoom, leaveStudyRoom, useStudyRoom, DEMO_ROOM,
   type PomodoroSyncEvent, type StudyRoom, type PeerPose,
 } from '@/lib/nexus/world-multiplayer';
 import { useWorldUI } from './world-store';
 import { celebrationBurst } from './voxel-effects';
+import { isDemoModeActive } from '@/lib/nexus/demo-mode';
 import WorldHud from './WorldHud';
 import WardrobeShopModal from './WardrobeShopModal';
 import IsometricFallbackMap from './IsometricFallbackMap';
@@ -54,6 +56,10 @@ export default function GameMode() {
   const pressSounds = useNexus((s) => s.settings.pressSounds);
   const wardrobeEquipped = useNexus((s) => s.wardrobe.equipped);
   const wardrobeSkinId = useNexus((s) => s.wardrobe.skinId);
+  const buildingLevels = useNexus((s) => s.buildingLevels);
+  const sessions = useNexus((s) => s.sessions);
+  const dailyLogs = useNexus((s) => s.dailyLogs);
+  const unlockedTerraces = useSanctuary((s) => s.unlockedTerraces);
 
   const [room, setRoom] = useState<StudyRoom | null>(null);
   const [myUserId, setMyUserId] = useState<string | null>(null);
@@ -106,12 +112,23 @@ export default function GameMode() {
     }
   }, []);
 
+  // Non-sensitive showcase summary: levels, hours, plot count and equipped look.
+  const sanctuarySummary = useMemo(() => ({
+    buildingLevels,
+    totalFocusHours: cumulativeFocusHours({ sessions, dailyLogs } as Parameters<typeof cumulativeFocusHours>[0]),
+    unlockedPlotsCount: Math.min(5, 1 + unlockedTerraces.length),
+    equippedAvatarConfig: resolveAvatarConfig(wardrobeEquipped),
+  }), [buildingLevels, sessions, dailyLogs, unlockedTerraces, wardrobeEquipped]);
+
+  const demoActive = isDemoModeActive();
   const multiplayer = useStudyRoom({
     room,
     displayName: profile.name || 'Student',
     avatarPreset: 'oak',
     avatarConfig: resolveAvatarConfig(wardrobeEquipped),
+    sanctuary: sanctuarySummary,
     enabled: room !== null,
+    demo: demoActive,
     onPomodoroSync,
   });
 
@@ -194,6 +211,11 @@ export default function GameMode() {
     if (room) apiRef.current?.broadcastAvatar(resolveAvatarConfig(wardrobeEquipped), pose, wardrobeSkinId);
   }, [wardrobeEquipped, wardrobeSkinId, room]);
 
+  // Re-announce the non-sensitive sanctuary summary when shrines or hours change.
+  useEffect(() => {
+    if (room) apiRef.current?.broadcastSanctuary(sanctuarySummary);
+  }, [sanctuarySummary, room]);
+
   // Join from the invite modal (custom event keeps the modal dumb).
   useEffect(() => {
     const onJoined = (e: Event) => {
@@ -216,6 +238,14 @@ export default function GameMode() {
     const code = url.searchParams.get('room');
     if (!code || room) return;
     let alive = true;
+    if (isDemoModeActive() && code.toUpperCase() === DEMO_ROOM.room_code) {
+      void Promise.resolve().then(() => {
+        if (!alive) return;
+        setRoom(DEMO_ROOM);
+        setRoomCode(DEMO_ROOM.room_code);
+      });
+      return () => { alive = false; };
+    }
     void (async () => {
       const res = await joinStudyRoom(code, useNexus.getState().profile.name || 'Student', 'oak');
       if (!alive) return;
@@ -232,7 +262,7 @@ export default function GameMode() {
   }, [room, setRoomCode]);
 
   const leaveRoom = useCallback(() => {
-    if (room) void leaveStudyRoom(room.id);
+    if (room && !room.id.startsWith('demo-')) void leaveStudyRoom(room.id);
     setRoom(null);
     setRoomCode(null);
     const url = new URL(window.location.href);

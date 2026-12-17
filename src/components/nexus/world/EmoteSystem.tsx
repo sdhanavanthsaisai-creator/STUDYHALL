@@ -10,7 +10,7 @@ import { X } from 'lucide-react';
 import { useNexus } from '@/lib/nexus/store';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { clickTone } from '@/lib/nexus/feedback';
-import { armMotionScale, EMOTES, type AvatarEmoteId } from './CharacterRig';
+import { EMOTES, type AvatarEmoteId } from './CharacterRig';
 import { playerRef, useWorldUI } from './world-store';
 import { worldBurst } from './voxel-effects';
 
@@ -24,7 +24,7 @@ export default function EmoteWheel() {
   const haptics = useNexus((s) => s.settings.haptics);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
   const motion = useEffectiveMotion();
-  const burstMotion = armMotionScale(reduce3d, motion);
+  const allowBurst = motion === 'full' && !reduce3d;
   const [armed, setArmed] = useState<AvatarEmoteId | null>(null);
   const wheelRef = useRef<HTMLDivElement>(null);
   const lastPlay = useRef(0);
@@ -40,8 +40,8 @@ export default function EmoteWheel() {
     if (pressSounds) clickTone(def?.accent === 'gold' ? 'success' : 'glass');
     if (haptics && typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(14);
     // Particle accent: gold / green bursts on the standard effects layer.
-    // No decorative burst when 3D motion is stopped (reduce3d / reduced motion).
-    if (burstMotion > 0) {
+    // No decorative burst when 3D motion is calmed or stopped.
+    if (allowBurst) {
       worldBurst(playerRef.x, playerRef.z, def?.accent === 'gold' ? 'gold' : def?.accent === 'green' ? 'green' : undefined);
     }
   };
@@ -72,7 +72,7 @@ export default function EmoteWheel() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // trigger/close read stable store actions and settings each call.
-  }, [emoteOpen, setEmoteOpen, pressSounds, haptics, burstMotion]);
+  }, [emoteOpen, setEmoteOpen, pressSounds, haptics, allowBurst]);
 
   if (!emoteOpen) return null;
 

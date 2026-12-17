@@ -84,7 +84,8 @@ function frameFor(tier: number): FrameSpec {
     case 1: return { wall: 'planks', trim: 'darkplanks', glow: 'lantern' };
     case 2: return { wall: 'cobble', trim: 'planks', glow: 'glass' };
     case 3: return { wall: 'cobble', trim: 'gold', glow: 'emerald' };
-    default: return { wall: 'stone', trim: 'crystal', glow: 'crystal' };
+    case 4: return { wall: 'stone', trim: 'crystal', glow: 'crystal' };
+    default: return { wall: 'stone', trim: 'gold', glow: 'crystal' };
   }
 }
 
@@ -172,8 +173,8 @@ function buildBuilding(
     }
   }
 
-  // Stepped roof: 1 tier for a chapel up to 3 tiers for an Imperial pagoda.
-  const roofSteps = tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
+  // Stepped roof: 1 tier for a chapel up to 4 tiers for a Lv.5 masterwork.
+  const roofSteps = tier >= 5 ? 4 : tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
   for (let step = 0; step < roofSteps; step += 1) {
     const rx0 = x0 + step; const rx1 = x1 - step;
     const rz0 = z0 + step; const rz1 = z1 - step;
@@ -208,12 +209,69 @@ function buildBuilding(
     }
   }
 
-  // Beacon crown for tier 4 / lantern for lower tiers.
+  // Beacon crown for tier 4+ / lantern for lower tiers.
   push(list, solids, tier >= 4 ? 'crystal' : frame.glow, b.x, top + 4, b.z, false);
   if (tier >= 4) lanterns.push({ x: b.x, y: top + 4, z: b.z });
 
+  // Lv.5 masterwork crown: golden spire, floating crystals and an aurora core.
+  if (tier >= 5) {
+    for (let y = top + 5; y <= top + 8; y += 1) push(list, solids, 'gold', b.x, y, b.z, false);
+    push(list, solids, 'crystal', b.x, top + 9, b.z, false);
+    push(list, solids, 'emerald', b.x, top + 10, b.z, false);
+    lanterns.push({ x: b.x, y: top + 9, z: b.z });
+    for (const [ox, oz] of [[-3, 0], [3, 0], [0, -3], [0, 3]] as const) {
+      push(list, solids, 'crystal', b.x + ox, top + 5, b.z + oz, false);
+      push(list, solids, 'gold', b.x + ox, top + 6, b.z + oz, false);
+    }
+  }
+
   // Per-building flavour blocks.
   switch (id) {
+    case 'boutique': {
+      // Settings Shrine evolution — each level adds a clearly different crown.
+      const sideGate = doorEast || doorWest;
+      // Lv.1: stone lantern beside the cedar porch.
+      const lx1 = sideGate ? dx : dx - 2;
+      const lz1 = sideGate ? dz - 2 : dz;
+      push(list, solids, 'stone', lx1, y0 + 1, lz1, false);
+      push(list, solids, 'lantern', lx1, y0 + 2, lz1, false);
+      // Lv.2: reinforced stone & vermilion door pillars + glowing status crystal.
+      if (tier >= 2) {
+        for (const y of [y0 + 1, y0 + 2, y0 + 3]) {
+          if (sideGate) {
+            push(list, solids, 'crimson', dx, y, dz - 2, false);
+            push(list, solids, 'crimson', dx, y, dz + 2, false);
+          } else {
+            push(list, solids, 'crimson', dx - 2, y, dz, false);
+            push(list, solids, 'crimson', dx + 2, y, dz, false);
+          }
+        }
+        push(list, solids, 'crystal', dx, y0 + 6, dz, false);
+        lanterns.push({ x: dx, y: y0 + 6, z: dz });
+      }
+      // Lv.3: clockwork brass & gold roof gears + twin lanterns.
+      if (tier >= 3) {
+        for (const [ox, oz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]] as const) {
+          push(list, solids, 'copper', b.x + ox, top + 2, b.z + oz, false);
+          push(list, solids, 'gold', b.x + ox, top + 3, b.z + oz, false);
+        }
+        push(list, solids, 'gold', b.x, top + 3, b.z + 3, false);
+        push(list, solids, 'copper', b.x, top + 3, b.z - 3, false);
+        lanterns.push({ x: b.x - 3, y: top + 3, z: b.z });
+        lanterns.push({ x: b.x + 3, y: top + 3, z: b.z });
+      }
+      // Lv.4: celestial astrolabe rings + sakura border.
+      if (tier >= 4) {
+        for (const [ox, oz] of [[-4, 0], [4, 0], [0, -4], [0, 4]] as const) {
+          push(list, solids, 'crystal', b.x + ox, top + 4, b.z + oz, false);
+          push(list, solids, 'glass', b.x + ox, top + 5, b.z + oz, false);
+        }
+        for (const [ox, oz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]] as const) {
+          push(list, solids, 'sakura', b.x + ox, y0 + 1, b.z + oz, false);
+        }
+      }
+      break;
+    }
     case 'sanctum':
       // Interior bookshelf walls ring the Oracle lectern.
       for (let x = x0 + 2; x <= x1 - 2; x += 2) {
@@ -295,6 +353,18 @@ function buildPavilion(tier: number, byType: Map<VoxelTextureId, VoxelBlock[]>, 
   for (let x = x0 + 1; x <= x1 - 1; x += 1) {
     push(list, solids, 'planks', x, y0 + 5, z0, false);
     push(list, solids, 'planks', x, y0 + 5, z1, false);
+  }
+  // Lv.4–5 pavilion crown: crystal rings and a golden spire.
+  if (tier >= 4) {
+    for (const [ox, oz] of [[-3, 0], [3, 0], [0, -3], [0, 3]] as const) {
+      push(list, solids, 'crystal', b.x + ox, y0 + 6, Math.round((z0 + z1) / 2) + oz, false);
+    }
+  }
+  if (tier >= 5) {
+    const czCrown = Math.round((z0 + z1) / 2);
+    for (let y = y0 + 6; y <= y0 + 9; y += 1) push(list, solids, 'gold', b.x, y, czCrown, false);
+    push(list, solids, 'crystal', b.x, y0 + 10, czCrown, false);
+    lanterns.push({ x: b.x, y: y0 + 10, z: czCrown });
   }
   // Campfire at the centre of the deck.
   const cz = Math.round((z0 + z1) / 2);
@@ -716,7 +786,9 @@ function buildTerraceSetPieces(
 // ─── The master generator ─────────────────────────────────────────────────────
 
 export interface WorldLayoutOptions {
-  /** Shrine size tiers bought with Focus Coins (max with the study tier). */
+  /** Synced Lv.1–5 building levels (the architecture's source of truth). */
+  buildingLevels?: Partial<Record<BuildingId, number>>;
+  /** Legacy alias for buildingLevels (kept for older callers/tests). */
   purchasedTiers?: Partial<Record<BuildingId, number>>;
   /** Player-placed decorations from the sanctuary store. */
   decorations?: DecorationPlacement[];
@@ -739,9 +811,9 @@ export function generateWorld(campus: CampusState, options: WorldLayoutOptions =
 
   // 1. Buildings first — they register carved columns (decks, door alcoves)
   //    whose terrain top block they replace, so terrain must emit after.
-  const tierFor = (id: BuildingId) => Math.max(
-    campus.buildings[id].tier,
-    Math.min(4, Math.max(1, options.purchasedTiers?.[id] ?? 1)),
+  const tierFor = (id: BuildingId) => Math.min(
+    5,
+    Math.max(1, Math.round(options.buildingLevels?.[id] ?? options.purchasedTiers?.[id] ?? 1)),
   );
   for (const id of BUILDING_IDS) {
     if (id === 'pavilion') buildPavilion(tierFor(id), byType, solids, lanterns, carveTop);

@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'rea
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { AnimeAvatar, type AvatarPose } from './AnimeAvatar';
-import { armMotionScale, emoteAt } from './CharacterRig';
+import { armMotionScale, companionAt, emoteAt, type CompanionMood } from './CharacterRig';
 import type { AvatarConfig } from '@/lib/nexus/wardrobe-catalog';
 import type { AvatarSkin } from '@/lib/nexus/skin-catalog';
 import { useNexus } from '@/lib/nexus/store';
@@ -201,14 +201,15 @@ export interface BedrockSkinAvatarProps {
   walkRef?: MutableRefObject<number>;
   /** Running emote (id + start timestamp); blended over the current pose. */
   emote?: { id: string; start: number } | null;
+  /** AI companion acting state; overrides arm/head targets when set. */
+  companionMood?: CompanionMood | null;
 }
 
-export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote }: BedrockSkinAvatarProps) {
+export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote, companionMood }: BedrockSkinAvatarProps) {
   const texture = useSkinTexture(skin.textureUrl);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
   const motion = useEffectiveMotion();
-  // Arm / emote motion: stops under reduce3d or prefers-reduced-motion, and
-  // drops to 35% on the app's calm level.
+  // Arm / emote motion: only runs at full motion without reduce3d.
   const armAmp = armMotionScale(reduce3d, motion);
 
   const baseMat = useMemo(
@@ -304,11 +305,31 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote
       wristRZ = Math.sin(t * 3 + 0.4) * 0.28 * armAmp;
     }
 
-    // Stopped motion skips the emote entirely; calm blends only a fraction.
+    // Stopped motion skips the emote entirely.
     const em = emote && armAmp > 0 ? emoteAt(emote.id, performance.now() - emote.start) : null;
     if (em) {
       const q = em.joints;
       const w = em.weight * armAmp;
+      armLX = lerp(armLX, q.armLX, w);
+      armRX = lerp(armRX, q.armRX, w);
+      armLZ = lerp(armLZ, q.armLZ, w);
+      armRZ = lerp(armRZ, q.armRZ, w);
+      elbowLX = lerp(elbowLX, q.elbowL, w);
+      elbowRX = lerp(elbowRX, q.elbowR, w);
+      wristLX = lerp(wristLX, q.wristLX, w);
+      wristRX = lerp(wristRX, q.wristRX, w);
+      wristLZ = lerp(wristLZ, q.wristLZ, w);
+      wristRZ = lerp(wristRZ, q.wristRZ, w);
+      headX = lerp(headX, q.headX, w);
+      headZ = lerp(headZ, q.headZ, w);
+      twist = lerp(twist, q.twist, w);
+      lean = lerp(lean, q.lean, w);
+      rootY = lerp(rootY, q.rootY, w);
+    }
+
+    if (companionMood && armAmp > 0) {
+      const q = companionAt(companionMood, t);
+      const w = companionMood === 'idle' ? 0.65 : 0.92;
       armLX = lerp(armLX, q.armLX, w);
       armRX = lerp(armRX, q.armRX, w);
       armLZ = lerp(armLZ, q.armLZ, w);
@@ -445,13 +466,33 @@ export interface CharacterAvatarProps {
   poseRef?: MutableRefObject<AvatarPose>;
   walkRef?: MutableRefObject<number>;
   emote?: { id: string; start: number } | null;
+  /** AI companion acting state; passed to whichever rig renders. */
+  companionMood?: CompanionMood | null;
+  /** Realistic preset: let the avatar cast and receive sun/moon shadows. */
+  castShadow?: boolean;
 }
 
 /** Renders the equipped Bedrock skin, falling back to the procedural anime
  *  avatar whenever no skin is equipped (or the texture is unavailable). */
-export function CharacterAvatar({ config, skin, pose, poseRef, walkRef, emote }: CharacterAvatarProps) {
-  if (skin) {
-    return <BedrockSkinAvatar skin={skin} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} />;
-  }
-  return <AnimeAvatar config={config} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} />;
+export function CharacterAvatar({ config, skin, pose, poseRef, walkRef, emote, companionMood, castShadow = false }: CharacterAvatarProps) {
+  const root = useRef<THREE.Group>(null);
+  useEffect(() => {
+    const group = root.current;
+    if (!group) return;
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = castShadow;
+    });
+  }, [castShadow, skin, config]);
+  return (
+    <group ref={root}>
+      {skin ? (
+        <BedrockSkinAvatar skin={skin} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} companionMood={companionMood} />
+      ) : (
+        <AnimeAvatar config={config} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} companionMood={companionMood} />
+      )}
+    </group>
+  );
 }

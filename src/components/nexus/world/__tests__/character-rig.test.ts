@@ -27,16 +27,12 @@ describe('emote rig library', () => {
     }
   });
 
-  test('arm and emote amplitude respects reduce3d and reduced motion', () => {
-    // Full motion.
+  test('arm and emote amplitude stops when reduce3d, calm or reduced motion is on', () => {
     expect(armMotionScale(false, 'full')).toBe(1);
-    // reduce3d or prefers-reduced-motion (mapped to 'off') stops the motion.
     expect(armMotionScale(true, 'full')).toBe(0);
     expect(armMotionScale(true, 'calm')).toBe(0);
+    expect(armMotionScale(false, 'calm')).toBe(0);
     expect(armMotionScale(false, 'off')).toBe(0);
-    // The app's calm level lowers it instead of stopping it.
-    expect(armMotionScale(false, 'calm')).toBeGreaterThan(0);
-    expect(armMotionScale(false, 'calm')).toBeLessThan(1);
   });
 
   test('pose actually moves frames (no frozen emote)', () => {

@@ -10,6 +10,7 @@ import { create } from 'zustand';
 import type { BuildingId } from '@/lib/nexus/campus-evolution';
 import type { DecorationType } from '@/lib/nexus/sanctuary-expansion';
 import { useNexus, useUI } from '@/lib/nexus/store';
+import type { WorldShaderPreset } from './shader-preset';
 
 /** Non-reactive player transform — the canvas reads/writes this every frame. */
 export const playerRef = { x: 0.5, y: 2.5, z: 10.5, yaw: Math.PI, moving: false, vy: 0 };
@@ -94,6 +95,8 @@ export interface WorldUIState {
   buildRotation: 0 | 1 | 2 | 3;
   /** Why the current ghost cell is blocked ('' when valid). */
   buildHint: string;
+  /** Visual preset for the voxel world: classic or realistic lighting/shadows. */
+  shader: WorldShaderPreset;
   /** Emote wheel visibility. */
   emoteOpen: boolean;
   /** Running character emote (id + start timestamp). */
@@ -102,6 +105,14 @@ export interface WorldUIState {
   resetTick: number;
   /** Bumped each time a remote hangout event arrives — drives particles. */
   hangoutTick: { at: number; kind: string; x: number; z: number } | null;
+  /** Full Sanctuary Map modal visibility. */
+  mapOpen: boolean;
+  /** One-shot Fast Travel request consumed by the player controller. */
+  fastTravel: { x: number; z: number; tick: number } | null;
+  setMapOpen: (v: boolean) => void;
+  /** Teleport the player to a shrine entrance (consumed by VoxelPlayer). */
+  fastTravelTo: (x: number, z: number) => void;
+  clearFastTravel: (tick: number) => void;
   setOpenBuilding: (b: BuildingId | null) => void;
   setNearBuilding: (b: BuildingId | null) => void;
   setCamera: (c: CameraMode) => void;
@@ -115,6 +126,7 @@ export interface WorldUIState {
   setHangoutOpen: (v: boolean) => void;
   setShopOpen: (v: boolean) => void;
   setHudHidden: (v: boolean) => void;
+  setShader: (s: WorldShaderPreset) => void;
   setBuildMode: (v: boolean) => void;
   setBuildItem: (t: DecorationType | null) => void;
   /** Pick up a placed decoration; its rotation becomes the ghost rotation. */
@@ -141,6 +153,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   hangoutOpen: false,
   shopOpen: false,
   hudHidden: false,
+  shader: 'classic',
   buildMode: false,
   buildItem: null,
   movingDecorationId: null,
@@ -150,6 +163,24 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   emote: null,
   resetTick: 0,
   hangoutTick: null,
+  mapOpen: false,
+  fastTravel: null,
+  setMapOpen: (v) => set((s) => ({
+    mapOpen: v,
+    ...(v ? {
+      openBuilding: null,
+      buildMode: false,
+      buildItem: null,
+      movingDecorationId: null,
+      emoteOpen: false,
+      fastTravel: null,
+    } : {}),
+  })),
+  fastTravelTo: (x, z) => set((s) => ({
+    fastTravel: { x, z, tick: (s.fastTravel?.tick ?? 0) + 1 },
+    walkPath: null,
+  })),
+  clearFastTravel: (tick) => set((s) => (s.fastTravel?.tick === tick ? { fastTravel: null } : s)),
   setOpenBuilding: (b) => set({
     openBuilding: b,
     nearBuilding: b,
@@ -170,6 +201,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   setHangoutOpen: (v) => set({ hangoutOpen: v }),
   setShopOpen: (v) => set({ shopOpen: v }),
   setHudHidden: (v) => set((s) => ({ hudHidden: s.hudHidden === v ? s.hudHidden : v })),
+  setShader: (shader) => set({ shader }),
   setBuildMode: (v) => set((s) => ({
     buildMode: v,
     buildItem: v ? s.buildItem : null,
@@ -177,6 +209,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
     buildHint: '',
     openBuilding: v ? null : s.openBuilding,
     walkPath: v ? null : s.walkPath,
+    ...(v ? { mapOpen: false } : {}),
   })),
   setBuildItem: (t) => set({ buildItem: t, movingDecorationId: null, buildHint: '' }),
   beginMoveDecoration: (id, rotation) => set({ movingDecorationId: id, buildItem: null, buildRotation: rotation, buildHint: '' }),

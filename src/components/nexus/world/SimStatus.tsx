@@ -5,9 +5,11 @@
 // coins, Spirit Timber and the next plot goal. Pure display — the engine owns
 // every number.
 
-import { Coins, Hammer, Heart, Leaf, Moon, Snowflake, Sun, Sunrise, Sunset, TreePine, Zap } from 'lucide-react';
+import { Coins, Hammer, Heart, Leaf, Moon, Snowflake, Sparkles, Sun, Sunrise, Sunset, TreePine, Zap } from 'lucide-react';
 import type { SimPhase, SimSeason } from '@/lib/nexus/sim-engine';
+import { clickTone } from '@/lib/nexus/feedback';
 import { useSimState } from './use-sim';
+import { useWorldUI } from './world-store';
 
 const PHASE_ICON: Record<SimPhase, typeof Sun> = {
   morning: Sunrise,
@@ -48,6 +50,9 @@ function Meter({ label, value, icon: Icon }: { label: string; value: number; ico
 
 export default function SimStatus({ variant = 'card' }: { variant?: 'card' | 'hud' }) {
   const sim = useSimState();
+  const shaderMode = useWorldUI((s) => s.shader);
+  const setShader = useWorldUI((s) => s.setShader);
+  const realisticShader = shaderMode === 'realistic';
   const PhaseIcon = PHASE_ICON[sim.clock.phase];
   const SeasonIcon = SEASON_ICON[sim.clock.season];
   const hud = variant === 'hud';
@@ -92,6 +97,21 @@ export default function SimStatus({ variant = 'card' }: { variant?: 'card' | 'hu
           <Hammer className="h-3 w-3" aria-hidden="true" /> {sim.activityLabel}
         </span>
       </div>
+
+      {hud && (
+        <button
+          onClick={() => { setShader(realisticShader ? 'classic' : 'realistic'); clickTone('wood'); }}
+          className={`mt-2 flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-[10px] font-semibold transition-colors ${realisticShader ? 'border-amber-400/50 bg-amber-400/15 text-amber-500 dark:text-amber-300' : 'border-foreground/12 text-muted-foreground hover:text-foreground'}`}
+          aria-pressed={realisticShader}
+          aria-label={`Shader: ${realisticShader ? 'Realistic' : 'Classic'} — switch to ${realisticShader ? 'Classic' : 'Realistic'}`}
+          title="Switch between Classic and Realistic lighting"
+        >
+          <span className="flex items-center gap-1.5">
+            <Sparkles className="h-3 w-3" aria-hidden="true" /> Shader
+          </span>
+          <span>{realisticShader ? 'Realistic' : 'Classic'}</span>
+        </button>
+      )}
 
       {!hud && (
         <>

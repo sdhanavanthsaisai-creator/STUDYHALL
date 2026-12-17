@@ -11,8 +11,10 @@ import {
 import { addDays, dateKey, pad2, todayKey, uid } from './utils';
 import { GEMINI_DEFAULT_MODEL } from './ai-providers';
 import { FEEL_DEFAULTS } from './motion';
+import { WEATHER_DEFAULTS } from './weather-system';
 import { emptyEasterEggs } from './easter-eggs';
 import { emptyWardrobe } from './wardrobe-catalog';
+import { withBuildingLevels } from './building-upgrades';
 
 /** Deterministic PRNG so seed data looks natural and stable. */
 function mulberry32(seed: number) {
@@ -304,6 +306,7 @@ export function buildSeed(): NexusData {
       dashboardWidgets: [...DASHBOARD_WIDGETS_DEFAULT],
       guideDismissed: false,
       ...POPUP_DEFAULTS,
+      ...WEATHER_DEFAULTS,
     },
     subjects: SUBJECT_SEED.map((s) => ({ ...s })),
     skills,
@@ -326,5 +329,6 @@ export function buildSeed(): NexusData {
     easterEggs: emptyEasterEggs(),
     wardrobe: emptyWardrobe(),
     campusCelebrated: [],
+    buildingLevels: withBuildingLevels(null),
   };
 }

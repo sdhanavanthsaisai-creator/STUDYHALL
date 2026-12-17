@@ -424,6 +424,7 @@ export default function DashboardModule() {
       </div>
     </section>
     <AiCoachCard />
+    <SimStatus />
     </div>
   );
 
@@ -858,7 +859,6 @@ export default function DashboardModule() {
           </Popover>
         }
       />
-      <SimStatus />
       {enabledWidgets.length === 0 ? (
         <EmptyState
           icon={LayoutDashboard}
@@ -872,6 +872,7 @@ export default function DashboardModule() {
           ))}
         </div>
       )}
+      {!enabledWidgets.includes('hero') && <SimStatus />}
     </div>
   );
 }

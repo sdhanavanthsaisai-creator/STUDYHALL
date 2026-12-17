@@ -18,6 +18,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { EmptyState, ModuleHeader, Segmented } from '../ui-bits';
+import ProfileCharacterStage from '@/components/nexus/ProfileCharacterStage';
 import FriendDialog from './friends/friend-dialog';
 import UnderDevDonateBanner from '@/components/nexus/under-dev-donate-banner';
 import { useNexus, useUI } from '@/lib/nexus/store';
@@ -186,7 +187,9 @@ export default function FriendsModule() {
               return (
                 <article key={friend.id} className="glass rounded-2xl p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <ProfileCharacterStage compact config={friend.avatarConfig} skinId={friend.skinId} />
+                      <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className={cn('h-2 w-2 shrink-0 rounded-full', status.dot, friend.status === 'focusing' && !settings.reduce3d && 'animate-pulse-glow')} aria-hidden="true" />
                         <h2 className="truncate text-sm font-semibold tracking-tight">{friend.name}</h2>
@@ -194,6 +197,7 @@ export default function FriendsModule() {
                       </div>
                       {friend.handle && <p className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">{friend.handle}</p>}
                       {friend.note && <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{friend.note}</p>}
+                      </div>
                     </div>
                     <div className="text-right">
                       <p className="font-mono text-lg font-semibold tabular-nums">{minutesToHM(friend.minutesToday)}</p>

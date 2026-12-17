@@ -145,6 +145,12 @@ export default function DonateDialog({
     return () => window.clearTimeout(id);
   }, [boost, mode]);
 
+  // The chosen feature travels in the link, so the support page can still show
+  // which one the student picked after this dialog closes.
+  const supportHref = boosting
+    ? `/support?amount=${shownAmount}&boost=${encodeURIComponent(boosting)}`
+    : `/support?amount=${shownAmount}`;
+
   const boostFeature = useCallback((title: string) => {
     hapticPulse('light');
     setBoosting(title);
@@ -284,7 +290,7 @@ export default function DonateDialog({
             <div className="mt-3 flex gap-2">
               {amountValid ? (
                 <Link
-                  href={`/support?amount=${shownAmount}`}
+                  href={supportHref}
                   onClick={() => hapticPulse('tap')}
                   className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-full bg-foreground px-4 text-xs font-semibold text-background shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 >

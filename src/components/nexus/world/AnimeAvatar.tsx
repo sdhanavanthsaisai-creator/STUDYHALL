@@ -18,7 +18,7 @@ import {
 } from '@/lib/nexus/wardrobe-catalog';
 import { useNexus } from '@/lib/nexus/store';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
-import { armMotionScale, emoteAt } from './CharacterRig';
+import { armMotionScale, companionAt, emoteAt, type CompanionMood } from './CharacterRig';
 
 export type AvatarPose = 'idle' | 'walking' | 'studying' | 'singing' | 'jump';
 
@@ -32,6 +32,8 @@ export interface AnimeAvatarProps {
   walkRef?: MutableRefObject<number>;
   /** Running emote (id + start timestamp); blended over the current pose. */
   emote?: { id: string; start: number } | null;
+  /** AI companion acting state; overrides arm/head targets when set. */
+  companionMood?: CompanionMood | null;
 }
 
 // ─── Face canvas ───────────────────────────────────────────────────────────────
@@ -352,14 +354,13 @@ const POSE_TARGETS: Record<AvatarPose, JointTargets> = {
   jump:     { legL: -0.5, legR: -0.35, armLX: -0.5, armRX: -0.5, armLZ: -0.85, armRZ: 0.85, rootY: 0, lean: 0.08, headTilt: -0.1 },
 };
 
-export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote }: AnimeAvatarProps) {
+export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote, companionMood }: AnimeAvatarProps) {
   const character = CHARACTERS.find((c) => c.id === config.character) ?? CHARACTERS[0];
   const outfit = OUTFITS.find((o) => o.id === config.outfit) ?? OUTFITS[0];
   const hairColor = HAIR_COLORS.find((h) => h.id === config.hairColor) ?? HAIR_COLORS[0];
   const reduce3d = useNexus((s) => s.settings.reduce3d);
   const motion = useEffectiveMotion();
-  // Arm / emote motion: stops under reduce3d or prefers-reduced-motion, and
-  // drops to 35% on the app's calm level.
+  // Arm / emote motion: only runs at full motion without reduce3d.
   const armAmp = armMotionScale(reduce3d, motion);
 
   // Face texture + blink driver.
@@ -487,11 +488,34 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote }: 
     }
 
     // Emote blend (eased in/out by the shared rig helper). Stopped motion skips
-    // the emote entirely; calm blends only a fraction of the pose.
+    // the emote entirely.
     const em = emote && armAmp > 0 ? emoteAt(emote.id, performance.now() - emote.start) : null;
     if (em) {
       const q = em.joints;
       const w = em.weight * armAmp;
+      armLX = lerp(armLX, q.armLX, w);
+      armRX = lerp(armRX, q.armRX, w);
+      armLZ = lerp(armLZ, q.armLZ, w);
+      armRZ = lerp(armRZ, q.armRZ, w);
+      elbowLX = lerp(elbowLX, q.elbowL, w);
+      elbowRX = lerp(elbowRX, q.elbowR, w);
+      wristLX = lerp(wristLX, q.wristLX, w);
+      wristRX = lerp(wristRX, q.wristRX, w);
+      wristLZ = lerp(wristLZ, q.wristLZ, w);
+      wristRZ = lerp(wristRZ, q.wristRZ, w);
+      fingerLX = lerp(fingerLX, q.fingerL, w);
+      fingerRX = lerp(fingerRX, q.fingerR, w);
+      headX = lerp(headX, q.headX, w);
+      headZ = lerp(headZ, q.headZ, w);
+      twist = lerp(twist, q.twist, w);
+      lean = lerp(lean, q.lean, w);
+      rootY = lerp(rootY, q.rootY, w);
+    }
+
+    // AI companion acting: same articulated joints, driven by the conversation.
+    if (companionMood && armAmp > 0) {
+      const q = companionAt(companionMood, t);
+      const w = companionMood === 'idle' ? 0.65 : 0.92;
       armLX = lerp(armLX, q.armLX, w);
       armRX = lerp(armRX, q.armRX, w);
       armLZ = lerp(armLZ, q.armLZ, w);

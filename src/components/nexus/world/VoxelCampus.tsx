@@ -3,8 +3,9 @@
 // ─── VoxelCampus — the StudyCraft island ──────────────────────────────────────
 // One R3F Canvas hosting the whole campus: instanced voxel world, day/night and
 // break lighting, the player, remote peers, particles and the tower billboard.
-// Performance contract: ~20 draw calls for the static world, no shadows, dpr
-// capped at 1.5, rendering paused whenever an overlay is open or the tab hides.
+// Performance contract: ~20 draw calls for the static world, Classic has no
+// shadows, Realistic caps dpr/shadow maps on phones, rendering pauses whenever
+// an overlay is open or the tab hides.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
@@ -31,6 +32,12 @@ import type { StudyRoomApi } from '@/lib/nexus/world-multiplayer';
 import { BUILDINGS } from './world-layout';
 import { worldDeviceProfile } from './device-profile';
 import { useIslandLook } from './use-island-look';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
+import { resolveWorldShaderTuning } from './shader-preset';
+import SakuraRoadEffects from './SakuraRoadEffects';
+import { WeatherParticles } from './WeatherParticles';
+import { BuildingLevelCrests, SettingsShrineOrnaments } from './BuildingShowcase';
+import { useResolvedWeather } from './use-weather';
 
 /**
  * Adaptive resolution: watch the real frame rate for two seconds and step the
@@ -40,6 +47,12 @@ import { useIslandLook } from './use-island-look';
  */
 function AdaptiveQuality({ maxDpr }: { maxDpr: number }) {
   const sample = useRef({ time: 0, frames: 0, cooldown: 3 });
+  const currentDpr = useThree((s) => s.viewport.dpr);
+  const setDpr = useThree((s) => s.setDpr);
+  // Switching to the heavier preset can lower the cap mid-session; clamp at once.
+  useEffect(() => {
+    if (currentDpr > maxDpr + 0.001) setDpr(maxDpr);
+  }, [currentDpr, maxDpr, setDpr]);
   useFrame((state, rawDt) => {
     const s = sample.current;
     const dt = Math.min(rawDt, 0.25);
@@ -66,6 +79,37 @@ function AdaptiveQuality({ maxDpr }: { maxDpr: number }) {
 
 export type { WorldUIState };
 
+/** Apply renderer-level preset values and return a restore function. Kept
+ *  outside React so the compiler sees no direct mutation of a hook value. */
+function applyRendererPreset(gl: THREE.WebGLRenderer, realistic: boolean, exposure: number): () => void {
+  const prev = {
+    toneMapping: gl.toneMapping,
+    exposure: gl.toneMappingExposure,
+    shadows: gl.shadowMap.enabled,
+    type: gl.shadowMap.type,
+  };
+  gl.toneMapping = THREE.ACESFilmicToneMapping;
+  gl.toneMappingExposure = realistic ? exposure : 1;
+  gl.shadowMap.enabled = realistic;
+  gl.shadowMap.type = realistic ? THREE.PCFSoftShadowMap : prev.type;
+  if (realistic) gl.shadowMap.needsUpdate = true;
+  return () => {
+    gl.toneMapping = prev.toneMapping;
+    gl.toneMappingExposure = prev.exposure;
+    gl.shadowMap.enabled = prev.shadows;
+    gl.shadowMap.type = prev.type;
+  };
+}
+
+/** Owns the renderer-level parts of the Realistic preset: tone mapping,
+ *  exposure and the shadow map. Restores the previous renderer state on
+ *  unmount or when the user switches back to Classic. */
+function ShaderAtmosphere({ realistic, exposure }: { realistic: boolean; exposure: number }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => applyRendererPreset(gl, realistic, exposure), [gl, realistic, exposure]);
+  return null;
+}
+
 function useCampusWorld(): { world: WorldGeometry; campus: CampusState } {
   // Select only the slices the campus tiers depend on. The expensive geometry
   // rebuild is guarded by a module-level cache keyed on the tier signature, so
@@ -84,14 +128,14 @@ function useCampusWorld(): { world: WorldGeometry; campus: CampusState } {
     [sessions, dailyLogs, tasks, habits, habitRecords, easterEggs, onboarding, wardrobeOwned],
   );
 
-  // Player-built layout: bought shrine sizes, placed decorations, land plots.
-  const purchasedTiers = useSanctuary((s) => s.purchasedTiers);
+  // Synced building levels + player-placed layout: both redraw the architecture.
+  const buildingLevels = useNexus((s) => s.buildingLevels);
   const decorations = useSanctuary((s) => s.decorations);
   const unlockedTerraces = useSanctuary((s) => s.unlockedTerraces);
-  const layoutKey = JSON.stringify({ purchasedTiers, decorations, unlockedTerraces });
+  const layoutKey = JSON.stringify({ buildingLevels, decorations, unlockedTerraces });
 
   const signature = `${Object.values(campus.buildings).map((b) => b.tier).join('')}|${campus.trophies.length}|${campus.lanternCount}|${campus.streakFlameLevel}|${campus.expansions.map((e) => (e.unlocked ? 1 : 0)).join('')}|${layoutKey}`;
-  const world = cachedWorld(signature, campus, { purchasedTiers, decorations, unlockedTerraces });
+  const world = cachedWorld(signature, campus, { buildingLevels, decorations, unlockedTerraces });
   // Publish the live geometry so off-canvas consumers (minimap A*) can use it.
   useEffect(() => { setActiveWorld(world); }, [world]);
   return { world, campus };
@@ -114,12 +158,24 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
   const markWebglFailed = useWorldUI((s) => s.markWebglFailed);
   const setSetting = useNexus((s) => s.setSetting);
   const pressSounds = useNexus((s) => s.settings.pressSounds);
+  const shaderMode = useWorldUI((s) => s.shader);
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const motionLevel = useEffectiveMotion();
+  const tuning = useMemo(
+    () => resolveWorldShaderTuning(shaderMode, device, reduce3d || motionLevel === 'off'),
+    [shaderMode, device, reduce3d, motionLevel],
+  );
+  const realistic = tuning.realistic;
 
   const pomoPhase = useIsland((s) => s.pomo.phase);
   const isBreak = pomoPhase === 'break' || pomoPhase === 'longBreak';
 
   const [hidden, setHidden] = useState(false);
-  const overlayOpen = useWorldUI((s) => s.openBuilding !== null || s.hangoutOpen || s.inviteOpen || s.shopOpen);
+  const weather = useResolvedWeather();
+  const weatherDef = weather.def;
+  const lanternGlow = Math.min(1, Math.max(islandLook.lanternGlow, weatherDef.lanternGlow));
+  const mapOpen = useWorldUI((s) => s.mapOpen);
+  const overlayOpen = useWorldUI((s) => s.openBuilding !== null || s.hangoutOpen || s.inviteOpen || s.shopOpen || s.mapOpen);
   const hangoutTick = useWorldUI((s) => s.hangoutTick);
   const peers = multiplayer?.peerList ?? [];
 
@@ -329,7 +385,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
     resetInput();
   }, []);
 
-  const frameloop: 'always' | 'never' = overlayOpen || hidden ? 'never' : 'always';
+  const frameloop: 'always' | 'never' = overlayOpen || mapOpen || hidden ? 'never' : 'always';
 
   const onPortalWarp = useMemo(() => () => {
     setSetting({ workspaceMode: 'app' });
@@ -346,7 +402,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
       onContextMenu={(e) => e.preventDefault()}
     >
       <Canvas
-        dpr={[1, device.dpr]}
+        dpr={[1, tuning.maxDpr]}
         camera={{ fov: 62, near: 0.1, far: 160, position: [4, 8, 14] }}
         gl={{ antialias: false, powerPreference: 'high-performance' }}
         frameloop={frameloop}
@@ -369,31 +425,60 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         }}
         onError={() => markWebglFailed()}
       >
-        <CampusSky phase={pomoPhase} season={islandLook.season} simPhase={islandLook.phase} />
-        <CampusLights flameLevel={campus.streakFlameLevel} lanternGlow={islandLook.lanternGlow} />
-        <AdaptiveQuality maxDpr={device.dpr} />
+        <ShaderAtmosphere realistic={realistic} exposure={tuning.exposure} />
+        <CampusSky
+          phase={pomoPhase}
+          season={islandLook.season}
+          simPhase={islandLook.phase}
+          shader={shaderMode}
+          shadowMapSize={tuning.shadowMapSize}
+          fogNear={tuning.fogNear}
+          fogFar={tuning.fogFar}
+          weather={weatherDef}
+        />
+        <CampusLights
+          flameLevel={campus.streakFlameLevel}
+          lanternGlow={lanternGlow}
+          shader={shaderMode}
+          lanterns={world.lanterns}
+          lanternLightCount={tuning.lanternLights}
+          animate={tuning.animate}
+        />
+        <AdaptiveQuality maxDpr={tuning.maxDpr} />
         <CameraRig world={world} />
-        <WorldBlocks world={world} season={islandLook.season} lanternGlow={islandLook.lanternGlow} />
-        <Water />
+        <WorldBlocks
+          world={world}
+          season={islandLook.season}
+          lanternGlow={lanternGlow}
+          realistic={realistic}
+          highDetail={tuning.highDetailMaterials}
+        />
+        <Water realistic={realistic} animate={tuning.animate} />
         <ClockBillboard />
         <ShrinePlaques />
+        <BuildingLevelCrests />
+        <SettingsShrineOrnaments />
         <SakuraPetals season={islandLook.season} />
+        <SakuraRoadEffects />
         <WalkMarker />
         <BuildGhost />
         <AnalyticsHologram bars={campus.analyticsBars} />
         <StreakFlame level={campus.streakFlameLevel} />
-        <SpiritTree bloom={groupFocus} season={islandLook.season} lanternGlow={islandLook.lanternGlow} />
-        <Fireflies intensity={groupFocus ? 1 : 0} />
+        <SpiritTree bloom={groupFocus} season={islandLook.season} lanternGlow={lanternGlow} realistic={realistic} />
+        <Fireflies intensity={groupFocus || weather.preset === 'starlit_night' ? 1 : 0} />
+        <WeatherParticles preset={weather.preset} />
         <FireworksAndBursts active={isBreak} />
         <VoxelPlayer
           world={world}
           onNearBuilding={setNearBuilding}
           onPortalWarp={onPortalWarp}
           onMoveBroadcast={multiplayer?.broadcastMove}
+          realistic={realistic}
         />
-        {peers.length > 0 && <RemoteAvatars peers={peers} world={world} />}
+        {peers.length > 0 && <RemoteAvatars peers={peers} world={world} realistic={realistic} />}
       </Canvas>
       <SanctuaryBuilder campus={campus} />
+      {/* Map modal lives in WorldHud (outside the canvas); frameloop pauses while open. */}
     </div>
   );
 }

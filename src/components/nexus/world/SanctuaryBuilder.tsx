@@ -11,8 +11,11 @@ import type { CampusState } from '@/lib/nexus/campus-evolution';
 import { useNexus } from '@/lib/nexus/store';
 import { clickTone } from '@/lib/nexus/feedback';
 import {
-  DECORATIONS, DECORATION_LIST, SHRINE_SIZES, TERRACES, clampTier, nextShrineSize,
+  DECORATIONS, DECORATION_LIST, TERRACES,
 } from '@/lib/nexus/sanctuary-expansion';
+import {
+  UPGRADE_BUILDING_IDS, buildingLevelDef, buildingUpgradeName, nextBuildingLevel,
+} from '@/lib/nexus/building-upgrades';
 import { useSanctuary } from '@/lib/nexus/sanctuary-store';
 import { useWorldUI } from './world-store';
 import { useSimState } from './use-sim';
@@ -30,11 +33,11 @@ export default function SanctuaryBuilder({ campus }: { campus: CampusState }) {
 
   const coins = useNexus((s) => s.wardrobe.coins);
   const spendFocusCoins = useNexus((s) => s.spendFocusCoins);
+  const buildingLevels = useNexus((s) => s.buildingLevels);
+  const setBuildingLevel = useNexus((s) => s.setBuildingLevel);
 
-  const purchasedTiers = useSanctuary((s) => s.purchasedTiers);
   const unlockedTerraces = useSanctuary((s) => s.unlockedTerraces);
   const decorations = useSanctuary((s) => s.decorations);
-  const setShrineTier = useSanctuary((s) => s.setShrineTier);
   const unlockTerrace = useSanctuary((s) => s.unlockTerrace);
   const removeDecoration = useSanctuary((s) => s.removeDecoration);
   const resetLayout = useSanctuary((s) => s.resetLayout);
@@ -44,14 +47,17 @@ export default function SanctuaryBuilder({ campus }: { campus: CampusState }) {
 
   const hours = campus.totals.focusHours;
   const upgrades = useMemo(
-    () => (Object.keys(campus.buildings) as (keyof typeof campus.buildings)[])
-      .map((id) => {
-        const tier = Math.max(campus.buildings[id].tier, clampTier(purchasedTiers[id] ?? 1));
-        const next = nextShrineSize(tier);
-        return next ? { id, name: campus.buildings[id].name, tier, next } : null;
-      })
-      .filter((u): u is NonNullable<typeof u> => u !== null),
-    [campus.buildings, purchasedTiers],
+    () => UPGRADE_BUILDING_IDS.map((id) => {
+      const current = Math.max(1, Math.min(5, Math.round(buildingLevels?.[id] ?? 1)));
+      return {
+        id,
+        name: buildingUpgradeName(id),
+        current,
+        currentName: buildingLevelDef(id, current).name,
+        next: nextBuildingLevel(id, current),
+      };
+    }),
+    [buildingLevels],
   );
 
   if (!buildMode) return null;
@@ -184,34 +190,39 @@ export default function SanctuaryBuilder({ campus }: { campus: CampusState }) {
         })}
       </div>
 
-      <p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Shrine size upgrades</p>
+      <p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Building upgrades · Lv. 1–5</p>
+      <p className="mt-1 text-[9px] leading-relaxed text-muted-foreground">
+        Spend study-earned Focus Coins and Spirit Timber to grow every shrine, including the Settings Shrine. Progress syncs with your campus snapshot.
+      </p>
       <div className="mt-1 space-y-1.5">
-        {upgrades.length === 0 && (
-          <p className="text-[10px] text-muted-foreground">Every shrine is already an Imperial Pagoda.</p>
-        )}
         {upgrades.map((u) => {
-          const canBuy = coins >= u.next.cost && sim.timber >= u.next.timber;
+          const canBuy = Boolean(u.next) && coins >= u.next!.costCoins && sim.timber >= u.next!.costTimber;
           return (
-            <div key={u.id} className="flex items-center justify-between gap-2 rounded-xl border border-foreground/10 px-2 py-1.5">
+            <div key={u.id} className="flex items-center justify-between gap-2 rounded-xl border border-foreground/10 px-2 py-1.5" data-testid={`upgrade-row-${u.id}`}>
               <div className="min-w-0">
-                <p className="truncate text-[11px] font-semibold">{u.name}</p>
+                <p className="truncate text-[11px] font-semibold">{u.name} <span className="text-muted-foreground">· Lv. {u.current}</span></p>
                 <p className="text-[9px] text-muted-foreground">
-                  {SHRINE_SIZES[clampTier(u.tier)].name} → {u.next.size.name} · {u.next.cost} coins + {u.next.timber} timber
+                  {u.next
+                    ? <>{u.currentName} → {u.next.def.name} · {u.next.costCoins} coins + {u.next.costTimber} timber</>
+                    : <>{u.currentName} · Max level</>}
                 </p>
               </div>
               <button
+                type="button"
                 disabled={!canBuy}
+                data-testid={`upgrade-building-${u.id}`}
+                aria-label={u.next ? `Upgrade ${u.name} to Lv. ${u.next.level}` : `${u.name} max level`}
                 onClick={() => {
-                  if (!canBuy) return;
-                  if (spendFocusCoins(u.next.cost)) {
-                    spendTimber(u.next.timber);
-                    setShrineTier(u.id, u.next.tier);
+                  if (!canBuy || !u.next) return;
+                  if (spendFocusCoins(u.next.costCoins)) {
+                    spendTimber(u.next.costTimber);
+                    setBuildingLevel(u.id, u.next.level);
                     clickTone('success');
                   }
                 }}
                 className="min-h-11 shrink-0 rounded-full border border-foreground/12 px-3 text-[10px] font-bold disabled:opacity-40"
               >
-                Upgrade
+                {u.next ? `Upgrade · Lv.${u.next.level}` : 'Max'}
               </button>
             </div>
           );
