@@ -10,6 +10,7 @@ import { X } from 'lucide-react';
 import { useNexus } from '@/lib/nexus/store';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { clickTone } from '@/lib/nexus/feedback';
+import { haptics as hapticFeedback } from '@/lib/nexus/haptics';
 import { EMOTES, type AvatarEmoteId } from './CharacterRig';
 import { playerRef, useWorldUI } from './world-store';
 import { worldBurst } from './voxel-effects';
@@ -38,7 +39,7 @@ export default function EmoteWheel() {
     setArmed(null);
     playEmote(id);
     if (pressSounds) clickTone(def?.accent === 'gold' ? 'success' : 'glass');
-    if (haptics && typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(14);
+    hapticFeedback.emote();
     // Particle accent: gold / green bursts on the standard effects layer.
     // No decorative burst when 3D motion is calmed or stopped.
     if (allowBurst) {

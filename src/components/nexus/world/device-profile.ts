@@ -28,7 +28,9 @@ export function computeDeviceProfile(input: {
   return {
     compact,
     touch,
-    dpr: light ? Math.min(ratio, 1.25) : Math.min(ratio, 1.5),
+    // Phones may run up to 1.5x; AdaptiveQuality steps down toward 1.0x when
+  // frame time rises so the campus stays smooth and cool.
+  dpr: light ? Math.min(ratio, 1.5) : Math.min(ratio, 1.5),
     particleScale: light ? 0.5 : 1,
   };
 }

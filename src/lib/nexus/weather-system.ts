@@ -117,15 +117,15 @@ export const WEATHER_PRESETS: Record<WeatherPreset, WeatherDef> = {
     sky: '#5d6b82',
     skyTop: '#2f3a4d',
     sun: '#a9c0e8',
-    sunScale: 0.62,
-    hemiSky: '#9aa9c4',
-    hemiGround: '#3e4854',
-    hemiScale: 0.75,
-    fogNearScale: 0.55,
-    fogFarScale: 0.78,
-    lanternGlow: 0.55,
+    sunScale: 0.74,
+    hemiSky: '#a8b6cf',
+    hemiGround: '#4a5562',
+    hemiScale: 0.84,
+    fogNearScale: 0.62,
+    fogFarScale: 0.86,
+    lanternGlow: 0.7,
     stars: 0.15,
-    glow: 0.25,
+    glow: 0.3,
   },
   misty_morning: {
     id: 'misty_morning',
@@ -155,15 +155,15 @@ export const WEATHER_PRESETS: Record<WeatherPreset, WeatherDef> = {
     sky: '#121a36',
     skyTop: '#070b1c',
     sun: '#9ab4ff',
-    sunScale: 0.5,
-    hemiSky: '#7b8ac9',
-    hemiGround: '#1d2438',
-    hemiScale: 0.62,
-    fogNearScale: 0.85,
-    fogFarScale: 0.95,
+    sunScale: 0.72,
+    hemiSky: '#8d9bdb',
+    hemiGround: '#2d3650',
+    hemiScale: 0.82,
+    fogNearScale: 0.9,
+    fogFarScale: 1,
     lanternGlow: 1,
     stars: 1,
-    glow: 0.3,
+    glow: 0.36,
   },
   winter_snow: {
     id: 'winter_snow',
@@ -174,15 +174,15 @@ export const WEATHER_PRESETS: Record<WeatherPreset, WeatherDef> = {
     sky: '#b9c9da',
     skyTop: '#7f95ad',
     sun: '#eef4ff',
-    sunScale: 0.9,
+    sunScale: 1,
     hemiSky: '#e4efff',
-    hemiGround: '#9aa8b8',
+    hemiGround: '#8192a6',
     hemiScale: 0.95,
-    fogNearScale: 0.62,
-    fogFarScale: 0.82,
-    lanternGlow: 0.4,
+    fogNearScale: 0.68,
+    fogFarScale: 0.88,
+    lanternGlow: 0.55,
     stars: 0.1,
-    glow: 0.4,
+    glow: 0.46,
   },
 };
 
@@ -256,9 +256,9 @@ export function resolveWeather(
 export function weatherParticleCount(preset: WeatherPreset, lightDevice: boolean): number {
   const light = lightDevice;
   switch (preset) {
-    case 'lofi_rain': return light ? 42 : 130;
-    case 'winter_snow': return light ? 42 : 120;
-    case 'sakura_breeze': return light ? 26 : 64;
+    case 'lofi_rain': return light ? 36 : 130;
+    case 'winter_snow': return light ? 36 : 120;
+    case 'sakura_breeze': return light ? 24 : 64;
     case 'starlit_night': return light ? 12 : 24;
     default: return 0;
   }

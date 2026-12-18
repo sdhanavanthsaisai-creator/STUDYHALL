@@ -77,6 +77,9 @@ export interface WorldPresence {
   pose?: PeerPose;
   /** Last emote id from the fixed 8-emote catalog (cosmetic only). */
   activeEmote?: string | null;
+  /** Interior seat the peer is sitting on (catalog id only, null when standing). */
+  seatId?: string | null;
+  isSeated?: boolean;
   /** Last broadcast position + yaw — remote clients lerp, never snap. */
   x?: number; y?: number; z?: number; yaw?: number;
 }
@@ -246,6 +249,8 @@ export interface StudyRoomApi {
   broadcastEmote: (emoteId: string | null) => void;
   broadcastPomodoro: (event: PomodoroSyncInput) => void;
   broadcastHangout: (event: Omit<HangoutEvent, 'from' | 'name' | 'at'>) => void;
+  /** Share the seat the player sits on (seat id or null when standing). */
+  broadcastSeat: (seatId: string | null, isSeated: boolean) => void;
 }
 
 const MOVE_HZ_MS = 100; // 10 Hz
@@ -362,6 +367,12 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
 
   const broadcastStatus = useCallback((status: MemberStatus, activeBuilding: string | null) => {
     track({ status, active_building: activeBuilding });
+  }, [track]);
+
+  // Seats are cosmetic state shared over presence: catalog seat ids only.
+  const broadcastSeat = useCallback((seatId: string | null, isSeated: boolean) => {
+    const clean = typeof seatId === 'string' ? seatId.replace(/[^a-z0-9-]/gi, '').slice(0, 32) : null;
+    track({ seatId: clean, isSeated: Boolean(isSeated && clean), pose: isSeated && clean ? 'studying' : 'idle' });
   }, [track]);
 
   const broadcastAvatar = useCallback((config: AvatarConfig, pose: PeerPose, skinId?: string | null) => {
@@ -497,6 +508,8 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
               pose: (['idle', 'walking', 'studying', 'singing'] as const).includes(p.pose as never)
                 ? (p.pose as PeerPose) : 'idle',
               activeEmote: sanitizeEmoteId(p.activeEmote),
+              seatId: typeof p.seatId === 'string' ? p.seatId.replace(/[^a-z0-9-]/gi, '').slice(0, 32) || null : null,
+              isSeated: Boolean(p.isSeated),
               buildingLevels: p.buildingLevels && typeof p.buildingLevels === 'object'
                 ? withBuildingLevels(p.buildingLevels) : undefined,
               totalFocusHours: Number.isFinite(p.totalFocusHours)
@@ -587,6 +600,7 @@ export function useStudyRoom(options: UseStudyRoomOptions): StudyRoomApi {
     broadcastEmote,
     broadcastPomodoro,
     broadcastHangout,
+    broadcastSeat,
   };
 }
 

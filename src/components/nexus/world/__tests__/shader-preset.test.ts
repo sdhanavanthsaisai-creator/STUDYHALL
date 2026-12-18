@@ -24,12 +24,12 @@ describe('world shader presets', () => {
     expect(t.lanternLights).toBe(2);
   });
 
-  test('realistic phone caps dpr, shadow size and extra lights', () => {
+  test('realistic phone caps dpr at 1.5x, lower shadow size and extra lights', () => {
     const t = resolveWorldShaderTuning('realistic', phone);
     expect(t.realistic).toBe(true);
     expect(t.shadows).toBe(true);
     expect(t.shadowMapSize).toBe(512);
-    expect(t.maxDpr).toBe(1);
+    expect(t.maxDpr).toBe(1.5);
     expect(t.highDetailMaterials).toBe(false);
     expect(t.lanternLights).toBe(1);
     expect(t.fogFar).toBeLessThan(104);

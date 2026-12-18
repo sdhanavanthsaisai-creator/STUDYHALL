@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { enterGameModeWithLandscape } from '@/components/nexus/world/useMobileLandscape';
 import {
   Search, Timer, Download, Braces, Moon, Sun, Boxes, Gamepad2,
   Plus, FileText, Sparkles, ListChecks, Mic, CornerDownLeft, type LucideIcon,
@@ -70,7 +71,7 @@ export default function CommandPalette() {
       label: workspaceMode === 'app' ? 'Enter Game Mode (voxel campus)' : 'Back to App Mode',
       icon: workspaceMode === 'app' ? Boxes : Gamepad2,
       keywords: 'game campus voxel world 3d studycraft mode switch',
-      run: () => { setSetting({ workspaceMode: workspaceMode === 'app' ? 'game' : 'app' }); close(); },
+      run: () => { if (workspaceMode === 'app') enterGameModeWithLandscape(setSetting); else setSetting({ workspaceMode: 'app' }); close(); },
     },
     {
       id: 'export', label: 'Export JSON backup', icon: Download, keywords: 'backup save download',

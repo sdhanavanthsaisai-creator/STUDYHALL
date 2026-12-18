@@ -3,9 +3,10 @@
 // constants, so a building can never appear in two places at once. Coordinates
 // are world blocks: +x east, +z south, origin at the spawn plaza centre.
 //
-// Sakura Sanctuary plan (129 × 129 island, [-64, 64]):
-//   • a flat plateau out to ±54 with calm coast beyond;
+// Sakura Sanctuary plan (153 × 153 island, [-76, 76]):
+//   • a flat plateau out to ±66 with calm coast beyond;
 //   • one wide central plaza (25 × 25) with four 5-block avenues;
+//   • an outer 5-block ring road with four connectors and open perimeter lawns;
 //   • four 3-block branch walkways to the courtyard shrines;
 //   • every shrine sits alone with at least 8 open blocks of lawn around it;
 //   • ordered cherry-blossom rows frame each avenue, set back 2 blocks from
@@ -13,9 +14,9 @@
 
 import type { BuildingId } from '@/lib/nexus/campus-evolution';
 
-export const WORLD_HALF = 64; // island spans -64..64 (129 × 129 blocks)
+export const WORLD_HALF = 76; // island spans -76..76 (153 × 153 blocks)
 /** Flat sanctuary plateau half-size; gentle coast falls away beyond it. */
-export const FLAT_BOUND = 54;
+export const FLAT_BOUND = 66;
 /** Water surface height (block units). Lake floors sit at surface y=1, shores at y=2. */
 export const WATER_LEVEL = 1.25;
 
@@ -223,7 +224,7 @@ export function lanternPositions(): { x: number; z: number }[] {
     tryAdd(4, d);
     tryAdd(-4, d);
   }
-  for (const d of [-34, -22, 22, 34]) {
+  for (const d of [-34, -22, 22, 34, 46, 54]) {
     tryAdd(d, 4);
     tryAdd(d, -4);
   }

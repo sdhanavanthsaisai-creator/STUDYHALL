@@ -215,12 +215,29 @@ export default function NexusApp() {
         <AIDrawer />
         <VoiceCommand />
         <WhatsNew />
-        <PopupHost />
+        {/* Popup nudges are a desk/app-mode surface; Game Mode keeps its own
+            HUD and touch controls clear. */}
         <MotionDirector />
         <StreakProvider />
         <EasterEggHost />
         <SupporterHubHost />
-        <Toaster position="bottom-right" richColors closeButton theme={isDarkTheme(theme) ? 'dark' : 'light'} />
+        {/* Top-center in Game Mode so toasts never cover the phone\'s bottom
+            joystick or Jump / Roll controls. */}
+        <Toaster
+          position="top-center"
+          offset={{ top: 156 }}
+          mobileOffset={{ top: 156 }}
+          toastOptions={{
+            classNames: {
+              toast: 'max-w-[min(23rem,calc(100vw-1.5rem))]',
+              title: '!text-xs',
+              description: '!text-[11px] !leading-snug',
+            },
+          }}
+          richColors
+          closeButton
+          theme={isDarkTheme(theme) ? 'dark' : 'light'}
+        />
       </div>
     );
   }

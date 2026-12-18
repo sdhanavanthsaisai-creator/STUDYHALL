@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { toast } from 'sonner';
+import { Smartphone } from 'lucide-react';
 import { getSupabaseClient } from '@/lib/supabase';
 import { useNexus } from '@/lib/nexus/store';
 import { useIsland } from '@/lib/nexus/island-store';
@@ -29,6 +30,8 @@ import { isDemoModeActive } from '@/lib/nexus/demo-mode';
 import WorldHud from './WorldHud';
 import WardrobeShopModal from './WardrobeShopModal';
 import IsometricFallbackMap from './IsometricFallbackMap';
+import { useMobileLandscape, useScreenWakeLock } from './useMobileLandscape';
+import { haptics } from '@/lib/nexus/haptics';
 
 const VoxelCampus = dynamic(() => import('./VoxelCampus'), {
   ssr: false,
@@ -65,6 +68,20 @@ export default function GameMode() {
   const [myUserId, setMyUserId] = useState<string | null>(null);
   // Probe once per mount, not per render.
   const [glOk] = useState(webglAvailable);
+
+  // Landscape-first mobile immersion: fullscreen/orientation lock release on
+  // App Mode switch, plus the Rotate Your Phone guard for portrait touch users.
+  const { isTouch, showRotateGuard, continueInPortrait } = useMobileLandscape(true);
+  // Keep the screen awake only while a focus timer is actually running.
+  const pomoPhase = useIsland((s) => s.pomo.phase);
+  const pomoPaused = useIsland((s) => s.pomo.pausedRemainingMs !== null);
+  useScreenWakeLock(pomoPhase === 'focus' && !pomoPaused);
+
+  // Lock page scrolling while the game shell owns the viewport.
+  useEffect(() => {
+    document.documentElement.dataset.gameMode = 'true';
+    return () => { delete document.documentElement.dataset.gameMode; };
+  }, []);
 
   const calmMode = motionLevel === 'off' || reduce3d;
   const use3D = !calmMode && !webglFailed && glOk;
@@ -292,7 +309,10 @@ export default function GameMode() {
   }, [room, onPomodoroSync]);
 
   return (
-    <div className="absolute inset-0 touch-manipulation overflow-hidden overscroll-none select-none bg-background">
+    <div
+      className="game-shell absolute inset-0 touch-none overflow-hidden overscroll-none select-none bg-background"
+      data-touch={isTouch ? 'true' : undefined}
+    >
       {use3D ? (
         <>
           <VoxelCampus multiplayer={room ? multiplayer : null} />
@@ -302,6 +322,40 @@ export default function GameMode() {
         <IsometricFallbackMap reason={fallbackReason} />
       )}
       <WardrobeShopModal open={shopOpen} onClose={() => setShopOpen(false)} />
+
+      {/* Portrait rotation guard (iOS Safari & browsers that ignore orientation lock). */}
+      {showRotateGuard && (
+        <div
+          data-testid="rotate-guard"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rotate your phone"
+          className="fixed inset-0 z-[120] grid place-items-center bg-background/75 px-6 backdrop-blur-2xl"
+          style={{
+            paddingTop: 'calc(env(safe-area-inset-top, 0px) + 1.5rem)',
+            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)',
+            touchAction: 'manipulation',
+          }}
+        >
+          <div className="glass-strong w-full max-w-xs rounded-3xl border border-foreground/15 p-6 text-center shadow-2xl">
+            <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl border border-foreground/10 bg-foreground/[0.06]">
+              <Smartphone className="rotate-phone-hint h-8 w-8 text-foreground" aria-hidden="true" />
+            </div>
+            <h2 className="mt-4 text-base font-black tracking-tight">Rotate your phone</h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              Turn your phone sideways for the full landscape Sanctuary view. The controls sit under both thumbs.
+            </p>
+            <button
+              type="button"
+              data-testid="continue-portrait-btn"
+              onClick={() => { haptics.orientation(); continueInPortrait(); }}
+              className="mt-5 inline-flex h-11 items-center justify-center rounded-full border border-foreground/15 px-4 text-xs font-semibold text-foreground transition-colors hover:bg-foreground/10"
+            >
+              Continue in Portrait
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

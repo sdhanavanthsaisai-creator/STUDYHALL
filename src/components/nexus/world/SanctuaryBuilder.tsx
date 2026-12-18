@@ -10,6 +10,7 @@ import { Coins, Hammer, RotateCw, Trash2, Undo2, X } from 'lucide-react';
 import type { CampusState } from '@/lib/nexus/campus-evolution';
 import { useNexus } from '@/lib/nexus/store';
 import { clickTone } from '@/lib/nexus/feedback';
+import { haptics } from '@/lib/nexus/haptics';
 import {
   DECORATIONS, DECORATION_LIST, TERRACES,
 } from '@/lib/nexus/sanctuary-expansion';
@@ -135,6 +136,7 @@ export default function SanctuaryBuilder({ campus }: { campus: CampusState }) {
             if (last) {
               if (last.id === movingDecorationId) cancelMoveDecoration();
               removeDecoration(last.id);
+              haptics.block();
               clickTone('wood');
             }
           }}
@@ -148,6 +150,7 @@ export default function SanctuaryBuilder({ campus }: { campus: CampusState }) {
             if (window.confirm('Reset the sanctuary layout? Bought sizes and land stay.')) {
               cancelMoveDecoration();
               resetLayout();
+              haptics.block();
               clickTone('glass');
             }
           }}
@@ -178,6 +181,7 @@ export default function SanctuaryBuilder({ campus }: { campus: CampusState }) {
                   if (spendFocusCoins(t.costCoins)) {
                     spendTimber(t.costTimber);
                     unlockTerrace(t.id);
+                    haptics.block();
                     clickTone('success');
                   }
                 }}
@@ -217,6 +221,7 @@ export default function SanctuaryBuilder({ campus }: { campus: CampusState }) {
                   if (spendFocusCoins(u.next.costCoins)) {
                     spendTimber(u.next.costTimber);
                     setBuildingLevel(u.id, u.next.level);
+                    haptics.block();
                     clickTone('success');
                   }
                 }}

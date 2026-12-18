@@ -9,7 +9,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useNexus } from './store';
 import { todayKey } from './utils';
-import { hapticPulse } from './feedback';
+import { haptics } from './haptics';
 import { cycleBonusAmount, cycleClaimKey } from './wardrobe-catalog';
 
 export type IslandModule = 'timer' | 'stats' | 'music';
@@ -186,8 +186,8 @@ export const useIsland = create<IslandState>()(
             key: cycleClaimKey(pomo.phaseStartedAt ?? started),
             amount: cycleBonusAmount(),
           });
-          // A finished focus block gets the success beat, through the shared guard.
-          hapticPulse('success');
+          // A finished focus block gets the Pomodoro signature (respects haptics toggle).
+          haptics.pomodoro();
           const cycles = pomo.cycles + 1;
           const isLong = cycles % 4 === 0;
           if (pomo.autoStartBreak) {

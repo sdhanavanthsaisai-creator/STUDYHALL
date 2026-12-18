@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { clickTone } from '@/lib/nexus/feedback';
+import { haptics } from '@/lib/nexus/haptics';
 import {
   findDecorationAt, occupiedRectangles, rotatedSize, validateDecoration,
 } from '@/lib/nexus/sanctuary-expansion';
@@ -102,6 +103,7 @@ export function BuildGhost() {
         moveDecoration(movingNow.id, p.x, p.z, rotation);
         ui.cancelMoveDecoration();
         ui.setBuildHint('');
+        haptics.block();
         clickTone('success');
         window.dispatchEvent(new CustomEvent('nexus:world-burst', {
           detail: { x: p.x, z: p.z, kind: 'blossom' },
@@ -113,6 +115,7 @@ export function BuildGhost() {
       const picked = findDecorationAt(decorations, p.x, p.z);
       if (picked) {
         ui.beginMoveDecoration(picked.id, picked.rotation);
+        haptics.tap();
         clickTone('wood');
         return;
       }
@@ -129,6 +132,7 @@ export function BuildGhost() {
       }
       addDecoration(type, p.x, p.z, rotation);
       ui.setBuildHint('');
+      haptics.block();
       clickTone('success');
       window.dispatchEvent(new CustomEvent('nexus:world-burst', {
         detail: { x: p.x, z: p.z, kind: 'blossom' },

@@ -2,6 +2,14 @@
 @import "tw-animate-css";
 @import "./appearance.css";
 
+/* Phones: never let the page pan sideways or pull-to-refresh over the campus. */
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -1013,4 +1021,47 @@ button:focus-visible:not([data-slot='button']),
     transform: translateX(130%);
     opacity: 1;
   }
+}
+
+
+/* ── Mobile Game Mode immersion ───────────────────────────────────────────── */
+html[data-game-mode='true'],
+html[data-game-mode='true'] body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.game-shell {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Rotate Your Phone guard: a gentle 90-degree tilt loop that auto-dismisses
+   when the device rotates. Motion is disabled for reduced-motion users. */
+@keyframes rotate-phone-hint {
+  0%, 18% { transform: rotate(0deg); }
+  55%, 78% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+.rotate-phone-hint {
+  animation: rotate-phone-hint 2.4s ease-in-out infinite;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rotate-phone-hint { animation: none; }
+}
+html[data-motion='off'] .rotate-phone-hint,
+html[data-motion='calm'] .rotate-phone-hint {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-shell * { scroll-behavior: auto !important; }
+}
+
+/* The universal press effect sets [data-press] to position: relative. Arc
+   buttons need absolute arc placement, so restore it with higher specificity. */
+.game-shell .touch-arc-btn[data-press] {
+  position: absolute;
 }

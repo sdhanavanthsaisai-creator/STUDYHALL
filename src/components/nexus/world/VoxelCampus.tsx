@@ -7,7 +7,7 @@
 // shadows, Realistic caps dpr/shadow maps on phones, rendering pauses whenever
 // an overlay is open or the tab hides.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { deriveCampusState } from '@/lib/nexus/campus-evolution';
@@ -38,18 +38,22 @@ import SakuraRoadEffects from './SakuraRoadEffects';
 import { WeatherParticles } from './WeatherParticles';
 import { BuildingLevelCrests, SettingsShrineOrnaments } from './BuildingShowcase';
 import { useResolvedWeather } from './use-weather';
+import TouchGestureLayer from './TouchGestureLayer';
+import SeatInteraction from './SeatInteraction';
+import ReservedAdBanners from './ReservedAdBanners';
+import { PhotoCaptureBridge } from './WorldPhoto';
 
 /**
- * Adaptive resolution: watch the real frame rate for two seconds and step the
- * pixel ratio down on slow phones (never below 0.75) or back up when there is
- * headroom (never above the device cap). Keeps the campus playable on weak
- * GPUs without a settings toggle.
+ * Adaptive resolution: watch a rolling average of real frame times and gently
+ * step the WebGL pixel ratio on mobile between 1.0x and the device cap (up to
+ * 1.5x). Slow frames lower the ratio to keep play smooth and cool; steady fast
+ * frames raise it again. Desktop keeps the existing lower floor.
  */
-function AdaptiveQuality({ maxDpr }: { maxDpr: number }) {
-  const sample = useRef({ time: 0, frames: 0, cooldown: 3 });
+function AdaptiveQuality({ maxDpr, minDpr = 0.75 }: { maxDpr: number; minDpr?: number }) {
+  const sample = useRef({ time: 0, frames: 0, cooldown: 2.5, avgFrameMs: 16.7 });
   const currentDpr = useThree((s) => s.viewport.dpr);
   const setDpr = useThree((s) => s.setDpr);
-  // Switching to the heavier preset can lower the cap mid-session; clamp at once.
+  // Switching to a heavier preset can lower the cap mid-session; clamp at once.
   useEffect(() => {
     if (currentDpr > maxDpr + 0.001) setDpr(maxDpr);
   }, [currentDpr, maxDpr, setDpr]);
@@ -58,24 +62,26 @@ function AdaptiveQuality({ maxDpr }: { maxDpr: number }) {
     const dt = Math.min(rawDt, 0.25);
     s.time += dt;
     s.frames += 1;
+    s.avgFrameMs = s.avgFrameMs * 0.9 + Math.min(rawDt * 1000, 250) * 0.1;
     s.cooldown = Math.max(0, s.cooldown - dt);
     if (s.time < 2) return;
-    const fps = s.frames / s.time;
     s.time = 0;
     s.frames = 0;
     if (s.cooldown > 0) return;
     const cur = state.viewport.dpr;
-    if (fps < 38 && cur > 0.76) {
-      state.setDpr(Math.max(0.75, cur - 0.25));
-      s.cooldown = 4;
-    } else if (fps > 56 && cur < maxDpr - 0.01) {
-      state.setDpr(Math.min(maxDpr, cur + 0.25));
+    const floor = Math.min(minDpr, maxDpr);
+    const smooth = s.avgFrameMs < 24; // below ~42 fps
+    const headroom = s.avgFrameMs < 17; // above ~59 fps
+    if (!smooth && cur > floor + 0.01) {
+      state.setDpr(Math.max(floor, Math.round((cur - 0.15) * 100) / 100));
+      s.cooldown = 3.5;
+    } else if (headroom && cur < maxDpr - 0.01) {
+      state.setDpr(Math.min(maxDpr, Math.round((cur + 0.15) * 100) / 100));
       s.cooldown = 6;
     }
   });
   return null;
 }
-
 
 export type { WorldUIState };
 
@@ -250,8 +256,28 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
   const lastPY = useRef(0);
   const downAt = useRef({ x: 0, y: 0 });
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef(world);
   useEffect(() => { worldRef.current = world; }, [world]);
+
+  // Shared click-to-walk (desktop canvas taps + mobile gesture-layer taps).
+  const tapToWalk = useCallback((clientX: number, clientY: number) => {
+    const cam = cameraRef.current;
+    const host = rootRef.current;
+    if (!cam || !host) return;
+    const rect = host.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, cam);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -3), hit)) return;
+    const path = findPath(worldRef.current, playerRef.x, playerRef.z, hit.x, hit.z);
+    useWorldUI.getState().setWalkPath(path && path.length > 0 ? path : [{ x: hit.x, z: hit.z }]);
+    clickTone('glass');
+  }, []);
   const canvasHandlers = useMemo(() => ({
     onPointerDown: (e: React.PointerEvent) => {
       if ((e.target as HTMLElement).closest('[data-hud]')) return;
@@ -339,20 +365,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
       // A long-press emote opened during the hold must not also click-to-walk.
       if (useWorldUI.getState().emoteOpen) return;
       if (Math.hypot(e.clientX - downAt.current.x, e.clientY - downAt.current.y) > 6) return;
-      const cam = cameraRef.current;
-      if (!cam) return;
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      const ndc = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1,
-      );
-      const ray = new THREE.Raycaster();
-      ray.setFromCamera(ndc, cam);
-      const hit = new THREE.Vector3();
-      if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -3), hit)) return;
-      const path = findPath(worldRef.current, playerRef.x, playerRef.z, hit.x, hit.z);
-      useWorldUI.getState().setWalkPath(path && path.length > 0 ? path : [{ x: hit.x, z: hit.z }]);
-      clickTone('glass');
+      tapToWalk(e.clientX, e.clientY);
     },
     onPointerCancel: (e: React.PointerEvent) => {
       const pts = pointers.current;
@@ -374,7 +387,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
       // The world surface is fixed and touch-action: none, so the wheel only zooms.
       inputBus.wheelDelta += e.deltaY;
     },
-  }), []);
+  }), [tapToWalk]);
 
   // Leaving Game Mode (or unmounting) must not leave keys, jump or a drag stuck.
   useEffect(() => () => {
@@ -393,7 +406,9 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
 
   return (
     <div
-      className="absolute inset-0 touch-none select-none"
+      ref={rootRef}
+      data-testid="campus-playfield"
+      className="absolute inset-0 touch-none select-none overflow-hidden"
       onPointerDown={canvasHandlers.onPointerDown}
       onPointerMove={canvasHandlers.onPointerMove}
       onPointerUp={canvasHandlers.onPointerUp}
@@ -403,8 +418,8 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
     >
       <Canvas
         dpr={[1, tuning.maxDpr]}
-        camera={{ fov: 62, near: 0.1, far: 160, position: [4, 8, 14] }}
-        gl={{ antialias: false, powerPreference: 'high-performance' }}
+        camera={{ fov: 62, near: 0.1, far: 260, position: [4, 8, 14] }}
+        gl={{ antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true }}
         frameloop={frameloop}
         onCreated={({ gl, camera }) => {
           cameraRef.current = camera as THREE.PerspectiveCamera;
@@ -444,7 +459,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
           lanternLightCount={tuning.lanternLights}
           animate={tuning.animate}
         />
-        <AdaptiveQuality maxDpr={tuning.maxDpr} />
+        <AdaptiveQuality maxDpr={tuning.maxDpr} minDpr={device.compact || device.touch ? 1 : 0.75} />
         <CameraRig world={world} />
         <WorldBlocks
           world={world}
@@ -456,6 +471,8 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         <Water realistic={realistic} animate={tuning.animate} />
         <ClockBillboard />
         <ShrinePlaques />
+        <ReservedAdBanners />
+        <SeatInteraction />
         <BuildingLevelCrests />
         <SettingsShrineOrnaments />
         <SakuraPetals season={islandLook.season} />
@@ -468,15 +485,19 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         <Fireflies intensity={groupFocus || weather.preset === 'starlit_night' ? 1 : 0} />
         <WeatherParticles preset={weather.preset} />
         <FireworksAndBursts active={isBreak} />
+        <PhotoCaptureBridge />
         <VoxelPlayer
           world={world}
           onNearBuilding={setNearBuilding}
           onPortalWarp={onPortalWarp}
           onMoveBroadcast={multiplayer?.broadcastMove}
+          onSeatBroadcast={multiplayer?.broadcastSeat}
+          lanternGlow={lanternGlow}
           realistic={realistic}
         />
         {peers.length > 0 && <RemoteAvatars peers={peers} world={world} realistic={realistic} />}
       </Canvas>
+      <TouchGestureLayer onTap={tapToWalk} />
       <SanctuaryBuilder campus={campus} />
       {/* Map modal lives in WorldHud (outside the canvas); frameloop pauses while open. */}
     </div>

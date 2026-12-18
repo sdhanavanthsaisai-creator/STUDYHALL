@@ -6,6 +6,7 @@
 // it swaps to a clean static 2D portrait snapshot instead of starting WebGL.
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { enterGameModeWithLandscape } from '@/components/nexus/world/useMobileLandscape';
 import dynamic from 'next/dynamic';
 import { ArrowUpRight, Flame, Sparkles } from 'lucide-react';
 import { useNexus } from '@/lib/nexus/store';
@@ -200,7 +201,7 @@ export default function ProfileCharacterStage({
 
   const customize = () => {
     useWorldUI.getState().setShopOpen(true);
-    useNexus.getState().setSetting({ workspaceMode: 'game' });
+    enterGameModeWithLandscape((patch) => useNexus.getState().setSetting(patch));
   };
 
   if (compact) {

@@ -22,9 +22,18 @@ import { useWorldUI } from './world-store';
 import { SEASON_PALETTES } from './island-look';
 import type { SimSeason } from '@/lib/nexus/sim-engine';
 
-/** Scale a particle count for this device (phones run at half). */
+/** Scale a particle count for this device (phones run at half, capped light). */
 function scaled(n: number, min: number): number {
-  return Math.max(min, Math.round(n * worldDeviceProfile().particleScale));
+  const profile = worldDeviceProfile();
+  const s = Math.max(min, Math.round(n * profile.particleScale));
+  return profile.compact || profile.touch ? Math.min(40, s) : s;
+}
+
+/** Pool size with a strict cap on phones so effects stay light on battery. */
+function poolScaled(n: number, min: number, phoneCap: number): number {
+  const profile = worldDeviceProfile();
+  const s = Math.max(min, Math.round(n * profile.particleScale));
+  return profile.compact || profile.touch ? Math.min(phoneCap, s) : s;
 }
 
 // Soft round sprite so particles stay gentle dots at any zoom level instead of
@@ -86,7 +95,7 @@ function writePool(pool: Pool): void {
 // ─── Streak flame (module state + module functions) ───────────────────────────
 
 let flameState: Pool | null = null;
-const flame = (): Pool => (flameState ??= makePool(scaled(90, 40)));
+const flame = (): Pool => (flameState ??= makePool(poolScaled(90, 40, 32)));
 
 /** Advance + upload the monument flame; heights ride the streak level. */
 function stepFlame(dt: number, level: number, geo?: THREE.BufferGeometry): void {
@@ -122,7 +131,7 @@ function stepFlame(dt: number, level: number, geo?: THREE.BufferGeometry): void 
 let burstState: Pool | null = null;
 let burstCursor = 0;
 let nextBurstAt = 0;
-const bursts = (): Pool => (burstState ??= makePool(scaled(260, 120)));
+const bursts = (): Pool => (burstState ??= makePool(poolScaled(260, 120, 40)));
 
 const FIREWORK_COLORS: [number, number, number][] = [
   [1, 0.55, 0.2], [1, 0.8, 0.35], [0.55, 0.85, 1], [0.5, 1, 0.75], [1, 0.5, 0.75], [0.85, 0.65, 1],
@@ -256,7 +265,7 @@ if (typeof window !== 'undefined') {
 // ─── Spirit-tree fireflies (orbiting glow while a room focuses together) ──────
 
 let fireflyState: { positions: Float32Array; phases: number[] } | null = null;
-const FIREFLY_COUNT = scaled(42, 16);
+const FIREFLY_COUNT = poolScaled(42, 16, 20);
 
 function fireflies(): { positions: Float32Array; phases: number[] } {
   if (!fireflyState) {
@@ -343,7 +352,9 @@ export function SakuraPetals({ season }: { season: SimSeason }) {
   const motion = useEffectiveMotion();
   const paused = reduce3d || motion === 'off';
   const profile = SEASON_PALETTES[season].particles;
-  const count = scaled(profile.count, Math.min(60, profile.count));
+  const device = worldDeviceProfile();
+  const phone = device.compact || device.touch;
+  const count = Math.min(phone ? 36 : 999, scaled(profile.count, Math.min(60, profile.count)));
   const pool = petals(count);
   const ref = useRef<THREE.Points>(null);
 

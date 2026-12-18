@@ -19,6 +19,7 @@ import { BUILDINGS } from './world-layout';
 import { inputBus } from './input-bus';
 import { playerRef, useWorldUI, viewRef, type CameraMode } from './world-store';
 import { useNexus } from '@/lib/nexus/store';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
 const FOV: Record<CameraMode, number> = { follow: 62, first: 68, ots: 52, iso: 46, orbit: 50 };
 
@@ -46,11 +47,12 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
   const openBuilding = useWorldUI((s) => s.openBuilding);
   const buildMode = useWorldUI((s) => s.buildMode);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const motion = useEffectiveMotion();
 
   const pos = useRef(new THREE.Vector3(4, 8, 14));
   const look = useRef(new THREE.Vector3(0, 3, 0));
   const orbitAngle = useRef(0.6);
-  const followDist = useRef(6.4);
+  const followDist = useRef(5.8);
   const orbitDist = useRef(8.5);
   const bobPhase = useRef(0);
   // Free-panning Sim map state (Build Mode + iso overview): pan, zoom, 360° yaw.
@@ -59,10 +61,20 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
   const mapKeys = useRef<Set<string>>(new Set());
   const resetTick = useWorldUI((s) => s.resetTick);
 
+  // Dev-only handle for automated browser checks (never in a production build).
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
+    const w = window as unknown as { __nexusCamera?: { followDist: { current: number } } };
+    w.__nexusCamera = { followDist };
+    return () => {
+      if (w.__nexusCamera?.followDist === followDist) delete w.__nexusCamera;
+    };
+  }, []);
+
   // Reset View / Center on Character: snap zoom + map back to the player.
   useEffect(() => {
     if (resetTick === 0) return;
-    followDist.current = 6.4;
+    followDist.current = 5.8;
     orbitDist.current = 8.5;
     map.current.x = playerRef.x;
     map.current.z = playerRef.z;
@@ -292,8 +304,11 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       if (viewmodel.current) viewmodel.current.visible = false;
     }
 
-    // FOV eases per mode.
-    const wantFov = FOV[buildMode ? 'iso' : openBuilding ? 'ots' : mode];
+    // FOV eases per mode. A small speed kick sells the roll/dash, but only
+    // when full motion is allowed (calm / reduce3d keeps a fixed lens).
+    const rollKick = !reduce3d && motion === 'full' && playerRef.rolling
+      && mode === 'follow' && !openBuilding && !buildMode ? 4.5 : 0;
+    const wantFov = FOV[buildMode ? 'iso' : openBuilding ? 'ots' : mode] + rollKick;
     if (Math.abs(cam.fov - wantFov) > 0.1) {
       cam.fov = cam.fov + (wantFov - cam.fov) * Math.min(1, dt * 6);
       cam.updateProjectionMatrix();

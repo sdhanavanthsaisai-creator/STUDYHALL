@@ -13,7 +13,7 @@ import { useNexus, useUI } from '@/lib/nexus/store';
 import type { WorldShaderPreset } from './shader-preset';
 
 /** Non-reactive player transform — the canvas reads/writes this every frame. */
-export const playerRef = { x: 0.5, y: 2.5, z: 10.5, yaw: Math.PI, moving: false, vy: 0 };
+export const playerRef = { x: 0.5, y: 2.5, z: 10.5, yaw: Math.PI, moving: false, vy: 0, rolling: false, rollingSince: 0, seated: false, seatId: null as string | null };
 /** Non-reactive look angles — the player writes, the camera rig reads. */
 export const viewRef = { yaw: Math.PI, pitch: 0.18, orbitYaw: 0, orbitPitch: 0.24 };
 
@@ -73,6 +73,12 @@ export interface WorldUIState {
   openBuilding: BuildingId | null;
   /** Nearest interactive structure; set by the world, read by the HUD prompt. */
   nearBuilding: BuildingId | null;
+  /** Nearest interior seat the player can sit on (null when out of range). */
+  nearSeatId: string | null;
+  /** Seat the player is currently sitting on (null while standing). */
+  seatedSeatId: string | null;
+  /** Focus subject picker popover; locks movement while open. */
+  focusPickerOpen: boolean;
   camera: CameraMode;
   /** Minimap click-to-walk route (A* waypoints, consumed in order). */
   walkPath: { x: number; z: number }[] | null;
@@ -86,6 +92,9 @@ export interface WorldUIState {
   shopOpen: boolean;
   /** Photo-mode HUD hide (toggle with H). */
   hudHidden: boolean;
+  /** Show the optional on-screen Jump / Roll action buttons on touch screens. */
+  touchActions: boolean;
+  setTouchActions: (v: boolean) => void;
   /** Sanctuary Build Mode (B): elevated camera + drag-and-drop placement. */
   buildMode: boolean;
   /** Armed decoration type; null means the builder is only inspecting. */
@@ -115,6 +124,12 @@ export interface WorldUIState {
   clearFastTravel: (tick: number) => void;
   setOpenBuilding: (b: BuildingId | null) => void;
   setNearBuilding: (b: BuildingId | null) => void;
+  setNearSeat: (id: string | null) => void;
+  /** Sit on an interactive seat inside a shrine or pavilion. */
+  sit: (seatId: string) => void;
+  /** Stand back up onto the safe floor cell beside the seat. */
+  standUp: () => void;
+  setFocusPickerOpen: (v: boolean) => void;
   setCamera: (c: CameraMode) => void;
   cycleCamera: (dir?: 1 | -1) => void;
   /** V key: instant swap between first-person and the last external view. */
@@ -145,6 +160,9 @@ export interface WorldUIState {
 export const useWorldUI = create<WorldUIState>((set) => ({
   openBuilding: null,
   nearBuilding: null,
+  nearSeatId: null,
+  seatedSeatId: null,
+  focusPickerOpen: false,
   camera: 'follow',
   walkPath: null,
   webglFailed: false,
@@ -153,6 +171,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   hangoutOpen: false,
   shopOpen: false,
   hudHidden: false,
+  touchActions: true,
   shader: 'classic',
   buildMode: false,
   buildItem: null,
@@ -174,6 +193,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
       movingDecorationId: null,
       emoteOpen: false,
       fastTravel: null,
+      focusPickerOpen: false,
     } : {}),
   })),
   fastTravelTo: (x, z) => set((s) => ({
@@ -184,9 +204,26 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   setOpenBuilding: (b) => set({
     openBuilding: b,
     nearBuilding: b,
-    ...(b ? { buildMode: false, buildItem: null } : {}),
+    ...(b ? { buildMode: false, buildItem: null, focusPickerOpen: false, walkPath: null } : {}),
   }),
   setNearBuilding: (b) => set((s) => (s.nearBuilding === b ? s : { nearBuilding: b })),
+  setNearSeat: (id) => set((s) => (s.nearSeatId === id ? s : { nearSeatId: id })),
+  sit: (seatId) => set({
+    seatedSeatId: seatId,
+    nearSeatId: null,
+    walkPath: null,
+    emoteOpen: false,
+    emote: null,
+    buildMode: false,
+    openBuilding: null,
+    focusPickerOpen: false,
+    mapOpen: false,
+  }),
+  standUp: () => set((s) => (s.seatedSeatId ? { seatedSeatId: null } : s)),
+  setFocusPickerOpen: (v) => set((s) => ({
+    focusPickerOpen: s.focusPickerOpen === v ? s.focusPickerOpen : v,
+    ...(v ? { openBuilding: null, buildMode: false, mapOpen: false, emoteOpen: false, walkPath: null } : {}),
+  })),
   setCamera: (c) => set({ camera: c }),
   cycleCamera: (dir = 1) => set((s) => {
     const i = CAMERA_ORDER.indexOf(s.camera);
@@ -201,6 +238,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   setHangoutOpen: (v) => set({ hangoutOpen: v }),
   setShopOpen: (v) => set({ shopOpen: v }),
   setHudHidden: (v) => set((s) => ({ hudHidden: s.hudHidden === v ? s.hudHidden : v })),
+  setTouchActions: (v) => set({ touchActions: v }),
   setShader: (shader) => set({ shader }),
   setBuildMode: (v) => set((s) => ({
     buildMode: v,
@@ -209,7 +247,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
     buildHint: '',
     openBuilding: v ? null : s.openBuilding,
     walkPath: v ? null : s.walkPath,
-    ...(v ? { mapOpen: false } : {}),
+    ...(v ? { mapOpen: false, focusPickerOpen: false } : {}),
   })),
   setBuildItem: (t) => set({ buildItem: t, movingDecorationId: null, buildHint: '' }),
   beginMoveDecoration: (id, rotation) => set({ movingDecorationId: id, buildItem: null, buildRotation: rotation, buildHint: '' }),

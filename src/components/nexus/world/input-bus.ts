@@ -18,6 +18,7 @@ export const inputBus = {
   mapDY: 0,
   mapRotateDX: 0,
   jump: false,
+  roll: false,
   sprint: false,
 };
 
@@ -33,5 +34,6 @@ export function resetInput(): void {
   inputBus.mapDY = 0;
   inputBus.mapRotateDX = 0;
   inputBus.jump = false;
+  inputBus.roll = false;
   inputBus.sprint = false;
 }

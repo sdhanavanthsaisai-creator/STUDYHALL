@@ -61,7 +61,7 @@ export function resolveWorldShaderTuning(
     realistic: true,
     shadows: true,
     shadowMapSize: light ? 512 : 1024,
-    maxDpr: light ? Math.min(device.dpr, 1) : device.dpr,
+    maxDpr: light ? Math.min(device.dpr, 1.5) : device.dpr,
     fogNear: light ? 30 : 34,
     fogFar: light ? 90 : 104,
     exposure: light ? 1.05 : 1.1,

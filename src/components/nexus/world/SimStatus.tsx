@@ -5,7 +5,7 @@
 // coins, Spirit Timber and the next plot goal. Pure display — the engine owns
 // every number.
 
-import { Coins, Hammer, Heart, Leaf, Moon, Snowflake, Sparkles, Sun, Sunrise, Sunset, TreePine, Zap } from 'lucide-react';
+import { ChevronDown, ChevronUp, Coins, Hammer, Heart, Leaf, Moon, Snowflake, Sparkles, Sun, Sunrise, Sunset, TreePine, Zap } from 'lucide-react';
 import type { SimPhase, SimSeason } from '@/lib/nexus/sim-engine';
 import { clickTone } from '@/lib/nexus/feedback';
 import { useSimState } from './use-sim';
@@ -48,7 +48,7 @@ function Meter({ label, value, icon: Icon }: { label: string; value: number; ico
   );
 }
 
-export default function SimStatus({ variant = 'card' }: { variant?: 'card' | 'hud' }) {
+export default function SimStatus({ variant = 'card', collapsed = false, onToggle }: { variant?: 'card' | 'hud'; collapsed?: boolean; onToggle?: () => void }) {
   const sim = useSimState();
   const shaderMode = useWorldUI((s) => s.shader);
   const setShader = useWorldUI((s) => s.setShader);
@@ -61,23 +61,44 @@ export default function SimStatus({ variant = 'card' }: { variant?: 'card' | 'hu
     <section
       data-hud
       aria-label="Sanctuary simulation status"
+      data-testid={hud ? 'sim-status' : undefined}
       className={hud
-        ? 'glass-strong pointer-events-auto w-[13.5rem] rounded-2xl border border-foreground/12 px-2.5 py-2'
+        ? `glass-strong pointer-events-auto rounded-2xl border border-foreground/12 px-2.5 ${collapsed ? 'w-auto py-1.5' : 'w-[13.5rem] py-2'}`
         : 'glass rounded-2xl p-4'}
     >
       <div className="flex items-center justify-between gap-2">
-        <p className={`flex items-center gap-1.5 font-semibold ${hud ? 'text-[10px]' : 'text-sm'}`}>
-          <PhaseIcon className="h-3.5 w-3.5" aria-hidden="true" />
+        <p className={`flex min-w-0 items-center gap-1.5 whitespace-nowrap font-semibold ${hud ? 'text-[10px]' : 'text-sm'}`}>
+          <PhaseIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {sim.clock.phaseLabel}
-          <span className="text-muted-foreground">·</span>
-          <SeasonIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-          <span className="text-muted-foreground">{sim.clock.seasonLabel}</span>
+          {!collapsed && (
+            <>
+              <span className="text-muted-foreground">·</span>
+              <SeasonIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="text-muted-foreground">{sim.clock.seasonLabel}</span>
+            </>
+          )}
         </p>
-        <span className="font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
-          {sim.clock.clockLabel}
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
+            {sim.clock.clockLabel}
+          </span>
+          {hud && onToggle && (
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Expand simulation status' : 'Collapse simulation status'}
+              data-testid="sim-status-toggle"
+              className="grid h-11 w-11 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground sm:h-7 sm:w-7"
+            >
+              {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+            </button>
+          )}
+        </div>
       </div>
 
+      {!collapsed && (
+        <>
       <div className={`mt-2 grid gap-2 ${hud ? '' : 'sm:grid-cols-2'}`}>
         <Meter label="Focus Energy" value={sim.needs.focusEnergy} icon={Zap} />
         <Meter label="Harmony" value={sim.needs.harmony} icon={Heart} />
@@ -97,8 +118,10 @@ export default function SimStatus({ variant = 'card' }: { variant?: 'card' | 'hu
           <Hammer className="h-3 w-3" aria-hidden="true" /> {sim.activityLabel}
         </span>
       </div>
+        </>
+      )}
 
-      {hud && (
+      {hud && !collapsed && (
         <button
           onClick={() => { setShader(realisticShader ? 'classic' : 'realistic'); clickTone('wood'); }}
           className={`mt-2 flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-[10px] font-semibold transition-colors ${realisticShader ? 'border-amber-400/50 bg-amber-400/15 text-amber-500 dark:text-amber-300' : 'border-foreground/12 text-muted-foreground hover:text-foreground'}`}

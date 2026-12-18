@@ -410,7 +410,7 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote, co
   const book = useRef<THREE.Group>(null);
   const joints = useRef<JointTargets>({ ...POSE_TARGETS.idle });
   /** Sway nodes resolved once per mount by name (compiler-safe, no ref props). */
-  const sway = useRef<{ a?: THREE.Object3D; b?: THREE.Object3D; scarf?: THREE.Object3D }>({});
+  const sway = useRef<{ a?: THREE.Object3D; b?: THREE.Object3D; scarf?: THREE.Object3D; coat?: THREE.Object3D }>({});
 
   useFrame((state, dt) => {
     const t = state.clock.elapsedTime;
@@ -434,6 +434,7 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote, co
       if (!sway.current.a) sway.current.a = root.current.getObjectByName('hair-sway-a') ?? undefined;
       if (!sway.current.b) sway.current.b = root.current.getObjectByName('hair-sway-b') ?? undefined;
       if (!sway.current.scarf) sway.current.scarf = root.current.getObjectByName('scarf-tail') ?? undefined;
+      if (!sway.current.coat) sway.current.coat = root.current.getObjectByName('coat-tail') ?? undefined;
     }
 
     const phase = walkRef?.current ?? 0;
@@ -573,6 +574,11 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote, co
     if (sway.current.a) sway.current.a.rotation.z = Math.sin(t * 1.7) * swayAmp;
     if (sway.current.b) sway.current.b.rotation.z = -Math.sin(t * 1.7 + 0.4) * swayAmp;
     if (sway.current.scarf) sway.current.scarf.rotation.x = 0.2 + Math.sin(t * 2.2) * 0.1;
+    if (sway.current.coat) {
+      // Coat tails lag behind the walk cycle so the silhouette reads from behind.
+      const coatSwing = walking ? Math.sin(phase * 2) * 0.14 : Math.sin(t * 1.8) * 0.05;
+      sway.current.coat.rotation.x = 0.12 + coatSwing * armAmp;
+    }
     if (lantern.current) {
       lantern.current.position.y = 1.34 + Math.sin(t * 1.5) * 0.07;
       lantern.current.rotation.y = t * 0.8;
@@ -636,24 +642,54 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote, co
       <group ref={torso} position={[0, 0.74, 0]}>
         <mesh position={[0, 0.32, 0]}>
           <boxGeometry args={[torsoW, 0.62, 0.34]} />
-          <meshLambertMaterial color={top} />
+          <meshStandardMaterial color={top} roughness={0.72} metalness={0.04} />
         </mesh>
-        {/* Collar. */}
+        {/* Collar — softly lit trim keeps the head/shoulder line readable at night. */}
         <mesh position={[0, 0.58, 0.08]}>
           <boxGeometry args={[0.3, 0.08, 0.2]} />
-          <meshLambertMaterial color={trim} />
+          <meshStandardMaterial color={trim} emissive={character.accent} emissiveIntensity={0.35} roughness={0.5} metalness={0.12} />
         </mesh>
+        {/* Shoulder epaulettes: crisp accent trim on both sides. */}
+        {[-1, 1].map((sx) => (
+          <mesh key={sx} position={[sx * (torsoW / 2 - 0.04), 0.615, 0]}>
+            <boxGeometry args={[0.16, 0.05, 0.3]} />
+            <meshStandardMaterial color={trim} emissive={character.accent} emissiveIntensity={0.45} roughness={0.5} metalness={0.12} />
+          </mesh>
+        ))}
         {/* Button row. */}
         {[0.14, 0.3, 0.46].map((y) => (
           <mesh key={y} position={[0, y, 0.18]}>
             <boxGeometry args={[0.05, 0.05, 0.03]} />
-            <meshLambertMaterial color={trim} />
+            <meshStandardMaterial color={trim} emissive={character.accent} emissiveIntensity={0.4} roughness={0.5} />
           </mesh>
         ))}
+        {/* Back crest above the backpack — a bright anchor from behind at night. */}
+        <mesh position={[0, 0.6, -0.185]}>
+          <boxGeometry args={[0.2, 0.12, 0.04]} />
+          <meshStandardMaterial color={trim} emissive={character.accent} emissiveIntensity={0.75} roughness={0.45} metalness={0.2} />
+        </mesh>
+        {/* Coat tails / haori hem — sway behind the hips while walking. */}
+        <group name="coat-tail" position={[0, 0.06, -0.16]}>
+          {[-0.17, 0.17].map((cx) => (
+            <mesh key={cx} position={[cx, -0.2, -0.04]} rotation-x={-0.08}>
+              <boxGeometry args={[0.26, 0.46, 0.06]} />
+              <meshStandardMaterial color={shade(top, 0.92)} roughness={0.78} />
+            </mesh>
+          ))}
+          <mesh position={[0, -0.45, -0.075]}>
+            <boxGeometry args={[0.6, 0.055, 0.06]} />
+            <meshStandardMaterial color={trim} emissive={character.accent} emissiveIntensity={0.5} roughness={0.5} />
+          </mesh>
+        </group>
         {/* Backpack — the student tell. */}
         <mesh position={[0, 0.3, -0.25]}>
           <boxGeometry args={[0.4, 0.44, 0.16]} />
-          <meshLambertMaterial color={character.accent} />
+          <meshStandardMaterial color={character.accent} roughness={0.68} metalness={0.05} emissive={character.accent} emissiveIntensity={0.12} />
+        </mesh>
+        {/* Backpack pocket highlight. */}
+        <mesh position={[0, 0.26, -0.335]}>
+          <boxGeometry args={[0.26, 0.18, 0.04]} />
+          <meshStandardMaterial color={trim} emissive={character.accent} emissiveIntensity={0.4} roughness={0.55} />
         </mesh>
 
         {/* Arms — shoulder → upper arm → elbow → forearm → wrist/hand → fingers. */}

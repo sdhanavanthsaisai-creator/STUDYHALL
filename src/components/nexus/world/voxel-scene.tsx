@@ -385,7 +385,7 @@ export function CampusSky({ phase, season, simPhase, shader = 'classic', shadowM
       // Upper hemisphere at radius 90 (inside the far plane, outside the fog band start).
       const theta = Math.random() * Math.PI * 2;
       const phi = Math.random() * Math.PI * 0.45;
-      const r = 90;
+      const r = 112;
       arr[i * 3] = Math.cos(theta) * Math.sin(phi + 0.05) * r;
       arr[i * 3 + 1] = Math.cos(phi) * r * 0.9 + 12;
       arr[i * 3 + 2] = Math.sin(theta) * Math.sin(phi + 0.05) * r;
@@ -409,16 +409,16 @@ export function CampusSky({ phase, season, simPhase, shader = 'classic', shadowM
       : isEvening ? 0.26
       : isNight ? 1.15
       : THREE.MathUtils.clamp(((hour - 6) / 12) * Math.PI, 0.22, Math.PI - 0.22);
-    const baseDir = isBreak ? 0.85
-      : isNight ? 0.3
-      : isEvening ? 0.95
-      : season === 'winter' ? 1.32
-      : season === 'autumn' ? 1.2
-      : 1.25;
-    const baseHemi = isBreak ? 0.55 : isNight ? 0.34 : isEvening ? 0.58 : 0.78;
+    const baseDir = isBreak ? 0.95
+      : isNight ? 0.52
+      : isEvening ? 1.05
+      : season === 'winter' ? 1.42
+      : season === 'autumn' ? 1.3
+      : 1.35;
+    const baseHemi = isBreak ? 0.62 : isNight ? 0.48 : isEvening ? 0.64 : 0.82;
     const baseStars = isBreak ? 0.4 : isNight ? 0.9 : isEvening ? 0.35 : 0;
     const baseSunHex = isBreak ? '#ffb066'
-      : isNight ? '#8fb0ff'
+      : isNight ? '#a8c2ff'
       : isEvening ? (season === 'winter' ? '#ffc2a8' : '#ffb36b')
       : season === 'autumn' ? '#ffd9a0'
       : season === 'winter' ? '#eef4ff'
@@ -472,13 +472,13 @@ export function CampusSky({ phase, season, simPhase, shader = 'classic', shadowM
 
     if (dir.current) {
       dir.current.position.set(Math.cos(ang) * 60, Math.max(6, Math.sin(ang) * 70), 24);
-      dir.current.intensity = baseDir * (realistic ? (isNight ? 1.15 : 1.28) : 1) * blend.sunScale;
+      dir.current.intensity = baseDir * (realistic ? (isNight ? 1.28 : 1.34) : 1) * blend.sunScale;
       dir.current.color.copy(blend.sun);
     }
     if (hemi.current) {
       hemi.current.color.copy(blend.hemiSky);
       hemi.current.groundColor.copy(blend.hemiGround);
-      hemi.current.intensity = baseHemi * (realistic ? 0.72 : 1) * blend.hemiScale;
+      hemi.current.intensity = baseHemi * (realistic ? 0.86 : 1) * blend.hemiScale;
     }
     if (stars.current) {
       stars.current.visible = blend.starAlpha > 0.02;
@@ -510,7 +510,7 @@ export function CampusSky({ phase, season, simPhase, shader = 'classic', shadowM
       <fog ref={fog} attach="fog" args={[skyHex, fogNear, fogFar]} />
       {realistic && (
         <mesh renderOrder={-1} frustumCulled={false}>
-          <sphereGeometry args={[130, 24, 16]} />
+          <sphereGeometry args={[160, 24, 16]} />
           <shaderMaterial
             ref={skyMat}
             uniforms={domeUniforms}
@@ -712,13 +712,13 @@ export function CampusLights({ flameLevel, lanternGlow = 0, shader = 'classic', 
   );
   useFrame((state) => {
     if (fire.current) fire.current.intensity = 8 + Math.sin(state.clock.elapsedTime * 9) * 2 + flameLevel * 1.6 + lanternGlow * 2;
-    if (pavilionLight.current) pavilionLight.current.intensity = 7 + lanternGlow * 5;
+    if (pavilionLight.current) pavilionLight.current.intensity = 8 + lanternGlow * 7;
     if (accent.length > 0) {
       const t = state.clock.elapsedTime;
       accentRefs.current.forEach((light, i) => {
         if (!light) return;
         const flicker = animate ? 1 + Math.sin(t * 5.4 + i * 2.3) * 0.06 : 1;
-        light.intensity = (2.4 + lanternGlow * 11) * flicker;
+        light.intensity = (2.6 + lanternGlow * 14) * flicker;
       });
     }
   });

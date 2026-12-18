@@ -40,23 +40,24 @@ function speckle(ctx: CanvasRenderingContext2D, rand: () => number, colors: stri
 const DRAWERS: Record<VoxelTextureId, Draw> = {
   // Clean light-stone paving slab for the avenues and plaza (uniform grid).
   paving: (ctx, rand) => {
-    ctx.fillStyle = '#d8d4c8';
+    ctx.fillStyle = '#b8b1a1';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    speckle(ctx, rand, ['#dcd8cc', '#d2cec2', '#e0dcd0'], 0.22);
-    ctx.fillStyle = 'rgba(120,116,104,0.55)';
+    speckle(ctx, rand, ['#c2bca9', '#aea795', '#cdc7b7'], 0.3);
+    // Dark recessed joints make each slab read from a distance.
+    ctx.fillStyle = 'rgba(58,52,44,0.72)';
     ctx.fillRect(0, 0, SIZE, 1);
     ctx.fillRect(0, 0, 1, SIZE);
     ctx.fillRect(0, SIZE / 2, SIZE, 1);
     ctx.fillRect(SIZE / 2, 0, 1, SIZE);
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillStyle = 'rgba(255,248,228,0.32)';
     ctx.fillRect(1, 1, SIZE - 1, 1);
     ctx.fillRect(1, 1, 1, SIZE - 1);
   },
   // Dark stone curb stone that frames every road edge.
   curb: (ctx, rand) => {
-    ctx.fillStyle = '#4a4d54';
+    ctx.fillStyle = '#34373f';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    speckle(ctx, rand, ['#565a62', '#40434a', '#5e626b'], 0.4);
+    speckle(ctx, rand, ['#434750', '#2c2f36', '#50555f'], 0.45);
     ctx.fillStyle = 'rgba(255,255,255,0.10)';
     ctx.fillRect(0, 0, SIZE, 1);
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
@@ -73,19 +74,19 @@ const DRAWERS: Record<VoxelTextureId, Draw> = {
     ctx.fillRect(0, 0, SIZE, 1);
   },
   grass_top: (ctx, rand) => {
-    ctx.fillStyle = '#5f9e46';
+    ctx.fillStyle = '#3d7a34';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    speckle(ctx, rand, ['#69ab4d', '#548f3e', '#74b656', '#4c8738'], 0.5);
+    speckle(ctx, rand, ['#4a8c3f', '#336b2d', '#559a46', '#2b5e26'], 0.55);
   },
   grass_side: (ctx, rand) => {
-    ctx.fillStyle = '#7a5a3a';
+    ctx.fillStyle = '#6c4c2e';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    speckle(ctx, rand, ['#6e5033', '#82623f'], 0.35);
-    ctx.fillStyle = '#5f9e46';
+    speckle(ctx, rand, ['#5f4228', '#775535'], 0.4);
+    ctx.fillStyle = '#3d7a34';
     ctx.fillRect(0, 0, SIZE, 3);
     for (let x = 0; x < SIZE; x += 1) {
       if (rand() < 0.5) ctx.fillRect(x, 3, 1, 1); // jagged grass edge
-      if (rand() < 0.25) ctx.fillStyle = '#69ab4d'; else ctx.fillStyle = '#5f9e46';
+      if (rand() < 0.3) ctx.fillStyle = '#559a46'; else ctx.fillStyle = '#3d7a34';
     }
   },
   dirt: (ctx, rand) => {
@@ -170,17 +171,17 @@ const DRAWERS: Record<VoxelTextureId, Draw> = {
   },
   leaves: (ctx, rand) => {
     ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.fillStyle = '#3f7a32';
+    ctx.fillStyle = '#2c682b';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    speckle(ctx, rand, ['#356c29', '#4a8c3b', '#2f6124', '#54a044'], 0.55);
+    speckle(ctx, rand, ['#245724', '#3b7d35', '#1e4c20', '#4a9140'], 0.6);
     // scattered holes make the canopy read as leaves
     for (let i = 0; i < 10; i += 1) ctx.clearRect(Math.floor(rand() * 16), Math.floor(rand() * 16), 1, 1);
   },
   sakura: (ctx, rand) => {
     ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.fillStyle = '#f2a2c4';
+    ctx.fillStyle = '#de7da8';
     ctx.fillRect(0, 0, SIZE, SIZE);
-    speckle(ctx, rand, ['#f6b6d2', '#e893b8', '#fcd0e0', '#ff9ecb'], 0.55);
+    speckle(ctx, rand, ['#ee9cc0', '#c96592', '#f7b7d3', '#d873a0'], 0.6);
     // petal-shaped holes so the canopy reads as blossoms
     for (let i = 0; i < 8; i += 1) ctx.clearRect(Math.floor(rand() * 16), Math.floor(rand() * 16), 2, 1);
   },
@@ -339,11 +340,11 @@ function seasonalGrassSide(topColors: string[]): Draw {
 const SEASON_DRAWERS: Record<VoxelSeason, Partial<Record<VoxelTextureId, Draw>>> = {
   spring: {},
   summer: {
-    grass_top: seasonalGrassTop(['#4f913f', '#5aa148', '#458236', '#63ad4e']),
-    grass_side: seasonalGrassSide(['#4f913f', '#5aa148']),
-    leaves: foliageDraw(['#2f7a35', '#3a8c3f', '#276a2d', '#469a48'], 8),
+    grass_top: seasonalGrassTop(['#357a30', '#438c3a', '#2b6929', '#519a44']),
+    grass_side: seasonalGrassSide(['#357a30', '#438c3a']),
+    leaves: foliageDraw(['#226328', '#2f7a34', '#1b5322', '#3c8a41'], 8),
     // Cherry trees turn lush green in summer.
-    sakura: foliageDraw(['#357f3a', '#418c42', '#2d7032', '#4d9c4c'], 9, 2),
+    sakura: foliageDraw(['#276b2f', '#357f38', '#1f5a27', '#418c42'], 9, 2),
   },
   autumn: {
     grass_top: seasonalGrassTop(['#9a9448', '#a8a052', '#87813c', '#b3aa5c']),
@@ -353,10 +354,10 @@ const SEASON_DRAWERS: Record<VoxelSeason, Partial<Record<VoxelTextureId, Draw>>>
     sakura: foliageDraw(['#d9772a', '#e8902f', '#c45a22', '#f2b044'], 9, 2),
   },
   winter: {
-    grass_top: seasonalGrassTop(['#eef4fb', '#f8fbff', '#e2ebf6', '#d9e6f2'], 0.45),
-    grass_side: seasonalGrassSide(['#eef4fb', '#d9e6f2']),
-    leaves: foliageDraw(['#e6eef6', '#f7fbff', '#cfdde9', '#8fa9b8'], 8),
-    sakura: foliageDraw(['#f3f8fd', '#ffffff', '#dce8f2', '#a9bfcf'], 9, 2),
+    grass_top: seasonalGrassTop(['#dbe6f2', '#edf4fb', '#c9d9ea', '#bccfe3'], 0.55),
+    grass_side: seasonalGrassSide(['#dbe6f2', '#c9d9ea']),
+    leaves: foliageDraw(['#cfdfee', '#eaf3fb', '#a9c2d6', '#6f92a8'], 8),
+    sakura: foliageDraw(['#e3eef8', '#f6fbff', '#bed4e6', '#88a9bf'], 9, 2),
   },
 };
 

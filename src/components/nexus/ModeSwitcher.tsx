@@ -13,6 +13,7 @@ import { Boxes, Gamepad2, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useNexus } from '@/lib/nexus/store';
 import { clickTone } from '@/lib/nexus/feedback';
+import { enterGameModeWithLandscape } from '@/components/nexus/world/useMobileLandscape';
 
 const CARD_SEEN_KEY = 'nexusos-mode-card-seen-v1';
 
@@ -27,7 +28,8 @@ export function GameEntryButton({ className = '' }: { className?: string }) {
 
   const flip = () => {
     clickTone('glass');
-    setSetting({ workspaceMode: inGame ? 'app' : 'game' });
+    if (inGame) setSetting({ workspaceMode: 'app' });
+    else enterGameModeWithLandscape(setSetting);
   };
 
   return (
@@ -52,7 +54,8 @@ export function ModeSwitcherPill({ className = '' }: { className?: string }) {
 
   const flip = () => {
     clickTone('glass');
-    setSetting({ workspaceMode: mode === 'app' ? 'game' : 'app' });
+    if (mode === 'app') enterGameModeWithLandscape(setSetting);
+    else setSetting({ workspaceMode: 'app' });
   };
 
   return (
@@ -142,7 +145,7 @@ export function ModeLauncherCard() {
             onClick={() => {
               clickTone('success');
               dismiss();
-              setSetting({ workspaceMode: 'game' });
+              enterGameModeWithLandscape(setSetting);
             }}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Enter the campus

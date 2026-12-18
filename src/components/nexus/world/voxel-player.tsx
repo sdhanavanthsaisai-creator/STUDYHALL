@@ -15,6 +15,9 @@ import { groundHeightAt, isSolidAt, type WorldGeometry } from './voxel-world';
 import { PORTAL, PORTAL_RADIUS, SPAWN, WATER_LEVEL, nearestBuilding, dist2 } from './world-layout';
 import { inputBus } from './input-bus';
 import { playerRef, useWorldUI, viewRef } from './world-store';
+import { seatById } from './seat-layout';
+import { cameraRelativeMove, rigCameraYaw } from './movement';
+import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import type { AvatarPose } from './AnimeAvatar';
 import { CharacterAvatar } from './BedrockSkinAvatar';
 import { useEquippedSkin } from '@/lib/nexus/skin-catalog';
@@ -30,6 +33,10 @@ const SPRINT = 6.9;
 const PLAYER_HALF = 0.3;
 const PLAYER_HEIGHT = 1.8;
 const STEP_UP = 1.05;
+const ROLL_SPEED = 10.5;
+const ROLL_MS = 420;
+const ROLL_COOLDOWN_MS = 600;
+const JUMP_BUFFER_MS = 150;
 
 interface PlayerProps {
   world: WorldGeometry;
@@ -37,6 +44,10 @@ interface PlayerProps {
   onPortalWarp: () => void;
   onMoveBroadcast?: (x: number, y: number, z: number, yaw: number) => void;
   realistic?: boolean;
+  /** 0 day .. 1 evening/night - brightens the character key/rim lights after dusk. */
+  lanternGlow?: number;
+  /** Share sit/stand changes over room presence (seat id or null). */
+  onSeatBroadcast?: (seatId: string | null, isSeated: boolean) => void;
 }
 
 /** Does the player AABB at feet position (px,py,pz) overlap any solid block? */
@@ -81,12 +92,14 @@ function supportBelow(world: WorldGeometry, px: number, pz: number, fromY: numbe
 
 // ─── Controller ───────────────────────────────────────────────────────────────
 
-export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadcast, realistic = false }: PlayerProps) {
+export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadcast, realistic = false, lanternGlow = 0, onSeatBroadcast }: PlayerProps) {
   const cameraMode = useWorldUI((s) => s.camera);
   const emote = useWorldUI((s) => s.emote);
   const resetTick = useWorldUI((s) => s.resetTick);
   const fastTravel = useWorldUI((s) => s.fastTravel);
   const groupRef = useRef<THREE.Group>(null);
+  const lightRigRef = useRef<THREE.Group>(null);
+  const lastSeatRef = useRef<string | null>(null);
 
   const pos = useRef({ x: SPAWN.x, y: 6, z: SPAWN.z });
   const vel = useRef({ x: 0, y: 0, z: 0 });
@@ -99,10 +112,40 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
   const lastBroadcast = useRef(0);
   const lastNear = useRef<string | null>(null);
   const visualY = useRef<number | null>(null);
+  const jumpBufferAt = useRef(-Infinity);
+  const roll = useRef({ startedAt: -Infinity, activeUntil: -Infinity, readyAt: -Infinity, dirX: 0, dirZ: 0 });
+
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const motion = useEffectiveMotion();
+  const allowRollTilt = motion === 'full' && !reduce3d;
 
   const wardrobeEquipped = useNexus((s) => s.wardrobe.equipped);
   const avatarConfig = useMemo(() => resolveAvatarConfig(wardrobeEquipped), [wardrobeEquipped]);
   const equippedSkin = useEquippedSkin();
+  const keyIntensity = 5.6 + lanternGlow * 2.6;
+  const rimIntensity = 4.2 + lanternGlow * 2.4;
+
+  // Dev-only handles for automated browser checks (never in a production build).
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
+    const w = window as unknown as {
+      __nexusWorld?: { player: typeof playerRef; view: typeof viewRef; input: typeof inputBus; teleport: (x: number, z: number) => void };
+    };
+    w.__nexusWorld = {
+      player: playerRef,
+      view: viewRef,
+      input: inputBus,
+      teleport: (x: number, z: number) => {
+        pos.current.x = x;
+        pos.current.z = z;
+        pos.current.y = groundHeightAt(world, x, z) + 0.05;
+        vel.current.x = 0; vel.current.y = 0; vel.current.z = 0;
+        grounded.current = false;
+        visualY.current = null;
+      },
+    };
+    return () => { if (w.__nexusWorld?.player === playerRef) delete w.__nexusWorld; };
+  }, [world]);
 
   // Initial drop onto the plaza surface.
   useEffect(() => {
@@ -134,9 +177,16 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     playerRef.yaw = yaw.current;
     playerRef.moving = false;
     const ui = useWorldUI.getState();
+    ui.standUp();
     ui.setWalkPath(null);
     ui.clearFastTravel(fastTravel.tick);
-  }, [fastTravel, world]);
+    roll.current.activeUntil = performance.now();
+    playerRef.rolling = false;
+    playerRef.seated = false;
+    playerRef.seatId = null;
+    lastSeatRef.current = null;
+    onSeatBroadcast?.(null, false);
+  }, [fastTravel, world, onSeatBroadcast]);
 
   // Reset View / Center on Character: snap the orbit behind the character.
   useEffect(() => {
@@ -172,7 +222,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     if (!e.nativeEvent.isPrimary) return;
     // The Sim map (Diorama) and Build Mode own their gestures: taps and two-finger
     // holds must never open the emote wheel there.
-    if (ui.buildMode || ui.camera === 'iso' || ui.openBuilding || ui.emoteOpen || ui.mapOpen) return;
+    if (ui.buildMode || ui.camera === 'iso' || ui.openBuilding || ui.emoteOpen || ui.mapOpen || ui.focusPickerOpen) return;
     const x = e.clientX;
     const y = e.clientY;
     const startId = e.nativeEvent.pointerId;
@@ -235,7 +285,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       // Build Mode, interior overlays and the iso Sim map own the keyboard: no walking.
       const ui = useWorldUI.getState();
-      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen || ui.mapOpen) return;
+      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen || ui.mapOpen || ui.focusPickerOpen) return;
       const k = e.key.toLowerCase();
       if (k === ' ') {
         e.preventDefault();
@@ -265,8 +315,78 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     const p = pos.current;
     const v = vel.current;
     const nowMs = performance.now();
-    const walkPath = useWorldUI.getState().walkPath;
-    const frozen = useWorldUI.getState().openBuilding !== null || useWorldUI.getState().buildMode || useWorldUI.getState().mapOpen;
+    const ui = useWorldUI.getState();
+    const walkPath = ui.walkPath;
+    const seatedSeat = ui.seatedSeatId ? seatById(ui.seatedSeatId) : null;
+    const frozen = ui.openBuilding !== null || ui.buildMode || ui.mapOpen || ui.focusPickerOpen || seatedSeat !== null;
+
+    // Seated on an interactive seat: hold the studying pose until the player stands.
+    if (seatedSeat) {
+      const wantsStand = Math.abs(inputBus.moveX) > 0.05 || Math.abs(inputBus.moveZ) > 0.05
+        || Boolean(ui.walkPath && ui.walkPath.length > 0) || inputBus.jump || inputBus.roll;
+      if (wantsStand) {
+        inputBus.jump = false;
+        inputBus.roll = false;
+        ui.standUp();
+        ui.setWalkPath(null);
+        p.x = seatedSeat.standX;
+        p.z = seatedSeat.standZ;
+        p.y = seatedSeat.y;
+        visualY.current = seatedSeat.y;
+        faceYaw.current = seatedSeat.yaw;
+        v.x = 0; v.y = 0; v.z = 0;
+        grounded.current = true;
+        playerRef.seated = false;
+        playerRef.seatId = null;
+        lastSeatRef.current = null;
+        onSeatBroadcast?.(null, false);
+      } else {
+        p.x = seatedSeat.x;
+        p.y = seatedSeat.y;
+        p.z = seatedSeat.z;
+        v.x = 0; v.y = 0; v.z = 0;
+        grounded.current = true;
+        faceYaw.current = seatedSeat.yaw;
+        playerRef.x = p.x; playerRef.y = p.y; playerRef.z = p.z; playerRef.yaw = seatedSeat.yaw;
+        playerRef.moving = false; playerRef.vy = 0; playerRef.rolling = false;
+        playerRef.seated = true; playerRef.seatId = seatedSeat.id;
+        poseRef.current = 'studying';
+        if (lastSeatRef.current !== seatedSeat.id) {
+          lastSeatRef.current = seatedSeat.id;
+          onSeatBroadcast?.(seatedSeat.id, true);
+        }
+        const g = groupRef.current;
+        if (g) {
+          g.position.set(p.x, p.y, p.z);
+          g.rotation.order = 'YXZ';
+          g.rotation.y = seatedSeat.yaw;
+          g.rotation.x = 0;
+        }
+        if (lightRigRef.current) lightRigRef.current.position.set(p.x, p.y, p.z);
+        if (onMoveBroadcast && nowMs - lastBroadcast.current >= 100) {
+          lastBroadcast.current = nowMs;
+          onMoveBroadcast(p.x, p.y, p.z, seatedSeat.yaw);
+        }
+        return;
+      }
+    }
+    if (lastSeatRef.current !== null) {
+      // Standing up (E / Space / movement / UI button) always lands on the
+      // safe floor cell beside the seat, never inside it or the desk.
+      const prevSeat = seatById(lastSeatRef.current);
+      if (prevSeat) {
+        p.x = prevSeat.standX;
+        p.z = prevSeat.standZ;
+        p.y = prevSeat.y;
+        visualY.current = prevSeat.y;
+        v.x = 0; v.y = 0; v.z = 0;
+        grounded.current = true;
+      }
+      lastSeatRef.current = null;
+      onSeatBroadcast?.(null, false);
+    }
+    playerRef.seated = false;
+    playerRef.seatId = null;
 
     // Auto-walk (minimap click): follow the A* waypoints, popping each on
     // arrival; the last pop clears the route and hands control back.
@@ -280,7 +400,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       const d = Math.hypot(dx, dz);
       if (d < 1.4) {
         const rest = walkPath.slice(1);
-        useWorldUI.getState().setWalkPath(rest.length > 0 ? rest : null);
+        ui.setWalkPath(rest.length > 0 ? rest : null);
       } else {
         autoWalking = true;
         yaw.current = Math.atan2(dx, dz);
@@ -289,12 +409,16 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       }
     }
 
-    if (frozen) { mx = 0; mz = 0; }
+    if (frozen) {
+      mx = 0;
+      mz = 0;
+      roll.current.activeUntil = nowMs;
+      playerRef.rolling = false;
+    }
 
     // Look. In follow cam the drag orbits the camera 360° around the character
     // (character facing is independent); in first / shoulder cam it turns the
     // view. Dragging up raises the camera.
-    const ui = useWorldUI.getState();
     const followCam = ui.camera === 'follow' && !ui.buildMode && !ui.openBuilding;
     if (followCam) {
       viewRef.orbitYaw -= inputBus.lookDX * 0.0042;
@@ -306,14 +430,62 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     inputBus.lookDX = 0;
     inputBus.lookDY = 0;
 
-    // Movement is camera-relative: W walks away from the camera even after orbiting.
-    const speed = (inputBus.sprint ? SPRINT : WALK) * (p.y < WATER_LEVEL + 0.6 ? 0.55 : 1);
-    const len = Math.hypot(mx, mz) || 1;
-    const moveYaw = followCam ? yaw.current + viewRef.orbitYaw : yaw.current;
-    const sin = Math.sin(moveYaw);
-    const cos = Math.cos(moveYaw);
-    const dirX = ((mx / len) * cos + (mz / len) * sin) * speed;
-    const dirZ = ((mz / len) * cos - (mx / len) * sin) * speed;
+    // Movement is camera-relative. The follow rig orbits at azimuth
+    // (yaw + orbitYaw), which matches a standard Three.js camera yaw of that
+    // azimuth + π. `cameraRelativeMove` keeps D/right on screen-right at every
+    // camera angle and clamps diagonals to length 1.
+    const baseYaw = followCam ? yaw.current + viewRef.orbitYaw : yaw.current;
+    const cameraYaw = rigCameraYaw(baseYaw);
+    const baseSpeed = (inputBus.sprint ? SPRINT : WALK) * (p.y < WATER_LEVEL + 0.6 ? 0.55 : 1);
+    let dirX = 0;
+    let dirZ = 0;
+    if (autoWalking && walkPath && walkPath[0]) {
+      const target = walkPath[0];
+      const adx = target.x - p.x;
+      const adz = target.z - p.z;
+      const al = Math.hypot(adx, adz) || 1;
+      dirX = adx / al;
+      dirZ = adz / al;
+    } else {
+      const moved = cameraRelativeMove({ moveX: mx, moveZ: mz }, cameraYaw);
+      dirX = moved.x;
+      dirZ = moved.z;
+    }
+
+    // Action triggers: jump buffers briefly so a press just before landing
+    // still fires; roll dashes forward with a short cooldown.
+    if (inputBus.jump) {
+      inputBus.jump = false;
+      if (!frozen) jumpBufferAt.current = nowMs;
+    }
+    if (inputBus.roll) {
+      inputBus.roll = false;
+      const r = roll.current;
+      if (!frozen && grounded.current && nowMs >= r.readyAt) {
+        let rx = dirX;
+        let rz = dirZ;
+        if (Math.hypot(rx, rz) < 0.05) {
+          // Standing still: roll where the avatar faces (model forward is +Z).
+          rx = Math.sin(faceYaw.current);
+          rz = Math.cos(faceYaw.current);
+        }
+        const rl = Math.hypot(rx, rz) || 1;
+        r.dirX = rx / rl;
+        r.dirZ = rz / rl;
+        r.startedAt = nowMs;
+        r.activeUntil = nowMs + ROLL_MS;
+        r.readyAt = nowMs + ROLL_MS + ROLL_COOLDOWN_MS;
+        playerRef.rolling = true;
+        playerRef.rollingSince = nowMs;
+        ui.clearEmote();
+      }
+    }
+    const rolling = nowMs >= roll.current.startedAt && nowMs < roll.current.activeUntil;
+    const speed = rolling ? ROLL_SPEED : baseSpeed;
+    if (rolling) {
+      dirX = roll.current.dirX;
+      dirZ = roll.current.dirZ;
+    }
 
     // Horizontal, axis by axis, with 1-block step-up. `walled` records that
     // the wanted move was fully blocked (auto-walk then hops instead of
@@ -327,7 +499,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
         p[axis] = next[axis];
         return;
       }
-      if (grounded.current) {
+      if (grounded.current && !rolling) {
         const step = { x: next.x, y: p.y + STEP_UP, z: next.z };
         if (!aabbBlocked(world, step.x, step.y, step.z)) {
           p[axis] = next[axis];
@@ -337,8 +509,16 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       }
       walled = true; // blocked — slide along the other axis only
     };
-    tryAxis('x', dirX * dt);
-    tryAxis('z', dirZ * dt);
+    const beforeX = p.x;
+    const beforeZ = p.z;
+    tryAxis('x', dirX * speed * dt);
+    tryAxis('z', dirZ * speed * dt);
+    // A roll that hits a wall stops at the wall instead of clipping or sliding
+    // through it (tryAxis already blocks the collision axes).
+    if (rolling && Math.hypot(p.x - beforeX, p.z - beforeZ) < 0.005) {
+      roll.current.activeUntil = nowMs;
+      playerRef.rolling = false;
+    }
 
     // Auto-jump: auto-walk that gets walled (a 2-block ledge or a tree) hops
     // instead of grinding — the step-up solver only climbs a single block.
@@ -346,12 +526,19 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       inputBus.jump = true;
     }
 
-    // Jump.
-    if (inputBus.jump && grounded.current) {
+    // Jump with a short input buffer (swipe / tap just before landing works).
+    if (inputBus.jump) {
+      inputBus.jump = false;
+      if (!frozen && grounded.current) {
+        v.y = JUMP_V;
+        grounded.current = false;
+      }
+    }
+    if (grounded.current && nowMs - jumpBufferAt.current <= JUMP_BUFFER_MS) {
       v.y = JUMP_V;
       grounded.current = false;
+      jumpBufferAt.current = -Infinity;
     }
-    inputBus.jump = false;
 
     // Gravity + vertical collision.
     v.y -= GRAVITY * dt;
@@ -380,14 +567,16 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     }
 
     // Shared refs for the camera rig / minimap / HUD.
-    const movingNow = Math.abs(mx) + Math.abs(mz) > 0.05;
-    if (movingNow) {
-      // Face the direction of travel; walking interrupts an emote.
-      const heading = moveYaw + Math.atan2(mx, mz);
+    const rollingNow = nowMs >= roll.current.startedAt && nowMs < roll.current.activeUntil;
+    const movingNow = rollingNow || autoWalking || Math.abs(mx) + Math.abs(mz) > 0.05;
+    if (movingNow && Math.hypot(dirX, dirZ) > 0.01) {
+      // Face the direction of travel (model forward is +Z); walking interrupts
+      // an emote.
+      const heading = Math.atan2(dirX, dirZ);
       let diff = heading - faceYaw.current;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      faceYaw.current += diff * Math.min(1, dt * 12);
+      faceYaw.current += diff * Math.min(1, dt * (rollingNow ? 22 : 12));
       if (ui.emote) ui.clearEmote();
     }
     playerRef.x = p.x;
@@ -396,6 +585,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     playerRef.yaw = followCam ? faceYaw.current : yaw.current;
     playerRef.moving = movingNow;
     playerRef.vy = v.y;
+    playerRef.rolling = rollingNow;
     viewRef.yaw = yaw.current;
     viewRef.pitch = pitch.current;
     if (movingNow) walkPhase.current += dt * (inputBus.sprint ? 13 : 9);
@@ -431,11 +621,19 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     }
 
     // Drive the avatar group directly (no React re-render at 60fps).
+    // The roll adds a forward somersault; it is skipped when motion is calmed
+    // or 3D motion is reduced.
     const g = groupRef.current;
     if (g) {
+      const rollProgress = rollingNow
+        ? Math.min(1, (nowMs - roll.current.startedAt) / ROLL_MS)
+        : 0;
       g.position.set(p.x, visualY.current ?? p.y, p.z);
+      g.rotation.order = 'YXZ';
       g.rotation.y = followCam ? faceYaw.current : yaw.current;
+      g.rotation.x = allowRollTilt && rollingNow ? rollProgress * Math.PI * 2 : 0;
     }
+    if (lightRigRef.current) lightRigRef.current.position.set(p.x, visualY.current ?? p.y, p.z);
 
     // Multiplayer move broadcast, 10 Hz.
     if (onMoveBroadcast && nowMs - lastBroadcast.current >= 100) {
@@ -445,15 +643,31 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
   });
 
   return (
-    <group ref={groupRef} position={[SPAWN.x, 6, SPAWN.z]} onPointerDown={beginLongPress}>
-      {cameraMode !== 'first' && (
-        <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} castShadow={realistic} />
-      )}
-      {/* simple blob shadow keeps the avatar grounded visually (real shadows replace it) */}
-      <mesh position={[0, 0.03, 0]} rotation-x={-Math.PI / 2} visible={!realistic}>
-        <planeGeometry args={[0.72, 0.72]} />
-        <meshBasicMaterial color="#000000" transparent opacity={0.28} depthWrite={false} />
-      </mesh>
-    </group>
+    <>
+      <group ref={groupRef} position={[SPAWN.x, 6, SPAWN.z]} onPointerDown={beginLongPress}>
+        {cameraMode !== 'first' && (
+          <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} castShadow={realistic} />
+        )}
+        {/* simple blob shadow keeps the avatar grounded visually (real shadows replace it) */}
+        <mesh position={[0, 0.03, 0]} rotation-x={-Math.PI / 2} visible={!realistic}>
+          <planeGeometry args={[0.72, 0.72]} />
+          <meshBasicMaterial color="#000000" transparent opacity={0.28} depthWrite={false} />
+        </mesh>
+      </group>
+      {/* Dedicated character lighting: warm key from the camera side + cool rim
+          from the front so hair, shoulders and outfit trim read in dark scenes. */}
+      <group ref={lightRigRef} position={[SPAWN.x, 6, SPAWN.z]}>
+        {cameraMode !== 'first' && (
+          <>
+            <pointLight position={[0.9, 2.8, -1.8]} color="#fff0d2" intensity={keyIntensity} distance={6.5} decay={2} />
+            <pointLight position={[-0.8, 2.1, 1.6]} color="#9fd6ff" intensity={rimIntensity} distance={5.5} decay={2} />
+            <mesh rotation-x={-Math.PI / 2} position={[0, 0.07, 0]}>
+              <ringGeometry args={[0.55, 0.7, 32]} />
+              <meshBasicMaterial color="#ffd89a" transparent opacity={allowRollTilt ? 0.34 : 0.2} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+            </mesh>
+          </>
+        )}
+      </group>
+    </>
   );
 }

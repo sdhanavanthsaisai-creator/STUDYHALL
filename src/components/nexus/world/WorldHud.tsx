@@ -12,7 +12,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Camera, Coins, Eye, Focus, Gamepad2, Hammer, LoaderCircle, LogOut, Music2, Orbit,
   Pause, Play, Send, Shirt, SkipForward, Square, Users, Video, X, Copy, Check, Sparkles,
-  Smile, RotateCcw, LocateFixed, Map as MapIcon,
+  Smile, RotateCcw, LocateFixed, Map as MapIcon, ChevronDown,
+  ArrowUp, Wind, Armchair, EyeOff, Image as ImageIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,6 +24,7 @@ import { clickTone } from '@/lib/nexus/feedback';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { STATIONS } from '@/lib/nexus/station-personas';
 import { buildingLevelsSum, withBuildingLevels } from '@/lib/nexus/building-upgrades';
+import { joystickToMove } from './movement';
 import {
   createStudyRoom, joinStudyRoom, sanitizePeerText, DEMO_ROOM,
   type PomodoroSyncInput, type StudyRoom, type StudyRoomApi,
@@ -33,12 +35,17 @@ import { interactBuilding, playerRef, useWorldUI, CAMERA_ORDER, CAMERA_LABELS, t
 import { inputBus } from './input-bus';
 import { useCampusState } from './use-campus';
 import SimStatus from './SimStatus';
+import FocusSubjectPopover from './FocusSubjectPopover';
+import { seatById } from './seat-layout';
 import EmoteWheel from './EmoteSystem';
 import { worldBurst } from './voxel-effects';
 import WeatherControlPill from './WeatherControlPill';
 import SanctuaryMapModal from './SanctuaryMapModal';
 import SanctuaryShowcaseModal from './SanctuaryShowcaseModal';
 import { isDemoModeActive } from '@/lib/nexus/demo-mode';
+import { haptics } from '@/lib/nexus/haptics';
+import { useIsTouchDevice } from './useMobileLandscape';
+import { captureWorldPhoto } from './WorldPhoto';
 
 import AnalyticsModule from '@/components/nexus/modules/analytics';
 import TimetableModule from '@/components/nexus/modules/timetable';
@@ -76,7 +83,7 @@ function Minimap({ peers }: { peers: StudyRoomApi['peerList'] }) {
       ctx.clearRect(0, 0, 148, 148);
       ctx.fillStyle = 'rgba(63,118,201,0.55)';
       ctx.fillRect(0, 0, 148, 148);
-      ctx.fillStyle = 'rgba(95,158,70,0.92)';
+      ctx.fillStyle = 'rgba(61,122,52,0.95)';
       ctx.beginPath();
       ctx.roundRect(wx(-WORLD_HALF), wz(-WORLD_HALF), wx(WORLD_HALF) - wx(-WORLD_HALF), wz(WORLD_HALF) - wz(-WORLD_HALF), 8);
       ctx.fill();
@@ -175,7 +182,7 @@ function Minimap({ peers }: { peers: StudyRoomApi['peerList'] }) {
       type="button"
       data-testid="minimap-open-map"
       onClick={openMap}
-      className="glass-strong group relative block h-[84px] w-[84px] shrink-0 cursor-pointer overflow-hidden rounded-xl border border-foreground/15 transition-transform active:scale-[0.97] sm:h-[118px] sm:w-[118px] md:h-[132px] md:w-[132px]"
+      className="glass-strong group relative block h-[72px] w-[72px] shrink-0 cursor-pointer overflow-hidden rounded-xl border border-foreground/15 transition-transform active:scale-[0.97] xl:h-[132px] xl:w-[132px]"
       aria-label="Open the full Sanctuary map"
       title="Open the full Sanctuary map"
     >
@@ -650,22 +657,35 @@ function InviteModal({ room, onLeaveRoom }: { room: StudyRoom | null; onLeaveRoo
   );
 }
 
-// ─── Mobile thumbstick ────────────────────────────────────────────────────────
+// ─── Floating dynamic joystick (left thumb) ─────────────────────────────────
 
-function Thumbstick() {
+const JOY_RADIUS = 48;
+
+function DynamicThumbstick() {
+  const zoneRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLDivElement>(null);
+  const hintRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
   const activeId = useRef<number | null>(null);
+  const origin = useRef({ x: 0, y: 0 });
+  const [active, setActive] = useState(false);
+  const [sprinting, setSprinting] = useState(false);
+  const [originPt, setOriginPt] = useState<{ x: number; y: number } | null>(null);
 
-  const setKnob = (dx: number, dy: number) => {
-    const d = Math.min(1, Math.hypot(dx, dy) / 44);
-    const ang = Math.atan2(dy, dx);
-    const kx = Math.cos(ang) * d * 44;
-    const ky = Math.sin(ang) * d * 44;
-    if (knobRef.current) knobRef.current.style.transform = `translate(${kx}px, ${ky}px)`;
-    inputBus.moveX = Math.cos(ang) * d;
-    inputBus.moveZ = -Math.sin(ang) * d; // screen up = forward
-    inputBus.sprint = d > 0.92;
+  const applyOffset = (dx: number, dy: number) => {
+    const raw = Math.hypot(dx, dy);
+    const clamp = raw > JOY_RADIUS ? JOY_RADIUS / raw : 1;
+    const kx = dx * clamp;
+    const ky = dy * clamp;
+    if (knobRef.current) {
+      knobRef.current.style.transform = `translate(${kx}px, ${ky}px)`;
+    }
+    const { moveX, moveZ, magnitude } = joystickToMove(kx, ky, JOY_RADIUS);
+    inputBus.moveX = moveX;
+    inputBus.moveZ = moveZ;
+    const sprint = magnitude > 0.88;
+    inputBus.sprint = sprint;
+    setSprinting((prev) => (prev === sprint ? prev : sprint));
   };
 
   const release = () => {
@@ -674,31 +694,236 @@ function Thumbstick() {
     inputBus.moveX = 0;
     inputBus.moveZ = 0;
     inputBus.sprint = false;
+    setActive(false);
+    setSprinting(false);
+    // Direct DOM updates keep the fade instant even if a slow frame delays React.
+    if (baseRef.current) baseRef.current.style.opacity = '0';
+    if (hintRef.current) hintRef.current.style.opacity = '1';
   };
+
+  useEffect(() => () => {
+    activeId.current = null;
+    inputBus.moveX = 0;
+    inputBus.moveZ = 0;
+    inputBus.sprint = false;
+  }, []);
 
   return (
     <div
-      ref={baseRef}
+      ref={zoneRef}
       data-hud
-      className="glass-strong pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] left-[calc(env(safe-area-inset-left,0px)+1rem)] z-30 hidden h-[7rem] w-[7rem] touch-none select-none place-items-center rounded-full border border-foreground/15 max-md:grid pointer-coarse:grid"
+      data-testid="joystick-zone"
+      role="application"
+      aria-label="Movement touch area — touch the left side with your left thumb"
+      className="pointer-events-auto fixed inset-y-0 left-0 z-20 w-[45vw] touch-none select-none"
+      style={{ touchAction: 'none' }}
+      onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' || activeId.current !== null) return;
+        e.preventDefault();
+        e.stopPropagation();
         activeId.current = e.pointerId;
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
-        const rect = baseRef.current!.getBoundingClientRect();
-        setKnob(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture unavailable */ }
+        const x = e.clientX;
+        const y = e.clientY;
+        origin.current = { x, y };
+        setOriginPt({ x, y });
+        setActive(true);
+        if (baseRef.current) baseRef.current.style.opacity = '1';
+        if (hintRef.current) hintRef.current.style.opacity = '0';
+        applyOffset(0, 0);
       }}
       onPointerMove={(e) => {
         if (activeId.current !== e.pointerId) return;
-        const rect = baseRef.current!.getBoundingClientRect();
-        setKnob(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
+        e.preventDefault();
+        e.stopPropagation();
+        applyOffset(e.clientX - origin.current.x, e.clientY - origin.current.y);
       }}
-      onPointerUp={release}
-      onPointerCancel={release}
-      role="application"
-      aria-label="Movement thumbstick"
+      onPointerUp={(e) => {
+        if (activeId.current !== e.pointerId) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* capture released */ }
+        release();
+      }}
+      onPointerCancel={(e) => {
+        if (activeId.current !== e.pointerId) return;
+        release();
+      }}
+      onLostPointerCapture={(e) => {
+        if (activeId.current === e.pointerId) release();
+      }}
     >
-      <div className="absolute inset-3 rounded-full border border-foreground/10" />
-      <div ref={knobRef} className="h-12 w-12 rounded-full bg-foreground/85 shadow-lg transition-transform duration-75" />
+      {/* Resting hint in the bottom-left corner until the thumb lands. */}
+      <div
+        ref={hintRef}
+        data-testid="joystick-hint"
+        aria-hidden="true"
+        style={{ opacity: active ? 0 : 1 }}
+        className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.1rem)] left-[calc(env(safe-area-inset-left,0px)+1.1rem)] grid h-20 w-20 place-items-center rounded-full border border-dashed border-foreground/25 bg-foreground/[0.06] text-[9px] font-bold uppercase tracking-widest text-foreground/60 backdrop-blur-sm transition-opacity duration-200"
+      >
+        <span className="flex flex-col items-center gap-1">
+          <span className="h-4 w-4 rounded-full border border-foreground/40" />
+          Move
+        </span>
+      </div>
+
+      {/* The floating joystick spawns centered under the left thumb and fades
+          out smoothly on release. Pushing past 88% triggers auto-sprint. */}
+      <div
+        ref={baseRef}
+        data-testid="move-thumbstick"
+        aria-hidden="true"
+        className={`pointer-events-none fixed grid h-32 w-32 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 ${active ? 'scale-100' : 'scale-90'} ${sprinting ? 'border-amber-300/70 bg-amber-300/10' : 'border-foreground/20 bg-foreground/[0.08]'}`}
+        style={{
+          opacity: active ? 1 : 0,
+          ...(originPt
+            ? { left: originPt.x, top: originPt.y }
+            : {
+              left: 'calc(env(safe-area-inset-left, 0px) + 4.6rem)',
+              top: 'calc(100% - env(safe-area-inset-bottom, 0px) - 4.6rem)',
+            }),
+        }}
+      >
+        <span className={`pointer-events-none absolute inset-3 rounded-full border ${sprinting ? 'border-amber-300/50' : 'border-foreground/12'}`} />
+        <span className={`pointer-events-none absolute inset-[38%] rounded-full border ${sprinting ? 'border-amber-300/60' : 'border-foreground/20'}`} />
+        {sprinting && (
+          <span className="pointer-events-none absolute -top-5 rounded-full bg-amber-400/90 px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-black">
+            Sprint
+          </span>
+        )}
+        <div
+          ref={knobRef}
+          data-testid="thumbstick-knob"
+          className={`relative h-12 w-12 rounded-full shadow-lg transition-[transform,background-color] duration-75 ${sprinting ? 'bg-amber-300' : 'bg-foreground/90'}`}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ─── Thumb-arc action cluster (right thumb) ──────────────────────────────────
+
+function TouchArc({
+  nearSeat,
+  seatedSeat,
+  nearMeta,
+  buildMode,
+  setBuildMode,
+  setEmoteOpen,
+  onInteract,
+}: {
+  nearSeat: ReturnType<typeof seatById> | null;
+  seatedSeat: ReturnType<typeof seatById> | null;
+  nearMeta: (typeof BUILDINGS)[BuildingId] | null;
+  buildMode: boolean;
+  setBuildMode: (v: boolean) => void;
+  setEmoteOpen: (v: boolean) => void;
+  onInteract: () => void;
+}) {
+  const contextLabel = seatedSeat ? 'Stand' : nearSeat ? 'Sit' : nearMeta ? 'Enter' : 'Use';
+  const contextTestId = seatedSeat ? 'touch-stand-btn' : nearSeat ? 'touch-sit-btn' : nearMeta ? 'touch-enter-btn' : 'touch-interact-btn';
+  const contextAria = seatedSeat
+    ? `Stand up from ${seatedSeat.label}`
+    : nearSeat
+      ? `Sit at ${nearSeat.label}`
+      : nearMeta
+        ? `Enter ${nearMeta.prompt}`
+        : 'Interact';
+  const contextEnabled = Boolean(seatedSeat || nearSeat || nearMeta);
+
+  const useContextAction = () => {
+    const world = useWorldUI.getState();
+    if (seatedSeat) {
+      world.standUp();
+      haptics.stand();
+      clickTone('wood');
+      return;
+    }
+    if (nearSeat) {
+      onInteract();
+      haptics.sit();
+      return;
+    }
+    if (nearMeta) {
+      onInteract();
+      haptics.tap();
+      return;
+    }
+    haptics.tap();
+  };
+
+  const arcBtn = 'touch-arc-btn glass-strong pointer-events-auto absolute grid place-items-center rounded-full border border-foreground/15 shadow-xl transition-transform duration-150 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/60 disabled:opacity-40';
+
+  return (
+    <div
+      data-hud
+      data-testid="touch-action-arc"
+      aria-label="Touch action buttons"
+      className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+0.65rem)] right-[calc(env(safe-area-inset-right,0px)+0.55rem)] z-30 h-[196px] w-[228px] touch-none select-none"
+      style={{ touchAction: 'none' }}
+    >
+      {/* Build — upper-left of the arc */}
+      <button
+        type="button"
+        data-testid="touch-action-build"
+        aria-label="Toggle Sanctuary Build Mode"
+        aria-pressed={buildMode}
+        onClick={() => { setBuildMode(!buildMode); haptics.tap(); clickTone('wood'); }}
+        className={`${arcBtn} bottom-[98px] right-[82px] h-[52px] w-[52px] ${buildMode ? 'border-emerald-400/60 bg-emerald-400/15 text-emerald-500' : 'text-foreground'}`}
+      >
+        <Hammer className="h-4 w-4" aria-hidden="true" />
+        <span className="text-[8px] font-bold uppercase tracking-wide">Build</span>
+      </button>
+
+      {/* Emotes — top of the arc above Jump */}
+      <button
+        type="button"
+        data-testid="touch-action-emotes"
+        aria-label="Open the emote wheel"
+        onClick={() => { setEmoteOpen(true); haptics.emote(); clickTone('wood'); }}
+        className={`${arcBtn} bottom-[76px] right-[14px] h-[52px] w-[52px] text-foreground`}
+      >
+        <Smile className="h-4 w-4" aria-hidden="true" />
+        <span className="text-[8px] font-bold uppercase tracking-wide">Emote</span>
+      </button>
+
+      {/* Contextual Sit / Stand / Enter — middle-left of the arc */}
+      <button
+        type="button"
+        data-testid={contextTestId}
+        aria-label={contextAria}
+        disabled={!contextEnabled}
+        onClick={useContextAction}
+        className={`${arcBtn} bottom-[42px] right-[138px] h-[52px] w-[52px] ${contextEnabled ? 'text-foreground' : 'text-muted-foreground'}`}
+      >
+        <Armchair className="h-4 w-4" aria-hidden="true" />
+        <span className="text-[8px] font-bold uppercase tracking-wide">{contextLabel}</span>
+      </button>
+
+      {/* Roll / Dash — left of Jump */}
+      <button
+        type="button"
+        data-testid="touch-action-roll"
+        aria-label="Roll or dash"
+        onClick={() => { inputBus.roll = true; haptics.roll(); clickTone('wood'); }}
+        className={`${arcBtn} bottom-[6px] right-[72px] h-[52px] w-[52px] text-foreground`}
+      >
+        <Wind className="h-4 w-4" aria-hidden="true" />
+        <span className="text-[8px] font-bold uppercase tracking-wide">Roll</span>
+      </button>
+
+      {/* Jump — primary bottom-right thumb button */}
+      <button
+        type="button"
+        data-testid="touch-action-jump"
+        aria-label="Jump"
+        onClick={() => { inputBus.jump = true; haptics.jump(); clickTone('wood'); }}
+        className={`${arcBtn} bottom-0 right-0 h-16 w-16 border-foreground/25 bg-foreground/15 text-foreground`}
+      >
+        <ArrowUp className="h-5 w-5" aria-hidden="true" />
+        <span className="text-[9px] font-black uppercase tracking-wide">Jump</span>
+      </button>
     </div>
   );
 }
@@ -725,6 +950,10 @@ export default function WorldHud({
   onLeaveRoom: () => void;
 }) {
   const nearBuilding = useWorldUI((s) => s.nearBuilding);
+  const nearSeatId = useWorldUI((s) => s.nearSeatId);
+  const seatedSeatId = useWorldUI((s) => s.seatedSeatId);
+  const focusPickerOpen = useWorldUI((s) => s.focusPickerOpen);
+  const setFocusPickerOpen = useWorldUI((s) => s.setFocusPickerOpen);
   const openBuilding = useWorldUI((s) => s.openBuilding);
   const mapOpen = useWorldUI((s) => s.mapOpen);
   const cameraMode = useWorldUI((s) => s.camera);
@@ -733,6 +962,8 @@ export default function WorldHud({
   const quickToggleCamera = useWorldUI((s) => s.quickToggleCamera);
   const hudHidden = useWorldUI((s) => s.hudHidden);
   const setHudHidden = useWorldUI((s) => s.setHudHidden);
+  const touchActions = useWorldUI((s) => s.touchActions);
+  const setTouchActions = useWorldUI((s) => s.setTouchActions);
   const shaderMode = useWorldUI((s) => s.shader);
   const setShader = useWorldUI((s) => s.setShader);
   const realisticShader = shaderMode === 'realistic';
@@ -755,6 +986,8 @@ export default function WorldHud({
   const campus = useCampusState();
   const { text, phase } = usePomoLabel();
   const [towerOpen, setTowerOpen] = useState(false);
+  const [simCollapsed, setSimCollapsed] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   // Store the peer id, not a snapshot: the modal follows live presence updates
   // and closes if the friend leaves the room.
   const [showcasePeerId, setShowcasePeerId] = useState<string | null>(null);
@@ -765,7 +998,10 @@ export default function WorldHud({
   const showcasePeer = showcasePeerId
     ? peers.find((p) => p.user_id === showcasePeerId) ?? null
     : null;
-  const photoMode = cameraMode === 'orbit' && hudHidden;
+  const isTouch = useIsTouchDevice();
+  // Zen / Photo view hides every HUD layer, leaving only a small restore chip.
+  const photoMode = hudHidden;
+  const touchUiVisible = !photoMode && !openBuilding && !mapOpen && !focusPickerOpen;
 
   // E = interact, M = back to App Mode, C = cycle cameras, V = quick first/third,
   // P = photo mode, H = hide/show HUD, B = Build Mode, R = rotate in Build Mode.
@@ -776,8 +1012,20 @@ export default function WorldHud({
       const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       const world = useWorldUI.getState();
+      if (world.focusPickerOpen) return; // subject picker owns Esc and locks movement
       if (world.openBuilding) return; // full input isolation in the interior
       const k = e.key.toLowerCase();
+      if (world.seatedSeatId) {
+        if (k === 'e' || k === ' ' || k === 'enter') {
+          e.preventDefault();
+          world.standUp();
+          haptics.stand();
+          clickTone('wood');
+        } else if (k === 'm') {
+          setSetting({ workspaceMode: 'app' });
+        }
+        return;
+      }
       // The Sanctuary Map owns the keyboard while open: only Esc closes it.
       if (world.mapOpen) {
         if (k === 'escape') { world.setMapOpen(false); clickTone('wood'); }
@@ -797,14 +1045,21 @@ export default function WorldHud({
         return;
       }
       if (k === 'e' || k === 'enter') {
+        if (world.nearSeatId) {
+          world.sit(world.nearSeatId);
+          haptics.sit();
+          clickTone('wood');
+          return;
+        }
         const near = world.nearBuilding;
         if (near) interactBuilding(near);
         // Open space: E opens the emote wheel (not in the iso map, where E rotates).
         // Near a building E/Enter still interacts; G opens emotes anywhere.
-        else if (k === 'e' && world.camera !== 'iso') { world.setEmoteOpen(true); clickTone('wood'); }
+        else if (k === 'e' && world.camera !== 'iso') { world.setEmoteOpen(true); haptics.emote(); clickTone('wood'); }
       } else if (k === 'g') {
         // G opens the emote wheel everywhere, including next to a building.
         world.setEmoteOpen(true);
+        haptics.emote();
         clickTone('wood');
       } else if (k === 'm') {
         setSetting({ workspaceMode: 'app' });
@@ -862,25 +1117,78 @@ export default function WorldHud({
   }, [tasks, habitRecords, pressSounds]);
 
   const nearMeta = nearBuilding ? BUILDINGS[nearBuilding] : null;
-  const overlayFrozen = openBuilding !== null || buildMode || mapOpen;
+  const nearSeat = nearSeatId ? seatById(nearSeatId) : null;
+  const seatedSeat = seatedSeatId ? seatById(seatedSeatId) : null;
+  const overlayFrozen = openBuilding !== null || buildMode || mapOpen || focusPickerOpen;
+  const startFocusFor = useCallback((subjectId: string, minutes: number) => {
+    if (multiplayer && (isHost || !room)) {
+      multiplayer.broadcastPomodoro({
+        kind: 'start_focus',
+        endsAt: Date.now() + minutes * 60000,
+        durationMin: minutes,
+        subjectId,
+      });
+      multiplayer.broadcastStatus('focusing', null);
+    }
+  }, [multiplayer, isHost, room]);
 
   const interact = useCallback(() => {
-    const near = useWorldUI.getState().nearBuilding;
-    if (near) interactBuilding(near);
+    const world = useWorldUI.getState();
+    if (world.nearSeatId) {
+      world.sit(world.nearSeatId);
+      haptics.sit();
+      clickTone('wood');
+      return;
+    }
+    if (world.nearBuilding) {
+      interactBuilding(world.nearBuilding);
+      haptics.tap();
+    }
   }, []);
+
+  const takePhoto = useCallback(() => {
+    haptics.photo();
+    clickTone('glass');
+    captureWorldPhoto();
+  }, []);
+
+  const toggleZenHud = useCallback(() => {
+    const next = !useWorldUI.getState().hudHidden;
+    setHudHidden(next);
+    haptics.tap();
+    clickTone('wood');
+  }, [setHudHidden]);
 
   return (
     <>
-      {/* Photo mode: everything hides except the exit chip. */}
+      {/* Zen / Photo view: everything hides except a compact restore + capture chip. */}
       {photoMode && (
-        <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] left-1/2 z-40 -translate-x-1/2">
-          <button
-            onClick={() => { setHudHidden(false); clickTone('wood'); }}
-            className="glass-strong pointer-events-auto flex items-center gap-1.5 rounded-full border border-foreground/12 px-3.5 py-1.5 text-[11px] font-semibold"
-            aria-label="Show the HUD again"
-          >
-            <Orbit className="h-3.5 w-3.5" /> Photo mode · <span className="kbd">H</span> show HUD
-          </button>
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] z-40 flex justify-center px-3">
+          <div className="glass-strong pointer-events-auto flex items-center gap-1 rounded-full border border-foreground/12 p-1 pl-2.5 text-[11px] text-muted-foreground shadow-2xl">
+            <span className="hidden items-center gap-1.5 pr-1 sm:flex">
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" /> Zen view
+            </span>
+            <button
+              type="button"
+              data-testid="zen-photo-button"
+              onClick={takePhoto}
+              aria-label="Capture and share a Sanctuary photo"
+              className="inline-flex h-11 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold text-foreground transition-colors hover:bg-foreground/10"
+            >
+              <Camera className="h-4 w-4" aria-hidden="true" />
+              Photo
+            </button>
+            <button
+              type="button"
+              data-testid="zen-exit-button"
+              onClick={() => { setHudHidden(false); haptics.tap(); clickTone('wood'); }}
+              aria-label="Show the HUD again"
+              className="inline-flex h-11 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-[11px] font-semibold text-background"
+            >
+              <Eye className="h-4 w-4" aria-hidden="true" />
+              Show HUD
+            </button>
+          </div>
         </div>
       )}
 
@@ -909,19 +1217,25 @@ export default function WorldHud({
             <span className="font-mono tabular-nums">{coins.toLocaleString()}</span>
           </button>
         </div>
-        <div className="hidden sm:block"><SimStatus variant="hud" /></div>
+        <div className={`hidden sm:block ${simCollapsed ? 'w-fit' : ''}`}>
+          <SimStatus
+            variant="hud"
+            collapsed={simCollapsed}
+            onToggle={() => { setSimCollapsed((v) => !v); clickTone('wood'); }}
+          />
+        </div>
         </div>
       </div>
 
-      {/* Proximity prompt */}
+      {/* Proximity prompts: building enter, seat sit, or seated study state */}
       <AnimatePresence>
-        {nearMeta && !overlayFrozen && (
+        {nearMeta && !overlayFrozen && !nearSeatId && !seatedSeatId && (
           <motion.div
             key={nearMeta.id}
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="glass-strong pointer-events-none fixed left-1/2 top-[4.2rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-full border border-foreground/12 px-3.5 py-1.5 text-center max-sm:top-[calc(env(safe-area-inset-top,0px)+7.2rem)]"
+            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-full border border-foreground/12 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
           >
             <p className="text-xs font-semibold">{nearMeta.prompt}</p>
             <p className="text-[10px] text-muted-foreground">
@@ -929,19 +1243,128 @@ export default function WorldHud({
             </p>
           </motion.div>
         )}
+        {nearSeat && !overlayFrozen && !seatedSeatId && (
+          <motion.div
+            key={`seat-${nearSeat.id}`}
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            data-testid="seat-prompt"
+            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-full border border-foreground/12 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
+          >
+            <p className="text-xs font-semibold">Sit at {nearSeat.label}</p>
+            <p className="text-[10px] text-muted-foreground">
+              <span className="kbd">E</span> sit · study facing the desk
+            </p>
+          </motion.div>
+        )}
+        {seatedSeat && !overlayFrozen && (
+          <motion.div
+            key={`seated-${seatedSeat.id}`}
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            data-testid="seated-prompt"
+            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-full border border-emerald-400/30 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
+          >
+            <p className="text-xs font-semibold">Studying at {seatedSeat.label}</p>
+            <p className="text-[10px] text-muted-foreground">
+              <span className="kbd">E</span> / <span className="kbd">Space</span> / move to stand up
+            </p>
+          </motion.div>
+        )}
       </AnimatePresence>
 
-      {/* Top-center: World Pomodoro pill */}
-      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 -translate-x-1/2 md:top-3 max-sm:top-[calc(env(safe-area-inset-top,0px)+3.75rem)]">
-        <button
-          onClick={() => { setTowerOpen((v) => !v); clickTone('wood'); }}
-          className={`island-shell pointer-events-auto flex h-10 items-center gap-2 rounded-full border px-4 ${isBreak ? 'border-orange-400/40' : 'border-foreground/12'}`}
-          aria-label="Open clock tower pomodoro panel"
-        >
-          <span className={`island-live-dot h-1.5 w-1.5 rounded-full ${pomo.phase === 'focus' ? 'animate-pulse bg-emerald-400' : isBreak ? 'animate-pulse bg-orange-400' : 'bg-foreground/40'}`} />
-          <span className="font-mono text-sm font-bold tabular-nums">{text}</span>
-          <span className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">{phase}</span>
-        </button>
+      {/* Top-center: dedicated timer badge + primary world action bar */}
+      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex -translate-x-1/2 flex-col items-center lg:top-3 max-lg:top-[calc(env(safe-area-inset-top,0px)+5.7rem)]">
+        <div className="flex items-center gap-1.5 whitespace-nowrap sm:gap-2">
+          <button
+            onClick={() => { setTowerOpen((v) => !v); clickTone('wood'); }}
+            data-testid="hud-timer"
+            className={`island-shell pointer-events-auto inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 sm:h-10 sm:px-4 ${isBreak ? 'border-orange-400/40' : 'border-foreground/12'}`}
+            aria-label="Open clock tower pomodoro panel"
+          >
+            <span className={`island-live-dot h-1.5 w-1.5 shrink-0 rounded-full ${pomo.phase === 'focus' ? 'animate-pulse bg-emerald-400' : isBreak ? 'animate-pulse bg-orange-400' : 'bg-foreground/40'}`} />
+            <span className="font-mono text-sm font-bold tabular-nums">{text}</span>
+            <span className="hidden text-[10px] uppercase tracking-[0.16em] text-muted-foreground lg:inline">{phase}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => { setFocusPickerOpen(!focusPickerOpen); clickTone('wood'); }}
+            data-testid="focus-button"
+            aria-haspopup="dialog"
+            aria-expanded={focusPickerOpen}
+            aria-label="Open the focus subject picker"
+            className="glass-strong pointer-events-auto inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-foreground/12 px-3 text-[11px] font-semibold transition-colors hover:bg-foreground/10"
+          >
+            <Focus className="h-3.5 w-3.5 shrink-0" />
+            <span>Focus</span>
+          </button>
+          <div className="glass-strong pointer-events-auto flex items-center gap-0.5 rounded-full border border-foreground/12 p-1">
+            <button
+              type="button"
+              onClick={() => { setInviteOpen(true); clickTone('wood'); }}
+              data-testid="hud-invite"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-0 text-[11px] font-semibold transition-colors hover:bg-foreground/10 xl:w-auto xl:px-2.5"
+              aria-label="Invite friends to a study room"
+            >
+              <Users className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">{peers.length > 0 ? `${peers.length + 1} here` : 'Invite'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShopOpen(true); clickTone('wood'); }}
+              data-testid="hud-boutique"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-0 text-[11px] font-semibold transition-colors hover:bg-foreground/10 xl:w-auto xl:px-2.5"
+              aria-label="Open the Style Boutique"
+              title="Style Boutique"
+            >
+              <Shirt className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">Boutique</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { if (!buildMode) { setEmoteOpen(true); clickTone('wood'); } }}
+              className="hidden h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-0 text-[11px] font-semibold transition-colors hover:bg-foreground/10 lg:inline-flex xl:w-auto xl:px-2.5"
+              aria-label="Open the emote wheel"
+              title="Emotes — wave, cheer, bow and more (E in open space, or G anywhere)"
+            >
+              <Smile className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">Emotes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { resetView(); clickTone('wood'); }}
+              className="hidden h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-0 text-[11px] font-semibold transition-colors hover:bg-foreground/10 lg:inline-flex xl:w-auto xl:px-2.5"
+              aria-label={buildMode || cameraMode === 'iso' ? 'Center the Sim map on the character' : 'Reset the camera view behind the character'}
+              title={buildMode || cameraMode === 'iso' ? 'Center on Character' : 'Reset View'}
+            >
+              {buildMode || cameraMode === 'iso' ? <LocateFixed className="h-3.5 w-3.5 shrink-0" /> : <RotateCcw className="h-3.5 w-3.5 shrink-0" />}
+              <span className="hidden xl:inline">Reset View</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setBuildMode(!buildMode); clickTone('wood'); }}
+              className={`hidden h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-0 text-[11px] font-semibold transition-colors hover:bg-foreground/10 lg:inline-flex xl:w-auto xl:px-2.5 ${buildMode ? 'bg-emerald-400/15 text-emerald-500' : ''}`}
+              aria-pressed={buildMode}
+              aria-label="Toggle Sanctuary Build Mode"
+              title="Sanctuary Builder — drag and drop shrines and decorations"
+            >
+              <Hammer className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">Build</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSetting({ workspaceMode: 'app' })}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-0 text-[11px] font-semibold transition-colors hover:bg-foreground/10 xl:w-auto xl:px-2.5"
+              aria-label="Switch to App Mode"
+              title="Switch to App Mode"
+            >
+              <Gamepad2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden xl:inline">App Mode</span>
+            </button>
+          </div>
+        </div>
         <AnimatePresence>
           {towerOpen && (
             <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="mt-2 flex justify-center">
@@ -951,186 +1374,183 @@ export default function WorldHud({
         </AnimatePresence>
       </div>
 
-      {/* Top-right: minimap + pills */}
-      <div className="pointer-events-none fixed right-[calc(env(safe-area-inset-right,0px)+0.75rem)] top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex flex-col items-end gap-2 md:right-3 md:top-3">
-        <div className="pointer-events-auto flex items-center gap-1.5">
+      {/* Top-right: clean utility + map cluster */}
+      <div className="pointer-events-none fixed right-[calc(env(safe-area-inset-right,0px)+0.75rem)] top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex flex-col items-end gap-2.5 md:right-3 md:top-3">
+        <div className="pointer-events-auto flex items-start gap-2.5">
           <button
-            onClick={() => { setShopOpen(true); clickTone('wood'); }}
-            className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
-            aria-label="Open the Style Boutique"
-            title="Style Boutique"
+            type="button"
+            data-testid="shader-toggle"
+            onClick={() => { setShader(realisticShader ? 'classic' : 'realistic'); haptics.tap(); clickTone('wood'); }}
+            className={`glass-strong hidden h-11 w-11 shrink-0 place-items-center rounded-full border transition-colors md:grid ${realisticShader ? 'border-amber-400/50 bg-amber-400/15 text-amber-500' : 'border-foreground/12'}`}
+            aria-pressed={realisticShader}
+            aria-label={`Toggle Realistic Shader (currently ${realisticShader ? 'Realistic' : 'Classic'})`}
+            title={`Shader: ${realisticShader ? 'Realistic' : 'Classic'}`}
           >
-            <Shirt className="h-3.5 w-3.5" />
+            <Sparkles className="h-4 w-4" />
           </button>
           <button
-            onClick={() => { setInviteOpen(true); }}
-            className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
-            aria-label="Invite friends to a study room"
+            type="button"
+            data-testid="hud-hide-toggle"
+            onClick={toggleZenHud}
+            className="glass-strong grid h-11 w-11 shrink-0 place-items-center rounded-full border border-foreground/12 transition-colors hover:bg-foreground/10 xl:hidden"
+            aria-label="Hide HUD for a pure Sanctuary view"
+            title="Hide HUD — Zen view (H)"
           >
-            <Users className="h-3.5 w-3.5" />
-            <span className="hidden 2xl:inline">{peers.length > 0 ? `${peers.length + 1} here` : 'Invite'}</span>
+            <EyeOff className="h-4 w-4" />
           </button>
           <button
-            onClick={() => { if (!buildMode) { setEmoteOpen(true); clickTone('wood'); } }}
-            className="glass-strong hidden h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold lg:flex"
-            aria-label="Open the emote wheel"
-            title="Emotes — wave, cheer, bow and more (E in open space, or G anywhere)"
+            type="button"
+            data-testid="photo-mode-button"
+            onClick={takePhoto}
+            className="glass-strong grid h-11 w-11 shrink-0 place-items-center rounded-full border border-foreground/12 transition-colors hover:bg-foreground/10 xl:hidden"
+            aria-label="Capture and share a Sanctuary photo"
+            title="Photo Mode — capture & share"
           >
-            <Smile className="h-3.5 w-3.5" />
+            <ImageIcon className="h-4 w-4" />
           </button>
-          <button
-            onClick={() => { resetView(); clickTone('wood'); }}
-            className="glass-strong hidden h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:flex sm:w-auto sm:justify-start sm:px-3"
-            aria-label={buildMode || cameraMode === 'iso' ? 'Center the Sim map on the character' : 'Reset the camera view behind the character'}
-            title={buildMode || cameraMode === 'iso' ? 'Center on Character' : 'Reset View'}
-          >
-            {buildMode || cameraMode === 'iso' ? <LocateFixed className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            onClick={() => { setBuildMode(!buildMode); clickTone('wood'); }}
-            className={`glass-strong hidden h-11 w-11 items-center justify-center gap-1.5 rounded-full border px-0 text-[11px] font-semibold sm:flex sm:w-auto sm:justify-start sm:px-3 ${buildMode ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-500' : 'border-foreground/12'}`}
-            aria-pressed={buildMode}
-            aria-label="Toggle Sanctuary Build Mode"
-            title="Sanctuary Builder — drag and drop shrines and decorations"
-          >
-            <Hammer className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={() => setSetting({ workspaceMode: 'app' })}
-            className="glass-strong flex h-11 w-11 items-center justify-center gap-1.5 rounded-full border border-foreground/12 px-0 text-[11px] font-semibold sm:w-auto sm:justify-start sm:px-3"
-            aria-label="Switch to App Mode"
-            title="Switch to App Mode"
-          >
-            <Gamepad2 className="h-3.5 w-3.5" />
-          </button>
-          {/* Multi-angle cinema camera pills (C cycles, V flips first/third). */}
-          <div
-            className="glass-strong hidden items-center gap-0.5 rounded-full border border-foreground/12 p-0.5 xl:flex"
-            role="group"
-            aria-label="Camera modes"
-          >
-            {CAMERA_ORDER.map((m) => (
-              <button
-                key={m}
-                onClick={() => { setCamera(m); clickTone('wood'); }}
-                className={`grid h-11 w-11 place-items-center rounded-full transition-colors ${cameraMode === m ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}`}
-                aria-pressed={cameraMode === m}
-                aria-label={`${CAMERA_LABELS[m]} camera`}
-                title={`${CAMERA_LABELS[m]} camera`}
-              >
-                {CAMERA_ICONS[m]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="pointer-events-auto flex flex-col items-end gap-2">
           <Minimap peers={peers} />
+        </div>
+        <div className="pointer-events-auto hidden md:block">
           <WeatherControlPill />
-          {peers.length > 0 && (
-            <div className="flex max-w-[200px] flex-wrap justify-end gap-1" data-testid="friend-roster" aria-label="Friends in this room">
-              {peers.map((p) => {
-                const lvl = buildingLevelsSum(withBuildingLevels(p.buildingLevels ?? {}));
-                return (
-                  <button
-                    key={p.user_id}
-                    type="button"
-                    onClick={() => { setShowcasePeerId(p.user_id); clickTone('wood'); }}
-                    data-testid={`friend-roster-${p.user_id}`}
-                    aria-label={`Open ${p.display_name || 'friend'}'s sanctuary showcase`}
-                    className="glass-strong flex max-w-full items-center gap-1.5 rounded-full border border-foreground/12 px-2.5 py-1 text-[10px] font-semibold transition-colors hover:border-foreground/30"
-                  >
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
-                    <span className="max-w-[84px] truncate">{p.display_name || 'Friend'}</span>
-                    <span className="shrink-0 rounded-full bg-foreground/10 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">Lv.{lvl}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+        </div>
+        <div
+          className="glass-strong pointer-events-auto hidden items-center gap-0.5 rounded-full border border-foreground/12 p-0.5 xl:flex"
+          role="group"
+          aria-label="Zen HUD and Photo Mode"
+        >
+          <button
+            type="button"
+            data-testid="hud-hide-toggle-xl"
+            onClick={toggleZenHud}
+            className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+            aria-label="Hide HUD for a pure Sanctuary view"
+            title="Hide HUD — Zen view (H)"
+          >
+            <EyeOff className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            data-testid="photo-mode-button-xl"
+            onClick={takePhoto}
+            className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+            aria-label="Capture and share a Sanctuary photo"
+            title="Photo Mode — capture & share"
+          >
+            <ImageIcon className="h-4 w-4" />
+          </button>
+        </div>
+        {peers.length > 0 && (
+          <div className="pointer-events-auto flex max-w-[200px] flex-wrap justify-end gap-1" data-testid="friend-roster" aria-label="Friends in this room">
+            {peers.map((p) => {
+              const lvl = buildingLevelsSum(withBuildingLevels(p.buildingLevels ?? {}));
+              return (
+                <button
+                  key={p.user_id}
+                  type="button"
+                  onClick={() => { setShowcasePeerId(p.user_id); clickTone('wood'); }}
+                  data-testid={`friend-roster-${p.user_id}`}
+                  aria-label={`Open ${p.display_name || 'friend'}'s sanctuary showcase`}
+                  className="glass-strong flex max-w-full items-center gap-1.5 rounded-full border border-foreground/12 px-2.5 py-1 text-[10px] font-semibold transition-colors hover:border-foreground/30"
+                >
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+                  <span className="max-w-[84px] truncate">{p.display_name || 'Friend'}</span>
+                  <span className="shrink-0 rounded-full bg-foreground/10 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">Lv.{lvl}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {/* Multi-angle cinema camera pills (C cycles, V flips first/third). */}
+        <div
+          className="glass-strong pointer-events-auto hidden items-center gap-0.5 rounded-full border border-foreground/12 p-0.5 xl:flex"
+          role="group"
+          aria-label="Camera modes"
+        >
+          {CAMERA_ORDER.map((m) => (
+            <button
+              key={m}
+              onClick={() => { setCamera(m); clickTone('wood'); }}
+              className={`grid h-11 w-11 place-items-center rounded-full transition-colors ${cameraMode === m ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}`}
+              aria-pressed={cameraMode === m}
+              aria-label={`${CAMERA_LABELS[m]} camera`}
+              title={`${CAMERA_LABELS[m]} camera`}
+            >
+              {CAMERA_ICONS[m]}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Mobile controls */}
-      <Thumbstick />
-      <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] right-[calc(env(safe-area-inset-right,0px)+1rem)] z-30 hidden flex-col items-end gap-2 max-md:flex pointer-coarse:flex">
-        <button
-          onClick={() => { if (!buildMode) { setEmoteOpen(true); clickTone('wood'); } }}
-          className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15"
-          aria-label="Open the emote wheel"
-        >
-          <Smile className="h-4 w-4" />
-        </button>
-        <button
-          onClick={() => { resetView(); clickTone('wood'); }}
-          className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15"
-          aria-label={buildMode || cameraMode === 'iso' ? 'Center the Sim map on the character' : 'Reset the camera view behind the character'}
-        >
-          {buildMode || cameraMode === 'iso' ? <LocateFixed className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
-        </button>
-        <button
-          onClick={() => { cycleCamera(); clickTone('wood'); }}
-          className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15"
-          aria-label={`Cycle camera (${CAMERA_LABELS[cameraMode]})`}
-        >
-          {CAMERA_ICONS[cameraMode]}
-        </button>
-        <button
-          onClick={() => { setShader(realisticShader ? 'classic' : 'realistic'); clickTone('wood'); }}
-          className={`glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border ${realisticShader ? 'border-amber-400/50 bg-amber-400/15 text-amber-500' : 'border-foreground/15'}`}
-          aria-pressed={realisticShader}
-          aria-label={`Toggle Realistic Shader (currently ${realisticShader ? 'Realistic' : 'Classic'})`}
-          title={`Shader: ${realisticShader ? 'Realistic' : 'Classic'}`}
-        >
-          <Sparkles className="h-4 w-4" />
-        </button>
-        <button
-          onClick={() => { setBuildMode(!buildMode); clickTone('wood'); }}
-          className={`glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border ${buildMode ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-500' : 'border-foreground/15'}`}
-          aria-pressed={buildMode}
-          aria-label="Toggle Sanctuary Build Mode"
-        >
-          <Hammer className="h-4 w-4" />
-        </button>
-        <button
-          onClick={() => { inputBus.jump = true; }}
-          className="glass-strong pointer-events-auto grid h-12 w-12 place-items-center rounded-full border border-foreground/15 text-xs font-bold"
-          aria-label="Jump"
-        >
-          <span className="-rotate-45 text-lg leading-none">⤴</span>
-        </button>
-        {nearMeta && !overlayFrozen && (
-          <button
-            onClick={interact}
-            className="pointer-events-auto grid h-16 w-16 place-items-center rounded-full bg-foreground text-[11px] font-black uppercase tracking-wide text-background shadow-xl"
-            aria-label={`Enter ${nearMeta.prompt}`}
-          >
-            Enter
-          </button>
-        )}
-      </div>
+      {/* Mobile touch controls: floating left joystick + curved right thumb arc */}
+      {isTouch && touchUiVisible && (
+        <>
+          {!buildMode && <DynamicThumbstick />}
+          <TouchArc
+            nearSeat={nearSeat}
+            seatedSeat={seatedSeat}
+            nearMeta={nearMeta}
+            buildMode={buildMode}
+            setBuildMode={setBuildMode}
+            setEmoteOpen={setEmoteOpen}
+            onInteract={interact}
+          />
+        </>
+      )}
 
-      {/* Desktop hints */}
-      <div className="pointer-events-none fixed bottom-3 left-1/2 z-20 hidden -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full bg-foreground/[0.06] px-3.5 py-1.5 text-[10px] text-muted-foreground pointer-fine:md:flex">
-        <span><b className="text-foreground">WASD</b> move</span>
-        <span><b className="text-foreground">drag</b> look</span>
-        <span><b className="text-foreground">Space</b> jump</span>
-        <span><b className="text-foreground">Shift</b> sprint</span>
-        <span><b className="text-foreground">E</b> enter / emotes</span>
-        <span><b className="text-foreground">G</b> emote wheel</span>
-        <span><b className="text-foreground">Wheel</b> zoom</span>
-        <span><b className="text-foreground">Q / E</b> map rotate</span>
-        <span><b className="text-foreground">C</b> camera</span>
-        <span><b className="text-foreground">V</b> first-person</span>
-        <span><b className="text-foreground">P</b> photo</span>
-        <span><b className="text-foreground">H</b> hud</span>
-        <span><b className="text-foreground">B</b> build</span>
-        <span><b className="text-foreground">R</b> rotate</span>
-        <span><b className="text-foreground">M</b> app mode</span>
-        <span className="flex items-center gap-1"><Camera className="h-3 w-3" /> minimap = full map · wheel = zoom</span>
+      {/* Bottom-center: compact keybind pill with expandable full controls */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] z-20 hidden flex-col items-center gap-2 px-3 pointer-fine:flex">
+        <AnimatePresence>
+          {controlsOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              data-testid="controls-expanded"
+              className="glass-strong pointer-events-auto flex max-w-[min(92vw,44rem)] flex-wrap justify-center gap-x-3 gap-y-1.5 rounded-2xl border border-foreground/12 px-3.5 py-2.5 text-[10px] text-muted-foreground"
+            >
+              <span><b className="text-foreground">WASD</b> move</span>
+              <span><b className="text-foreground">drag</b> look</span>
+              <span><b className="text-foreground">Space</b> jump</span>
+              <span><b className="text-foreground">Shift</b> sprint</span>
+              <span><b className="text-foreground">E</b> enter / sit / emotes</span>
+              <span><b className="text-foreground">G</b> emote wheel</span>
+              <span><b className="text-foreground">Wheel</b> zoom</span>
+              <span><b className="text-foreground">Q / E</b> map rotate</span>
+              <span><b className="text-foreground">C</b> camera</span>
+              <span><b className="text-foreground">V</b> first-person</span>
+              <span><b className="text-foreground">P</b> photo</span>
+              <span><b className="text-foreground">H</b> hud</span>
+              <span><b className="text-foreground">B</b> build</span>
+              <span><b className="text-foreground">R</b> rotate</span>
+              <span><b className="text-foreground">M</b> app mode</span>
+              <span className="flex items-center gap-1"><Camera className="h-3 w-3" /> minimap = full map · wheel = zoom</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <div className="glass-strong pointer-events-auto flex items-center gap-2.5 whitespace-nowrap rounded-full border border-foreground/12 px-3.5 py-1.5 text-[10px] text-muted-foreground">
+          <span><b className="text-foreground">WASD</b> move</span>
+          <span><b className="text-foreground">drag</b> look</span>
+          <span><b className="text-foreground">Space</b> jump</span>
+          <span><b className="text-foreground">Shift</b> sprint</span>
+          <span><b className="text-foreground">E</b> interact</span>
+          <button
+            type="button"
+            onClick={() => { setControlsOpen((v) => !v); clickTone('wood'); }}
+            aria-expanded={controlsOpen}
+            data-testid="controls-toggle"
+            className="inline-flex items-center gap-1 rounded-full bg-foreground/[0.08] px-2.5 py-1 font-semibold text-foreground transition-colors hover:bg-foreground/15"
+          >
+            Controls
+            <ChevronDown className={`h-3 w-3 transition-transform ${controlsOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       </>)}
 
+      {focusPickerOpen && (
+        <FocusSubjectPopover onClose={() => setFocusPickerOpen(false)} onStarted={startFocusFor} />
+      )}
       <EmoteWheel />
       <ModuleOverlay />
       <HangoutDrawer multiplayer={multiplayer} />
