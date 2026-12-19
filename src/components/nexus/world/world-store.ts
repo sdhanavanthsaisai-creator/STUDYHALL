@@ -21,6 +21,19 @@ export const viewRef = { yaw: Math.PI, pitch: 0.18, orbitYaw: 0, orbitPitch: 0.2
 
 export type CameraMode = 'follow' | 'first' | 'ots' | 'iso' | 'orbit';
 
+/** Quick camera presets offered in the in-game settings panel. */
+export type CameraPreset = 'third' | 'close' | 'wide' | 'first';
+
+export const CAMERA_PRESET_LABELS: Record<CameraPreset, string> = {
+  third: '3rd Person',
+  close: 'Close',
+  wide: 'Wide',
+  first: '1st Person',
+};
+
+/** Which section of the in-game settings panel is open (null = closed). */
+export type SettingsPanel = 'game' | 'camera' | null;
+
 /** Cycle order for the C key and the HUD pills. */
 export const CAMERA_ORDER: CameraMode[] = ['follow', 'first', 'ots', 'iso', 'orbit'];
 
@@ -80,6 +93,12 @@ export interface WorldUIState {
   /** Focus subject picker popover; locks movement while open. */
   focusPickerOpen: boolean;
   camera: CameraMode;
+  /** Quick preset picked from the camera settings popover. */
+  cameraPreset: CameraPreset;
+  /** Touch-look / drag-look sensitivity multiplier (0.4–2). */
+  lookSensitivity: number;
+  /** In-game settings panel: null when closed. */
+  settingsPanel: SettingsPanel;
   /** Minimap click-to-walk route (A* waypoints, consumed in order). */
   walkPath: { x: number; z: number }[] | null;
   /** True when WebGL is unavailable and the 2.5D fallback must render. */
@@ -131,6 +150,9 @@ export interface WorldUIState {
   standUp: () => void;
   setFocusPickerOpen: (v: boolean) => void;
   setCamera: (c: CameraMode) => void;
+  setCameraPreset: (p: CameraPreset) => void;
+  setLookSensitivity: (v: number) => void;
+  setSettingsPanel: (p: SettingsPanel) => void;
   cycleCamera: (dir?: 1 | -1) => void;
   /** V key: instant swap between first-person and the last external view. */
   quickToggleCamera: () => void;
@@ -164,6 +186,9 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   seatedSeatId: null,
   focusPickerOpen: false,
   camera: 'follow',
+  cameraPreset: 'third',
+  lookSensitivity: 1,
+  settingsPanel: null,
   walkPath: null,
   webglFailed: false,
   roomCode: null,
@@ -172,7 +197,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   shopOpen: false,
   hudHidden: false,
   touchActions: true,
-  shader: 'classic',
+  shader: 'realistic',
   buildMode: false,
   buildItem: null,
   movingDecorationId: null,
@@ -224,7 +249,18 @@ export const useWorldUI = create<WorldUIState>((set) => ({
     focusPickerOpen: s.focusPickerOpen === v ? s.focusPickerOpen : v,
     ...(v ? { openBuilding: null, buildMode: false, mapOpen: false, emoteOpen: false, walkPath: null } : {}),
   })),
-  setCamera: (c) => set({ camera: c }),
+  setCamera: (c) => set((s) => ({
+    camera: c,
+    cameraPreset: c === 'first' ? 'first' : c === 'ots' ? 'close' : s.cameraPreset === 'first' ? 'third' : s.cameraPreset,
+  })),
+  setCameraPreset: (preset) => set({
+    cameraPreset: preset,
+    camera: preset === 'first' ? 'first' : preset === 'close' ? 'ots' : 'follow',
+  }),
+  setLookSensitivity: (v) => set({
+    lookSensitivity: Number.isFinite(v) ? Math.min(2, Math.max(0.4, Math.round(v * 10) / 10)) : 1,
+  }),
+  setSettingsPanel: (panel) => set((s) => ({ settingsPanel: panel, ...(panel ? { openBuilding: null, mapOpen: false, emoteOpen: false } : {}) })),
   cycleCamera: (dir = 1) => set((s) => {
     const i = CAMERA_ORDER.indexOf(s.camera);
     const next = CAMERA_ORDER[(i + dir + CAMERA_ORDER.length) % CAMERA_ORDER.length];

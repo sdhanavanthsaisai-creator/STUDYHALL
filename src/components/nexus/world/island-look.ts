@@ -30,7 +30,7 @@ export interface SeasonPalette {
 
 export const SEASON_PALETTES: Record<SimSeason, SeasonPalette> = {
   spring: {
-    canopy: '#5aa348',
+    canopy: '#f2a2c4',
     ambient: { sky: '#d8ecff', ground: '#5a6a44' },
     sky: { day: '#8fc3ea', evening: '#d9896a', night: '#0b1322' },
     particles: { color: '#ffc4d8', size: 0.12, count: 220, fall: 1, drift: 1, opacity: 0.9, kind: 'petal' },

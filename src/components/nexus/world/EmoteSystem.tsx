@@ -14,6 +14,7 @@ import { haptics as hapticFeedback } from '@/lib/nexus/haptics';
 import { EMOTES, type AvatarEmoteId } from './CharacterRig';
 import { playerRef, useWorldUI } from './world-store';
 import { worldBurst } from './voxel-effects';
+import { useIsTouchDevice } from './useMobileLandscape';
 
 const RADIUS = 112; // px from the wheel centre (desktop)
 
@@ -26,6 +27,7 @@ export default function EmoteWheel() {
   const reduce3d = useNexus((s) => s.settings.reduce3d);
   const motion = useEffectiveMotion();
   const allowBurst = motion === 'full' && !reduce3d;
+  const isTouch = useIsTouchDevice();
   const [armed, setArmed] = useState<AvatarEmoteId | null>(null);
   const wheelRef = useRef<HTMLDivElement>(null);
   const lastPlay = useRef(0);
@@ -113,7 +115,11 @@ export default function EmoteWheel() {
           </button>
         </div>
         <p className="mb-2 px-1 text-[10px] text-muted-foreground">
-          Press <span className="kbd">1</span>–<span className="kbd">8</span> or tap a slice. <span className="kbd">Esc</span> closes.
+          {isTouch ? 'Tap a slice to play the emote.' : (
+            <>
+              Press <span className="kbd">1</span>–<span className="kbd">8</span> or click a slice. <span className="kbd">Esc</span> closes.
+            </>
+          )}
         </p>
         <div
           ref={wheelRef}

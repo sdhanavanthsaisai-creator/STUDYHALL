@@ -67,18 +67,18 @@ export default function SimStatus({ variant = 'card', collapsed = false, onToggl
         : 'glass rounded-2xl p-4'}
     >
       <div className="flex items-center justify-between gap-2">
-        <p className={`flex min-w-0 items-center gap-1.5 whitespace-nowrap font-semibold ${hud ? 'text-[10px]' : 'text-sm'}`}>
+        <p className={`flex min-w-0 flex-1 items-center gap-1.5 whitespace-nowrap font-semibold ${hud ? 'text-[10px]' : 'text-sm'}`}>
           <PhaseIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          {sim.clock.phaseLabel}
+          <span className="truncate">{sim.clock.phaseLabel}</span>
           {!collapsed && (
             <>
-              <span className="text-muted-foreground">·</span>
+              <span className="shrink-0 text-muted-foreground">·</span>
               <SeasonIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="text-muted-foreground">{sim.clock.seasonLabel}</span>
+              <span className="truncate text-muted-foreground">{sim.clock.seasonLabel}</span>
             </>
           )}
         </p>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1 justify-between">
           <span className="font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
             {sim.clock.clockLabel}
           </span>

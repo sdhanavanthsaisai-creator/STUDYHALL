@@ -18,6 +18,7 @@ import { useIsland, pomoRemainingMs } from '@/lib/nexus/island-store';
 import { useNexus } from '@/lib/nexus/store';
 import { pad2 } from '@/lib/nexus/utils';
 import { pickLanternLights, type WorldShaderPreset } from './shader-preset';
+import { worldDeviceProfile } from './device-profile';
 import type { WeatherDef } from '@/lib/nexus/weather-system';
 
 const GLOW_TYPES = new Set<VoxelTextureId>(['lantern', 'crystal', 'portal', 'gold', 'emerald', 'copper']);
@@ -619,6 +620,75 @@ export function ClockBillboard() {
         <meshLambertMaterial color="#2a2d33" />
       </mesh>
     </group>
+  );
+}
+
+// ─── Winter snow caps: crisp snow caps on every exposed top surface ──────────
+
+const SNOW_SKIP = new Set<VoxelTextureId>(['water', 'glass', 'portal']);
+
+/**
+ * Thin white snow slabs resting on top of every block that has open air above
+ * it: roofs, torii beams, lanterns, tree canopies and raised terrain. One
+ * instanced draw call; counts are capped per device so phones stay smooth.
+ */
+export function SnowCaps({ world, active, realistic = false }: {
+  world: WorldGeometry; active: boolean; realistic?: boolean;
+}) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const caps = useMemo(() => {
+    const out: { x: number; y: number; z: number }[] = [];
+    const occupied = new Set<number>();
+    const key = (x: number, y: number, z: number) => ((x + 128) * 512 + (y + 128)) * 512 + (z + 128);
+    world.byType.forEach((blocks) => {
+      for (const b of blocks) occupied.add(key(b.x, b.y, b.z));
+    });
+    world.byType.forEach((blocks, tex) => {
+      if (SNOW_SKIP.has(tex)) return;
+      for (const b of blocks) {
+        if (b.y < 3) continue;
+        if (occupied.has(key(b.x, b.y + 1, b.z))) continue; // covered by another block
+        // Low winter grass is already white through the seasonal texture.
+        if (tex === 'grass_top' || tex === 'grass_side') continue;
+        out.push({ x: b.x, y: b.y, z: b.z });
+      }
+    });
+    return out;
+  }, [world]);
+  const device = worldDeviceProfile();
+  const light = device.compact || device.touch;
+  const max = light ? 1400 : 3200;
+  const stride = Math.max(1, Math.ceil(caps.length / max));
+  const count = Math.max(1, Math.ceil(caps.length / stride));
+
+  useEffect(() => {
+    const mesh = ref.current;
+    if (!mesh || !active) return;
+    const m = new THREE.Matrix4();
+    let i = 0;
+    for (let c = 0; c < caps.length && i < count; c += stride) {
+      const s = caps[c]!;
+      m.makeScale(1, 0.14, 1);
+      m.setPosition(s.x + 0.5, s.y + 1.07, s.z + 0.5);
+      mesh.setMatrixAt(i, m);
+      i += 1;
+    }
+    mesh.count = i;
+    mesh.instanceMatrix.needsUpdate = true;
+  }, [caps, active, stride, count]);
+
+  if (!active || caps.length === 0) return null;
+  return (
+    <instancedMesh
+      key={count}
+      ref={ref}
+      args={[undefined, undefined, count]}
+      frustumCulled={false}
+      receiveShadow={realistic}
+    >
+      <boxGeometry args={[1, 1, 1]} />
+      <meshLambertMaterial color="#f4f9ff" />
+    </instancedMesh>
   );
 }
 

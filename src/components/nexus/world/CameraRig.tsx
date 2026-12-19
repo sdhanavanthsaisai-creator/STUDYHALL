@@ -44,6 +44,7 @@ function pushIn(world: WorldGeometry, tx: number, ty: number, tz: number, dx: nu
 export function CameraRig({ world }: { world: WorldGeometry }) {
   const { camera } = useThree();
   const mode = useWorldUI((s) => s.camera);
+  const cameraPreset = useWorldUI((s) => s.cameraPreset);
   const openBuilding = useWorldUI((s) => s.openBuilding);
   const buildMode = useWorldUI((s) => s.buildMode);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
@@ -275,7 +276,10 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
     } else {
       // ── Third-person follow: full 360° orbit, polar 10°–75° (15°–80° from
       //    vertical), wheel / pinch zoom 2.2–18 around the character. ──
-      const dist = followDist.current;
+      const presetDist = cameraPreset === 'wide' ? followDist.current + 4.2
+        : cameraPreset === 'close' ? Math.max(2.2, followDist.current - 2.4)
+        : followDist.current;
+      const dist = presetDist;
       const elev = THREE.MathUtils.clamp(viewRef.orbitPitch, 0.17, 1.32);
       const az = yaw + viewRef.orbitYaw;
       const dx = -Math.sin(az) * Math.cos(elev) * dist;

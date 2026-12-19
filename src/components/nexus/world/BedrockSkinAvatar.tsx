@@ -187,6 +187,8 @@ const POSE_TARGETS: Record<AvatarPose, JointTargets> = {
   idle:     { legL: 0, legR: 0, armLX: 0.06, armRX: 0.06, armLZ: 0.08, armRZ: -0.08, rootY: 0, lean: 0, headTilt: 0 },
   walking:  { legL: 0, legR: 0, armLX: 0, armRX: 0, armLZ: 0.06, armRZ: -0.06, rootY: 0, lean: 0.05, headTilt: 0 },
   studying: { legL: -1.42, legR: -1.3, armLX: -1.15, armRX: -1.05, armLZ: 0.18, armRZ: -0.18, rootY: -0.36, lean: 0.14, headTilt: 0.1 },
+  // Chair / cushion sit: hips and knees at ~90°, torso upright, hands on the lap.
+  seated:   { legL: -1.5, legR: -1.48, armLX: -0.62, armRX: -0.62, armLZ: 0.12, armRZ: -0.12, rootY: -0.44, lean: 0.05, headTilt: 0.03 },
   singing:  { legL: 0.1, legR: -0.1, armLX: -2.45, armRX: -2.45, armLZ: -0.55, armRZ: 0.55, rootY: 0, lean: -0.06, headTilt: 0 },
   jump:     { legL: -0.5, legR: -0.35, armLX: -0.5, armRX: -0.5, armLZ: -0.85, armRZ: 0.85, rootY: 0, lean: 0.08, headTilt: -0.1 },
 };
@@ -297,6 +299,14 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote
       wristRX = Math.sin(t * 9) * 0.3 * armAmp;
       wristRZ = Math.sin(t * 9 + 0.6) * 0.12 * armAmp;
       wristLX = Math.sin(t * 1.4) * 0.06 * armAmp;
+    }
+    if (currentPose === 'seated') {
+      elbowLX = -1.02 + Math.sin(t * 1.5) * 0.03 * armAmp;
+      elbowRX = -0.98 + Math.sin(t * 1.5 + 0.5) * 0.03 * armAmp;
+      wristLX = 0.08;
+      wristRX = 0.08;
+      headX = headX + Math.sin(t * 1.4 + 0.3) * 0.035 * armAmp;
+      headZ = Math.sin(t * 1.1) * 0.05 * armAmp;
     }
     if (currentPose === 'singing') {
       elbowLX = -0.35 - Math.abs(Math.sin(t * 3)) * 0.3 * armAmp;

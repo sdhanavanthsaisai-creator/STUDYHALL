@@ -338,13 +338,17 @@ function seasonalGrassSide(topColors: string[]): Draw {
 
 /** Season-specific overrides. Spring uses the base fresh-green / pink art. */
 const SEASON_DRAWERS: Record<VoxelSeason, Partial<Record<VoxelTextureId, Draw>>> = {
-  spring: {},
+  // Spring: a lush pink sakura biome — every leafy canopy is layered blossom.
+  spring: {
+    leaves: foliageDraw(['#f08db8', '#f7a9cd', '#e276a6', '#fbc4de'], 9),
+    sakura: foliageDraw(['#e97fae', '#f29cc3', '#d96a9c', '#f9bcd8', '#fde4ef'], 10, 2),
+  },
   summer: {
     grass_top: seasonalGrassTop(['#357a30', '#438c3a', '#2b6929', '#519a44']),
     grass_side: seasonalGrassSide(['#357a30', '#438c3a']),
     leaves: foliageDraw(['#226328', '#2f7a34', '#1b5322', '#3c8a41'], 8),
-    // Cherry trees turn lush green in summer.
-    sakura: foliageDraw(['#276b2f', '#357f38', '#1f5a27', '#418c42'], 9, 2),
+    // Cherry trees stay blossom-pink all summer — layered rose and soft white.
+    sakura: foliageDraw(['#ea86b4', '#f5a9cb', '#d975a1', '#fbc6de', '#fde8f1'], 9, 2),
   },
   autumn: {
     grass_top: seasonalGrassTop(['#9a9448', '#a8a052', '#87813c', '#b3aa5c']),

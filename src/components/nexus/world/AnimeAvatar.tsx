@@ -20,7 +20,7 @@ import { useNexus } from '@/lib/nexus/store';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { armMotionScale, companionAt, emoteAt, type CompanionMood } from './CharacterRig';
 
-export type AvatarPose = 'idle' | 'walking' | 'studying' | 'singing' | 'jump';
+export type AvatarPose = 'idle' | 'walking' | 'studying' | 'seated' | 'singing' | 'jump';
 
 export interface AnimeAvatarProps {
   config: AvatarConfig;
@@ -350,6 +350,8 @@ const POSE_TARGETS: Record<AvatarPose, JointTargets> = {
   idle:     { legL: 0, legR: 0, armLX: 0.08, armRX: 0.08, armLZ: 0.1, armRZ: -0.1, rootY: 0, lean: 0, headTilt: 0 },
   walking:  { legL: 0, legR: 0, armLX: 0, armRX: 0, armLZ: 0.08, armRZ: -0.08, rootY: 0, lean: 0.04, headTilt: 0 },
   studying: { legL: -1.42, legR: -1.3, armLX: -1.15, armRX: -1.05, armLZ: 0.18, armRZ: -0.18, rootY: -0.36, lean: 0.14, headTilt: 0.1 },
+  // Chair / cushion sit: hips and knees at ~90°, torso upright, hands resting on the lap.
+  seated:   { legL: -1.5, legR: -1.48, armLX: -0.62, armRX: -0.62, armLZ: 0.12, armRZ: -0.12, rootY: -0.44, lean: 0.05, headTilt: 0.03 },
   singing:  { legL: 0.1, legR: -0.1, armLX: -2.45, armRX: -2.45, armLZ: -0.55, armRZ: 0.55, rootY: 0, lean: -0.06, headTilt: 0 },
   jump:     { legL: -0.5, legR: -0.35, armLX: -0.5, armRX: -0.5, armLZ: -0.85, armRZ: 0.85, rootY: 0, lean: 0.08, headTilt: -0.1 },
 };
@@ -479,6 +481,15 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote, co
       fingerRX = 0.4 + Math.abs(Math.sin(t * 9)) * 0.35 * armAmp;
       wristLX = Math.sin(t * 1.4) * 0.06 * armAmp;
     }
+    if (currentPose === 'seated') {
+      // Relaxed lap rest with a slow breathing sway and a soft head turn.
+      elbowLX = -1.02 + Math.sin(t * 1.5) * 0.03 * armAmp;
+      elbowRX = -0.98 + Math.sin(t * 1.5 + 0.5) * 0.03 * armAmp;
+      wristLX = 0.08;
+      wristRX = 0.08;
+      headX = headX + Math.sin(t * 1.4 + 0.3) * 0.035 * armAmp;
+      headZ = Math.sin(t * 1.1) * 0.05 * armAmp;
+    }
     if (currentPose === 'singing') {
       // Rhythmic hand taps + open-palm sway.
       elbowLX = -0.35 - Math.abs(Math.sin(t * 3)) * 0.3 * armAmp;
@@ -560,10 +571,11 @@ export function AnimeAvatar({ config, pose = 'idle', poseRef, walkRef, emote, co
     if (fingerR.current) fingerR.current.rotation.x = -fingerRX;
     if (root.current) root.current.position.y = rootY;
     if (torso.current) {
-      // Idle breathing + walk lean + emote twist.
-      torso.current.rotation.x = lean + (currentPose === 'idle' && !em ? Math.sin(t * 2.1) * 0.012 * armAmp : 0);
+      // Idle / seated breathing + walk lean + emote twist.
+      const breathing = (currentPose === 'idle' || currentPose === 'seated') && !em;
+      torso.current.rotation.x = lean + (breathing ? Math.sin(t * 2.1) * (currentPose === 'seated' ? 0.018 : 0.012) * armAmp : 0);
       torso.current.rotation.y = twist;
-      torso.current.scale.y = currentPose === 'idle' && !em ? 1 + Math.sin(t * 2.1) * 0.015 * armAmp : 1;
+      torso.current.scale.y = breathing ? 1 + Math.sin(t * 2.1) * 0.015 * armAmp : 1;
     }
     if (head.current) {
       head.current.rotation.x = headX;

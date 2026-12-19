@@ -257,7 +257,7 @@ export function weatherParticleCount(preset: WeatherPreset, lightDevice: boolean
   const light = lightDevice;
   switch (preset) {
     case 'lofi_rain': return light ? 36 : 130;
-    case 'winter_snow': return light ? 36 : 120;
+    case 'winter_snow': return light ? 48 : 180;
     case 'sakura_breeze': return light ? 24 : 64;
     case 'starlit_night': return light ? 12 : 24;
     default: return 0;

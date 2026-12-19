@@ -17,6 +17,7 @@ import { inputBus } from './input-bus';
 import { playerRef, useWorldUI, viewRef } from './world-store';
 import { seatById } from './seat-layout';
 import { cameraRelativeMove, rigCameraYaw } from './movement';
+import { groundPuff } from './voxel-effects';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import type { AvatarPose } from './AnimeAvatar';
 import { CharacterAvatar } from './BedrockSkinAvatar';
@@ -34,9 +35,17 @@ const PLAYER_HALF = 0.3;
 const PLAYER_HEIGHT = 1.8;
 const STEP_UP = 1.05;
 const ROLL_SPEED = 10.5;
+const SPRINT_ROLL_SPEED = 12.6;
 const ROLL_MS = 420;
 const ROLL_COOLDOWN_MS = 600;
-const JUMP_BUFFER_MS = 150;
+const JUMP_BUFFER_MS = 120;
+const ROLL_BUFFER_MS = 120;
+const COYOTE_MS = 90;
+const ACCEL = 42;
+const DECEL = 34;
+const AIR_ACCEL = 22;
+/** Centre-of-mass height above the feet — the somersault pivots around this. */
+const COM_Y = 0.95;
 
 interface PlayerProps {
   world: WorldGeometry;
@@ -98,8 +107,15 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
   const resetTick = useWorldUI((s) => s.resetTick);
   const fastTravel = useWorldUI((s) => s.fastTravel);
   const groupRef = useRef<THREE.Group>(null);
+  const rollPivotRef = useRef<THREE.Group>(null);
+  const avatarWrapRef = useRef<THREE.Group>(null);
   const lightRigRef = useRef<THREE.Group>(null);
   const lastSeatRef = useRef<string | null>(null);
+  /** Horizontal velocity with smooth accel/decel; kept through jumps. */
+  const hv = useRef({ x: 0, z: 0 });
+  const lastGroundedAt = useRef(-Infinity);
+  const rollBufferAt = useRef(-Infinity);
+  const squash = useRef(1);
 
   const pos = useRef({ x: SPAWN.x, y: 6, z: SPAWN.z });
   const vel = useRef({ x: 0, y: 0, z: 0 });
@@ -285,7 +301,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       // Build Mode, interior overlays and the iso Sim map own the keyboard: no walking.
       const ui = useWorldUI.getState();
-      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen || ui.mapOpen || ui.focusPickerOpen) return;
+      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen || ui.mapOpen || ui.focusPickerOpen || ui.settingsPanel) return;
       const k = e.key.toLowerCase();
       if (k === ' ') {
         e.preventDefault();
@@ -318,7 +334,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     const ui = useWorldUI.getState();
     const walkPath = ui.walkPath;
     const seatedSeat = ui.seatedSeatId ? seatById(ui.seatedSeatId) : null;
-    const frozen = ui.openBuilding !== null || ui.buildMode || ui.mapOpen || ui.focusPickerOpen || seatedSeat !== null;
+    const frozen = ui.openBuilding !== null || ui.buildMode || ui.mapOpen || ui.focusPickerOpen || ui.settingsPanel !== null || seatedSeat !== null;
 
     // Seated on an interactive seat: hold the studying pose until the player stands.
     if (seatedSeat) {
@@ -345,12 +361,14 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
         p.y = seatedSeat.y;
         p.z = seatedSeat.z;
         v.x = 0; v.y = 0; v.z = 0;
+        hv.current.x = 0; hv.current.z = 0;
         grounded.current = true;
+        lastGroundedAt.current = nowMs;
         faceYaw.current = seatedSeat.yaw;
         playerRef.x = p.x; playerRef.y = p.y; playerRef.z = p.z; playerRef.yaw = seatedSeat.yaw;
         playerRef.moving = false; playerRef.vy = 0; playerRef.rolling = false;
         playerRef.seated = true; playerRef.seatId = seatedSeat.id;
-        poseRef.current = 'studying';
+        poseRef.current = 'seated';
         if (lastSeatRef.current !== seatedSeat.id) {
           lastSeatRef.current = seatedSeat.id;
           onSeatBroadcast?.(seatedSeat.id, true);
@@ -362,6 +380,9 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
           g.rotation.y = seatedSeat.yaw;
           g.rotation.x = 0;
         }
+        if (rollPivotRef.current) rollPivotRef.current.rotation.x = 0;
+        if (avatarWrapRef.current) avatarWrapRef.current.scale.set(1, 1, 1);
+        squash.current = 1;
         if (lightRigRef.current) lightRigRef.current.position.set(p.x, p.y, p.z);
         if (onMoveBroadcast && nowMs - lastBroadcast.current >= 100) {
           lastBroadcast.current = nowMs;
@@ -380,7 +401,9 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
         p.y = prevSeat.y;
         visualY.current = prevSeat.y;
         v.x = 0; v.y = 0; v.z = 0;
+        hv.current.x = 0; hv.current.z = 0;
         grounded.current = true;
+        lastGroundedAt.current = nowMs;
       }
       lastSeatRef.current = null;
       onSeatBroadcast?.(null, false);
@@ -418,14 +441,16 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
 
     // Look. In follow cam the drag orbits the camera 360° around the character
     // (character facing is independent); in first / shoulder cam it turns the
-    // view. Dragging up raises the camera.
+    // view. Dragging up raises the camera. Sensitivity comes from the camera
+    // settings popover (0.4–2.0).
     const followCam = ui.camera === 'follow' && !ui.buildMode && !ui.openBuilding;
+    const sens = ui.lookSensitivity || 1;
     if (followCam) {
-      viewRef.orbitYaw -= inputBus.lookDX * 0.0042;
-      viewRef.orbitPitch = THREE.MathUtils.clamp(viewRef.orbitPitch - inputBus.lookDY * 0.0034, 0.17, 1.32);
+      viewRef.orbitYaw -= inputBus.lookDX * 0.0042 * sens;
+      viewRef.orbitPitch = THREE.MathUtils.clamp(viewRef.orbitPitch - inputBus.lookDY * 0.0034 * sens, 0.17, 1.32);
     } else if (!ui.buildMode && !ui.openBuilding) {
-      yaw.current -= inputBus.lookDX * 0.0042;
-      pitch.current = THREE.MathUtils.clamp(pitch.current - inputBus.lookDY * 0.0034, -0.55, 1.15);
+      yaw.current -= inputBus.lookDX * 0.0042 * sens;
+      pitch.current = THREE.MathUtils.clamp(pitch.current - inputBus.lookDY * 0.0034 * sens, -0.55, 1.15);
     }
     inputBus.lookDX = 0;
     inputBus.lookDY = 0;
@@ -452,44 +477,74 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       dirZ = moved.z;
     }
 
-    // Action triggers: jump buffers briefly so a press just before landing
-    // still fires; roll dashes forward with a short cooldown.
+    // Action triggers: both jump and roll buffer for 120ms, so rapid taps —
+    // and a press just before landing or stepping off a ledge — still fire.
     if (inputBus.jump) {
       inputBus.jump = false;
       if (!frozen) jumpBufferAt.current = nowMs;
     }
     if (inputBus.roll) {
       inputBus.roll = false;
-      const r = roll.current;
-      if (!frozen && grounded.current && nowMs >= r.readyAt) {
-        let rx = dirX;
-        let rz = dirZ;
-        if (Math.hypot(rx, rz) < 0.05) {
-          // Standing still: roll where the avatar faces (model forward is +Z).
-          rx = Math.sin(faceYaw.current);
-          rz = Math.cos(faceYaw.current);
-        }
-        const rl = Math.hypot(rx, rz) || 1;
-        r.dirX = rx / rl;
-        r.dirZ = rz / rl;
-        r.startedAt = nowMs;
-        r.activeUntil = nowMs + ROLL_MS;
-        r.readyAt = nowMs + ROLL_MS + ROLL_COOLDOWN_MS;
-        playerRef.rolling = true;
-        playerRef.rollingSince = nowMs;
-        ui.clearEmote();
+      if (!frozen) rollBufferAt.current = nowMs;
+    }
+    const r = roll.current;
+    const withinCoyote = nowMs - lastGroundedAt.current <= COYOTE_MS;
+    if (nowMs >= r.readyAt && nowMs - rollBufferAt.current <= ROLL_BUFFER_MS
+      && (grounded.current || withinCoyote)) {
+      rollBufferAt.current = -Infinity;
+      let rx = dirX;
+      let rz = dirZ;
+      if (Math.hypot(rx, rz) < 0.05) {
+        // Standing still: roll where the avatar faces (model forward is +Z).
+        rx = Math.sin(faceYaw.current);
+        rz = Math.cos(faceYaw.current);
+      }
+      const rl = Math.hypot(rx, rz) || 1;
+      r.dirX = rx / rl;
+      r.dirZ = rz / rl;
+      r.startedAt = nowMs;
+      r.activeUntil = nowMs + ROLL_MS;
+      r.readyAt = nowMs + ROLL_MS + ROLL_COOLDOWN_MS;
+      playerRef.rolling = true;
+      playerRef.rollingSince = nowMs;
+      ui.clearEmote();
+      groundPuff(p.x, p.y + 0.12, p.z, 'dust');
+    }
+    const rolling = nowMs >= r.startedAt && nowMs < r.activeUntil;
+
+    // Horizontal velocity with smooth acceleration / deceleration. A roll
+    // carries sprint momentum into a faster forward burst; a sprint-jump keeps
+    // its full horizontal speed in the air because velocity is never reset.
+    const rollSpeed = inputBus.sprint ? SPRINT_ROLL_SPEED : ROLL_SPEED;
+    let wantVx = 0;
+    let wantVz = 0;
+    if (rolling) {
+      wantVx = r.dirX * rollSpeed;
+      wantVz = r.dirZ * rollSpeed;
+    } else {
+      const dl = Math.hypot(dirX, dirZ);
+      if (dl > 0.01) {
+        // Analog joystick magnitude scales the target speed (walk → sprint).
+        const speed = baseSpeed * Math.min(1, dl);
+        wantVx = (dirX / dl) * speed;
+        wantVz = (dirZ / dl) * speed;
       }
     }
-    const rolling = nowMs >= roll.current.startedAt && nowMs < roll.current.activeUntil;
-    const speed = rolling ? ROLL_SPEED : baseSpeed;
-    if (rolling) {
-      dirX = roll.current.dirX;
-      dirZ = roll.current.dirZ;
+    const hvRef = hv.current;
+    const pushing = Math.hypot(wantVx, wantVz) > 0.01;
+    const rate = rolling ? 400 : grounded.current ? (pushing ? ACCEL : DECEL) : AIR_ACCEL;
+    const blend = Math.min(1, rate * dt);
+    hvRef.x += (wantVx - hvRef.x) * blend;
+    hvRef.z += (wantVz - hvRef.z) * blend;
+    if (!pushing && Math.hypot(hvRef.x, hvRef.z) < 0.02) {
+      hvRef.x = 0;
+      hvRef.z = 0;
     }
 
-    // Horizontal, axis by axis, with 1-block step-up. `walled` records that
-    // the wanted move was fully blocked (auto-walk then hops instead of
-    // grinding) — a plain flag keeps the compiler's memoization happy.
+    // Horizontal, axis by axis, with 1-block step-up. Blocking one axis leaves
+    // the other free, so the character slides smoothly along walls, pillars,
+    // torii gates and furniture instead of snagging. `walled` records that the
+    // wanted move was fully blocked (auto-walk then hops instead of grinding).
     let walled = false;
     const tryAxis = (axis: 'x' | 'z', delta: number) => {
       if (delta === 0) return;
@@ -508,11 +563,12 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
         }
       }
       walled = true; // blocked — slide along the other axis only
+      hvRef[axis] = 0; // stop pushing into the wall so sliding stays smooth
     };
     const beforeX = p.x;
     const beforeZ = p.z;
-    tryAxis('x', dirX * speed * dt);
-    tryAxis('z', dirZ * speed * dt);
+    tryAxis('x', hvRef.x * dt);
+    tryAxis('z', hvRef.z * dt);
     // A roll that hits a wall stops at the wall instead of clipping or sliding
     // through it (tryAxis already blocks the collision axes).
     if (rolling && Math.hypot(p.x - beforeX, p.z - beforeZ) < 0.005) {
@@ -526,18 +582,19 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       inputBus.jump = true;
     }
 
-    // Jump with a short input buffer (swipe / tap just before landing works).
-    if (inputBus.jump) {
-      inputBus.jump = false;
-      if (!frozen && grounded.current) {
-        v.y = JUMP_V;
-        grounded.current = false;
+    // Jump: 120ms buffer + 90ms coyote time. Jumping out of a roll cancels the
+    // somersault cleanly; horizontal sprint velocity is preserved in the air.
+    if (nowMs - jumpBufferAt.current <= JUMP_BUFFER_MS && (grounded.current || withinCoyote)) {
+      jumpBufferAt.current = -Infinity;
+      if (rolling) {
+        r.activeUntil = nowMs;
+        playerRef.rolling = false;
       }
-    }
-    if (grounded.current && nowMs - jumpBufferAt.current <= JUMP_BUFFER_MS) {
       v.y = JUMP_V;
       grounded.current = false;
-      jumpBufferAt.current = -Infinity;
+      lastGroundedAt.current = -Infinity;
+      squash.current = 1.16; // takeoff stretch
+      groundPuff(p.x, p.y + 0.12, p.z, 'dust');
     }
 
     // Gravity + vertical collision.
@@ -547,10 +604,18 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     if (v.y <= 0) {
       const support = supportBelow(world, p.x, p.z, prevY + 0.02, p.y);
       if (support !== null && p.y <= support) {
+        const fallSpeed = v.y;
         p.y = support;
         v.y = 0;
+        if (!grounded.current && fallSpeed < -4) {
+          // Landing squash + tiny dust puff on firm landings.
+          squash.current = Math.max(0.74, 1 + fallSpeed * 0.024);
+          groundPuff(p.x, p.y + 0.12, p.z, 'dust');
+        }
         grounded.current = true;
+        lastGroundedAt.current = nowMs;
       } else {
+        if (grounded.current) lastGroundedAt.current = nowMs; // coyote window starts now
         grounded.current = false;
       }
     } else if (aabbBlocked(world, p.x, p.y, p.z)) {
@@ -621,8 +686,11 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     }
 
     // Drive the avatar group directly (no React re-render at 60fps).
-    // The roll adds a forward somersault; it is skipped when motion is calmed
-    // or 3D motion is reduced.
+    // The roll is a tucked 360° forward somersault around the centre of mass
+    // (the pivot sits at COM_Y), not around the feet; it is skipped when
+    // motion is calmed or 3D motion is reduced. Landing / takeoff squash lives
+    // on the inner wrapper so shadows and lighting stay untouched.
+    squash.current += (1 - squash.current) * Math.min(1, dt * 14);
     const g = groupRef.current;
     if (g) {
       const rollProgress = rollingNow
@@ -631,7 +699,14 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       g.position.set(p.x, visualY.current ?? p.y, p.z);
       g.rotation.order = 'YXZ';
       g.rotation.y = followCam ? faceYaw.current : yaw.current;
-      g.rotation.x = allowRollTilt && rollingNow ? rollProgress * Math.PI * 2 : 0;
+      g.rotation.x = 0;
+      if (rollPivotRef.current) {
+        rollPivotRef.current.rotation.x = allowRollTilt && rollingNow ? rollProgress * Math.PI * 2 : 0;
+      }
+      if (avatarWrapRef.current) {
+        const sq = squash.current;
+        avatarWrapRef.current.scale.set(1 + (1 - sq) * 0.45, sq, 1 + (1 - sq) * 0.45);
+      }
     }
     if (lightRigRef.current) lightRigRef.current.position.set(p.x, visualY.current ?? p.y, p.z);
 
@@ -645,14 +720,19 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
   return (
     <>
       <group ref={groupRef} position={[SPAWN.x, 6, SPAWN.z]} onPointerDown={beginLongPress}>
-        {cameraMode !== 'first' && (
-          <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} castShadow={realistic} />
-        )}
         {/* simple blob shadow keeps the avatar grounded visually (real shadows replace it) */}
         <mesh position={[0, 0.03, 0]} rotation-x={-Math.PI / 2} visible={!realistic}>
           <planeGeometry args={[0.72, 0.72]} />
           <meshBasicMaterial color="#000000" transparent opacity={0.28} depthWrite={false} />
         </mesh>
+        {/* Centre-of-mass pivot: the roll somersault spins here. */}
+        <group ref={rollPivotRef} position={[0, COM_Y, 0]}>
+          <group ref={avatarWrapRef} position={[0, -COM_Y, 0]}>
+            {cameraMode !== 'first' && (
+              <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} castShadow={realistic} />
+            )}
+          </group>
+        </group>
       </group>
       {/* Dedicated character lighting: warm key from the camera side + cool rim
           from the front so hair, shoulders and outfit trim read in dark scenes. */}

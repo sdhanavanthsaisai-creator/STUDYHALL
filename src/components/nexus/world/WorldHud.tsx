@@ -13,7 +13,7 @@ import {
   Camera, Coins, Eye, Focus, Gamepad2, Hammer, LoaderCircle, LogOut, Music2, Orbit,
   Pause, Play, Send, Shirt, SkipForward, Square, Users, Video, X, Copy, Check, Sparkles,
   Smile, RotateCcw, LocateFixed, Map as MapIcon, ChevronDown,
-  ArrowUp, Wind, Armchair, EyeOff, Image as ImageIcon,
+  ArrowUp, Wind, Armchair, EyeOff, Image as ImageIcon, Settings, SlidersHorizontal,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,7 +31,11 @@ import {
 } from '@/lib/nexus/world-multiplayer';
 import type { BuildingId } from '@/lib/nexus/campus-evolution';
 import { BUILDINGS, PLAZA_HALF, ROADS, SAKURA_GARDEN, SKY_BRIDGE, SPIRIT_TREE, AMPHITHEATER, WORLD_HALF } from './world-layout';
-import { interactBuilding, playerRef, useWorldUI, CAMERA_ORDER, CAMERA_LABELS, type CameraMode } from './world-store';
+import {
+  interactBuilding, playerRef, useWorldUI, CAMERA_ORDER, CAMERA_LABELS, CAMERA_PRESET_LABELS,
+  type CameraMode, type CameraPreset,
+} from './world-store';
+import { WEATHER_PRESETS, WEATHER_PRESET_ORDER, type WeatherPreset } from '@/lib/nexus/weather-system';
 import { inputBus } from './input-bus';
 import { useCampusState } from './use-campus';
 import SimStatus from './SimStatus';
@@ -759,11 +763,15 @@ function DynamicThumbstick() {
         ref={hintRef}
         data-testid="joystick-hint"
         aria-hidden="true"
-        style={{ opacity: active ? 0 : 1 }}
-        className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.1rem)] left-[calc(env(safe-area-inset-left,0px)+1.1rem)] grid h-20 w-20 place-items-center rounded-full border border-dashed border-foreground/25 bg-foreground/[0.06] text-[9px] font-bold uppercase tracking-widest text-foreground/60 backdrop-blur-sm transition-opacity duration-200"
+        style={{
+          opacity: active ? 0 : 1,
+          background: 'rgba(15, 18, 26, 0.65)',
+          border: '1.5px solid rgba(255, 224, 170, 0.8)',
+        }}
+        className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1.1rem)] left-[calc(env(safe-area-inset-left,0px)+1.1rem)] grid h-20 w-20 place-items-center rounded-full text-[10px] font-black uppercase tracking-widest text-white shadow-xl backdrop-blur-md transition-opacity duration-200"
       >
         <span className="flex flex-col items-center gap-1">
-          <span className="h-4 w-4 rounded-full border border-foreground/40" />
+          <span className="h-4 w-4 rounded-full bg-white/80" />
           Move
         </span>
       </div>
@@ -774,9 +782,11 @@ function DynamicThumbstick() {
         ref={baseRef}
         data-testid="move-thumbstick"
         aria-hidden="true"
-        className={`pointer-events-none fixed grid h-32 w-32 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border shadow-2xl backdrop-blur-xl transition-[opacity,transform] duration-200 ${active ? 'scale-100' : 'scale-90'} ${sprinting ? 'border-amber-300/70 bg-amber-300/10' : 'border-foreground/20 bg-foreground/[0.08]'}`}
+        className={`pointer-events-none fixed grid h-32 w-32 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full shadow-2xl backdrop-blur-md transition-[opacity,transform] duration-200 ${active ? 'scale-100' : 'scale-90'}`}
         style={{
           opacity: active ? 1 : 0,
+          background: sprinting ? 'rgba(40, 30, 12, 0.72)' : 'rgba(15, 18, 26, 0.65)',
+          border: `1.5px solid ${sprinting ? '#ffd166' : 'rgba(255, 224, 170, 0.8)'}`,
           ...(originPt
             ? { left: originPt.x, top: originPt.y }
             : {
@@ -785,17 +795,15 @@ function DynamicThumbstick() {
             }),
         }}
       >
-        <span className={`pointer-events-none absolute inset-3 rounded-full border ${sprinting ? 'border-amber-300/50' : 'border-foreground/12'}`} />
-        <span className={`pointer-events-none absolute inset-[38%] rounded-full border ${sprinting ? 'border-amber-300/60' : 'border-foreground/20'}`} />
-        {sprinting && (
-          <span className="pointer-events-none absolute -top-5 rounded-full bg-amber-400/90 px-2 py-0.5 text-[8px] font-black uppercase tracking-wider text-black">
-            Sprint
-          </span>
-        )}
+        <span className={`pointer-events-none absolute inset-3 rounded-full border ${sprinting ? 'border-amber-300/80' : 'border-white/25'}`} />
+        <span className={`pointer-events-none absolute inset-[38%] rounded-full border ${sprinting ? 'border-amber-300/80' : 'border-white/30'}`} />
+        <span className={`pointer-events-none absolute -top-5 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${sprinting ? 'bg-amber-300 text-black' : 'bg-black/70 text-white'}`}>
+          {sprinting ? 'Sprint' : 'Move'}
+        </span>
         <div
           ref={knobRef}
           data-testid="thumbstick-knob"
-          className={`relative h-12 w-12 rounded-full shadow-lg transition-[transform,background-color] duration-75 ${sprinting ? 'bg-amber-300' : 'bg-foreground/90'}`}
+          className={`relative h-12 w-12 rounded-full shadow-lg ring-2 transition-[transform,background-color] duration-75 ${sprinting ? 'bg-amber-300 ring-amber-100/70' : 'bg-white ring-white/60'}`}
         />
       </div>
     </div>
@@ -832,7 +840,7 @@ function TouchArc({
         : 'Interact';
   const contextEnabled = Boolean(seatedSeat || nearSeat || nearMeta);
 
-  const useContextAction = () => {
+  const runContextAction = () => {
     const world = useWorldUI.getState();
     if (seatedSeat) {
       world.standUp();
@@ -869,7 +877,7 @@ function TouchArc({
         data-testid="touch-action-build"
         aria-label="Toggle Sanctuary Build Mode"
         aria-pressed={buildMode}
-        onClick={() => { setBuildMode(!buildMode); haptics.tap(); clickTone('wood'); }}
+        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture */ } setBuildMode(!buildMode); haptics.tap(); clickTone('wood'); }}
         className={`${arcBtn} bottom-[98px] right-[82px] h-[52px] w-[52px] ${buildMode ? 'border-emerald-400/60 bg-emerald-400/15 text-emerald-500' : 'text-foreground'}`}
       >
         <Hammer className="h-4 w-4" aria-hidden="true" />
@@ -881,7 +889,7 @@ function TouchArc({
         type="button"
         data-testid="touch-action-emotes"
         aria-label="Open the emote wheel"
-        onClick={() => { setEmoteOpen(true); haptics.emote(); clickTone('wood'); }}
+        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture */ } setEmoteOpen(true); haptics.emote(); clickTone('wood'); }}
         className={`${arcBtn} bottom-[76px] right-[14px] h-[52px] w-[52px] text-foreground`}
       >
         <Smile className="h-4 w-4" aria-hidden="true" />
@@ -894,7 +902,7 @@ function TouchArc({
         data-testid={contextTestId}
         aria-label={contextAria}
         disabled={!contextEnabled}
-        onClick={useContextAction}
+        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture */ } runContextAction(); }}
         className={`${arcBtn} bottom-[42px] right-[138px] h-[52px] w-[52px] ${contextEnabled ? 'text-foreground' : 'text-muted-foreground'}`}
       >
         <Armchair className="h-4 w-4" aria-hidden="true" />
@@ -906,7 +914,7 @@ function TouchArc({
         type="button"
         data-testid="touch-action-roll"
         aria-label="Roll or dash"
-        onClick={() => { inputBus.roll = true; haptics.roll(); clickTone('wood'); }}
+        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture */ } inputBus.roll = true; haptics.roll(); clickTone('wood'); }}
         className={`${arcBtn} bottom-[6px] right-[72px] h-[52px] w-[52px] text-foreground`}
       >
         <Wind className="h-4 w-4" aria-hidden="true" />
@@ -918,12 +926,227 @@ function TouchArc({
         type="button"
         data-testid="touch-action-jump"
         aria-label="Jump"
-        onClick={() => { inputBus.jump = true; haptics.jump(); clickTone('wood'); }}
+        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture */ } inputBus.jump = true; haptics.jump(); clickTone('wood'); }}
         className={`${arcBtn} bottom-0 right-0 h-16 w-16 border-foreground/25 bg-foreground/15 text-foreground`}
       >
         <ArrowUp className="h-5 w-5" aria-hidden="true" />
         <span className="text-[9px] font-black uppercase tracking-wide">Jump</span>
       </button>
+    </div>
+  );
+}
+
+// ─── In-game settings panel (shader, weather, camera, controls, graphics) ────
+
+function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-foreground/[0.05] p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="text-xs font-semibold">{label}</p>
+        {hint && <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+const CHIP_ON = 'bg-foreground text-background';
+const CHIP_OFF = 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground';
+
+function GameSettingsPanel() {
+  const panel = useWorldUI((s) => s.settingsPanel);
+  const setSettingsPanel = useWorldUI((s) => s.setSettingsPanel);
+  const shaderMode = useWorldUI((s) => s.shader);
+  const setShader = useWorldUI((s) => s.setShader);
+  const cameraPreset = useWorldUI((s) => s.cameraPreset);
+  const setCameraPreset = useWorldUI((s) => s.setCameraPreset);
+  const sensitivity = useWorldUI((s) => s.lookSensitivity);
+  const setSensitivity = useWorldUI((s) => s.setLookSensitivity);
+  const resetView = useWorldUI((s) => s.resetView);
+  const weatherMode = useNexus((s) => s.settings.weatherMode);
+  const customWeather = useNexus((s) => s.settings.customWeather);
+  const hapticsOn = useNexus((s) => s.settings.haptics);
+  const pressSounds = useNexus((s) => s.settings.pressSounds);
+  const reduce3d = useNexus((s) => s.settings.reduce3d);
+  const setSetting = useNexus((s) => s.setSetting);
+
+  useEffect(() => {
+    if (!panel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setSettingsPanel(null);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [panel, setSettingsPanel]);
+
+  if (!panel) return null;
+
+  const chip = 'min-h-11 rounded-full px-3 text-[11px] font-semibold transition-colors sm:min-h-9';
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-black/45 p-2 backdrop-blur-sm sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Game settings"
+      onPointerDown={(e) => { if (e.target === e.currentTarget) setSettingsPanel(null); }}
+    >
+      <div
+        data-testid="game-settings-panel"
+        className="glass-strong slim-scroll max-h-[92dvh] w-full max-w-md space-y-3 overflow-y-auto overscroll-contain rounded-3xl border border-foreground/15 p-3 shadow-2xl sm:p-4"
+        style={{
+          paddingTop: 'calc(env(safe-area-inset-top, 0px) + 0.75rem)',
+          paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 0.75rem)',
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <Settings className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+          <h2 className="flex-1 text-sm font-black tracking-tight">Game Settings</h2>
+          <button
+            type="button"
+            data-testid="game-settings-close"
+            onClick={() => { setSettingsPanel(null); clickTone('wood'); }}
+            aria-label="Close game settings"
+            className="grid h-11 w-11 place-items-center rounded-full border border-foreground/15 text-foreground"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Camera */}
+        <SettingRow label="Camera" hint="Quick framing presets. Drag the scene to look around.">
+          <div className="glass-chip flex flex-wrap gap-1 rounded-2xl p-1">
+            {(Object.keys(CAMERA_PRESET_LABELS) as CameraPreset[]).map((p) => (
+              <button
+                key={p}
+                type="button"
+                data-testid={`camera-preset-${p}`}
+                aria-pressed={cameraPreset === p}
+                onClick={() => { setCameraPreset(p); clickTone('wood'); }}
+                className={`${chip} ${cameraPreset === p ? CHIP_ON : CHIP_OFF}`}
+              >
+                {CAMERA_PRESET_LABELS[p]}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
+        <SettingRow label="Look sensitivity" hint={`${sensitivity.toFixed(1)}× — drag and swipe response.`}>
+          <input
+            type="range"
+            min={0.4}
+            max={2}
+            step={0.1}
+            value={sensitivity}
+            data-testid="camera-sensitivity"
+            aria-label="Look sensitivity"
+            onChange={(e) => setSensitivity(Number(e.target.value))}
+            className="h-11 w-40 accent-foreground"
+          />
+          <button
+            type="button"
+            data-testid="camera-reset-view"
+            onClick={() => { resetView(); clickTone('wood'); }}
+            className={`${chip} border border-foreground/15`}
+          >
+            <RotateCcw className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" /> Reset View
+          </button>
+        </SettingRow>
+
+        {/* Shader */}
+        <SettingRow label="Shader" hint="Realistic adds soft shadows, ACES tone mapping and richer light.">
+          <div className="glass-chip flex gap-1 rounded-full p-1">
+            {(['classic', 'realistic'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                data-testid={`settings-shader-${m}`}
+                aria-pressed={shaderMode === m}
+                onClick={() => { setShader(m); clickTone('wood'); }}
+                className={`${chip} capitalize ${shaderMode === m ? CHIP_ON : CHIP_OFF}`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        </SettingRow>
+
+        {/* Weather */}
+        <SettingRow label="Weather" hint="Auto follows the clock and your focus timer.">
+          <div className="glass-chip flex gap-1 rounded-full p-1">
+            {(['auto', 'custom'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                data-testid={`settings-weather-${m}`}
+                aria-pressed={weatherMode === m}
+                onClick={() => { setSetting({ weatherMode: m }); clickTone('wood'); }}
+                className={`${chip} capitalize ${weatherMode === m ? CHIP_ON : CHIP_OFF}`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          <div className="flex w-full flex-wrap gap-1.5">
+            {WEATHER_PRESET_ORDER.map((p: WeatherPreset) => {
+              const on = weatherMode === 'custom' && customWeather === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  data-testid={`settings-weather-${p}`}
+                  aria-pressed={on}
+                  onClick={() => {
+                    setSetting({ weatherMode: 'custom', customWeather: p });
+                    clickTone('wood');
+                  }}
+                  className={`min-h-11 rounded-full px-3 text-[11px] font-medium transition-colors sm:min-h-8 ${on ? CHIP_ON : CHIP_OFF}`}
+                >
+                  {WEATHER_PRESETS[p].label}
+                </button>
+              );
+            })}
+          </div>
+        </SettingRow>
+
+        {/* Controls & graphics */}
+        <SettingRow label="Controls" hint="Haptic feedback and UI sounds on press.">
+          <button
+            type="button"
+            data-testid="settings-haptics"
+            aria-pressed={hapticsOn}
+            onClick={() => { setSetting({ haptics: !hapticsOn }); clickTone('wood'); }}
+            className={`${chip} ${hapticsOn ? CHIP_ON : CHIP_OFF}`}
+          >
+            Haptics {hapticsOn ? 'On' : 'Off'}
+          </button>
+          <button
+            type="button"
+            data-testid="settings-sounds"
+            aria-pressed={pressSounds}
+            onClick={() => { setSetting({ pressSounds: !pressSounds }); clickTone('wood'); }}
+            className={`${chip} ${pressSounds ? CHIP_ON : CHIP_OFF}`}
+          >
+            Sounds {pressSounds ? 'On' : 'Off'}
+          </button>
+        </SettingRow>
+        <SettingRow label="Graphics" hint="Lite graphics turns off heavy 3D effects on slow phones.">
+          <button
+            type="button"
+            data-testid="settings-graphics"
+            aria-pressed={reduce3d}
+            onClick={() => { setSetting({ reduce3d: !reduce3d }); clickTone('wood'); }}
+            className={`${chip} ${reduce3d ? CHIP_ON : CHIP_OFF}`}
+          >
+            {reduce3d ? 'Lite' : 'Full'}
+          </button>
+        </SettingRow>
+        <p className="px-1 text-[10px] leading-snug text-muted-foreground">
+          Resolution adapts to your device automatically (1.0×–1.5× on phones).
+        </p>
+      </div>
     </div>
   );
 }
@@ -1012,6 +1235,7 @@ export default function WorldHud({
       const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       const world = useWorldUI.getState();
+      if (world.settingsPanel) return; // settings panel handles its own Esc
       if (world.focusPickerOpen) return; // subject picker owns Esc and locks movement
       if (world.openBuilding) return; // full input isolation in the interior
       const k = e.key.toLowerCase();
@@ -1194,7 +1418,7 @@ export default function WorldHud({
 
       {!photoMode && (<>
       {/* Top-left: avatar + prompt + streak + coins */}
-      <div className="pointer-events-none fixed left-[calc(env(safe-area-inset-left,0px)+0.75rem)] top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex items-start gap-2 md:left-3 md:top-3">
+      <div className={`pointer-events-none fixed left-[calc(env(safe-area-inset-left,0px)+0.75rem)] z-30 flex items-start gap-2 md:left-3 ${isTouch ? 'top-[calc(env(safe-area-inset-top,0px)+0.25rem)]' : 'top-[calc(env(safe-area-inset-top,0px)+0.75rem)] md:top-3'}`}>
         <div className="flex flex-col gap-2">
         <div className="glass-strong pointer-events-auto flex items-center gap-2 rounded-2xl border border-foreground/12 px-2.5 py-1.5">
           <span className="grid h-7 w-7 place-items-center rounded-lg bg-foreground text-[11px] font-black text-background">
@@ -1227,7 +1451,9 @@ export default function WorldHud({
         </div>
       </div>
 
-      {/* Proximity prompts: building enter, seat sit, or seated study state */}
+      {/* Proximity prompts: building enter, seat sit, or seated study state.
+          Touch devices get a tappable ≥44px button and never see key badges;
+          desktop keeps the [E] / [Space] keyboard hints. */}
       <AnimatePresence>
         {nearMeta && !overlayFrozen && !nearSeatId && !seatedSeatId && (
           <motion.div
@@ -1235,12 +1461,23 @@ export default function WorldHud({
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-full border border-foreground/12 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
+            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-2xl border border-foreground/12 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
           >
             <p className="text-xs font-semibold">{nearMeta.prompt}</p>
-            <p className="text-[10px] text-muted-foreground">
-              <span className="kbd">E</span> enter · {campus.buildings[nearMeta.id].blurb}
-            </p>
+            {isTouch ? (
+              <button
+                type="button"
+                data-testid="prompt-enter-btn"
+                onClick={() => { interact(); }}
+                className="pointer-events-auto mt-1 inline-flex h-11 min-w-[8.5rem] items-center justify-center rounded-full bg-foreground px-4 text-xs font-bold text-background"
+              >
+                {/^enter/i.test(nearMeta.prompt) ? nearMeta.prompt : `Enter ${nearMeta.prompt}`}
+              </button>
+            ) : (
+              <p className="text-[10px] text-muted-foreground">
+                <span className="kbd">E</span> enter · {campus.buildings[nearMeta.id].blurb}
+              </p>
+            )}
           </motion.div>
         )}
         {nearSeat && !overlayFrozen && !seatedSeatId && (
@@ -1250,12 +1487,23 @@ export default function WorldHud({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             data-testid="seat-prompt"
-            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-full border border-foreground/12 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
+            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-2xl border border-foreground/12 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
           >
             <p className="text-xs font-semibold">Sit at {nearSeat.label}</p>
-            <p className="text-[10px] text-muted-foreground">
-              <span className="kbd">E</span> sit · study facing the desk
-            </p>
+            {isTouch ? (
+              <button
+                type="button"
+                data-testid="prompt-sit-btn"
+                onClick={() => { interact(); }}
+                className="pointer-events-auto mt-1 inline-flex h-11 min-w-[8.5rem] items-center justify-center rounded-full bg-foreground px-4 text-xs font-bold text-background"
+              >
+                Sit
+              </button>
+            ) : (
+              <p className="text-[10px] text-muted-foreground">
+                <span className="kbd">E</span> sit · study facing the desk
+              </p>
+            )}
           </motion.div>
         )}
         {seatedSeat && !overlayFrozen && (
@@ -1265,18 +1513,33 @@ export default function WorldHud({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             data-testid="seated-prompt"
-            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-full border border-emerald-400/30 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
+            className="glass-strong pointer-events-none fixed left-1/2 top-[4.6rem] z-30 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-2xl border border-emerald-400/30 px-3.5 py-1.5 text-center max-lg:top-[calc(env(safe-area-inset-top,0px)+9.8rem)]"
           >
             <p className="text-xs font-semibold">Studying at {seatedSeat.label}</p>
-            <p className="text-[10px] text-muted-foreground">
-              <span className="kbd">E</span> / <span className="kbd">Space</span> / move to stand up
-            </p>
+            {isTouch ? (
+              <button
+                type="button"
+                data-testid="prompt-stand-btn"
+                onClick={() => {
+                  useWorldUI.getState().standUp();
+                  haptics.stand();
+                  clickTone('wood');
+                }}
+                className="pointer-events-auto mt-1 inline-flex h-11 min-w-[8.5rem] items-center justify-center rounded-full bg-foreground px-4 text-xs font-bold text-background"
+              >
+                Stand Up
+              </button>
+            ) : (
+              <p className="text-[10px] text-muted-foreground">
+                <span className="kbd">E</span> / <span className="kbd">Space</span> / move to stand up
+              </p>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Top-center: dedicated timer badge + primary world action bar */}
-      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex -translate-x-1/2 flex-col items-center lg:top-3 max-lg:top-[calc(env(safe-area-inset-top,0px)+5.7rem)]">
+      <div className={`pointer-events-none fixed left-1/2 z-30 flex -translate-x-1/2 flex-col items-center ${isTouch ? 'top-[calc(env(safe-area-inset-top,0px)+0.25rem)]' : 'top-[calc(env(safe-area-inset-top,0px)+0.75rem)] lg:top-3 max-lg:top-[calc(env(safe-area-inset-top,0px)+5.7rem)]'}`}>
         <div className="flex items-center gap-1.5 whitespace-nowrap sm:gap-2">
           <button
             onClick={() => { setTowerOpen((v) => !v); clickTone('wood'); }}
@@ -1375,8 +1638,28 @@ export default function WorldHud({
       </div>
 
       {/* Top-right: clean utility + map cluster */}
-      <div className="pointer-events-none fixed right-[calc(env(safe-area-inset-right,0px)+0.75rem)] top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 flex flex-col items-end gap-2.5 md:right-3 md:top-3">
+      <div className={`pointer-events-none fixed right-[calc(env(safe-area-inset-right,0px)+0.75rem)] z-30 flex flex-col items-end gap-2.5 md:right-3 ${isTouch ? 'top-[calc(env(safe-area-inset-top,0px)+0.25rem)]' : 'top-[calc(env(safe-area-inset-top,0px)+0.75rem)] md:top-3'}`}>
         <div className="pointer-events-auto flex items-start gap-2.5">
+          <button
+            type="button"
+            data-testid="hud-settings"
+            onClick={() => { useWorldUI.getState().setSettingsPanel('game'); haptics.tap(); clickTone('wood'); }}
+            className="glass-strong grid h-11 w-11 shrink-0 place-items-center rounded-full border border-foreground/15 text-foreground transition-colors hover:bg-foreground/10"
+            aria-label="Open in-game settings"
+            title="Game Settings"
+          >
+            <Settings className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            data-testid="hud-camera-settings"
+            onClick={() => { useWorldUI.getState().setSettingsPanel('camera'); haptics.tap(); clickTone('wood'); }}
+            className="glass-strong grid h-11 w-11 shrink-0 place-items-center rounded-full border border-foreground/15 text-foreground transition-colors hover:bg-foreground/10"
+            aria-label="Open camera settings"
+            title="Camera Settings"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+          </button>
           <button
             type="button"
             data-testid="shader-toggle"
@@ -1551,6 +1834,7 @@ export default function WorldHud({
       {focusPickerOpen && (
         <FocusSubjectPopover onClose={() => setFocusPickerOpen(false)} onStarted={startFocusFor} />
       )}
+      <GameSettingsPanel />
       <EmoteWheel />
       <ModuleOverlay />
       <HangoutDrawer multiplayer={multiplayer} />

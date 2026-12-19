@@ -18,7 +18,7 @@ import { useIsland } from '@/lib/nexus/island-store';
 import { clickTone } from '@/lib/nexus/feedback';
 import { economyFlags } from '@/lib/nexus/wardrobe-catalog';
 import { findPath, generateWorld, setActiveWorld, type WorldGeometry, type WorldLayoutOptions } from './voxel-world';
-import { AnalyticsHologram, CampusLights, CampusSky, ClockBillboard, ShrinePlaques, SpiritTree, Water, WorldBlocks } from './voxel-scene';
+import { AnalyticsHologram, CampusLights, CampusSky, ClockBillboard, ShrinePlaques, SnowCaps, SpiritTree, Water, WorldBlocks } from './voxel-scene';
 import { FireworksAndBursts, Fireflies, SakuraPetals, StreakFlame, WalkMarker } from './voxel-effects';
 import { BuildGhost } from './BuildGhost';
 import SanctuaryBuilder from './SanctuaryBuilder';
@@ -468,6 +468,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
           realistic={realistic}
           highDetail={tuning.highDetailMaterials}
         />
+        <SnowCaps world={world} active={weather.preset === 'winter_snow'} realistic={realistic} />
         <Water realistic={realistic} animate={tuning.animate} />
         <ClockBillboard />
         <ShrinePlaques />

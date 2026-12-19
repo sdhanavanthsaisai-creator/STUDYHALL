@@ -227,6 +227,11 @@ export function worldBurst(x: number, z: number, color?: string): void {
   window.dispatchEvent(new CustomEvent('nexus:world-burst', { detail: { x, z, color } }));
 }
 
+/** Small ground-level puff at the player's feet (jump, landing, roll start). */
+export function groundPuff(x: number, y: number, z: number, color: 'dust' | 'snow' | 'petal'): void {
+  window.dispatchEvent(new CustomEvent('nexus:world-burst', { detail: { x, z, y, color, puff: true } }));
+}
+
 /** Golden celebration: a tier-up / expansion unlock fanfare at the plaza. */
 export function celebrationBurst(): void {
   window.dispatchEvent(new CustomEvent('nexus:world-celebrate'));
@@ -235,7 +240,7 @@ export function celebrationBurst(): void {
 // The window listener lives at module scope so no render value is involved.
 if (typeof window !== 'undefined') {
   window.addEventListener('nexus:world-burst', (e) => {
-    const detail = (e as CustomEvent<{ x?: number; z?: number; color?: string; kind?: string }>).detail ?? {};
+    const detail = (e as CustomEvent<{ x?: number; z?: number; y?: number; color?: string; kind?: string; puff?: boolean }>).detail ?? {};
     const pavilion = BUILDINGS.pavilion;
     const target = detail.kind === 'hangout'
       ? { x: pavilion.x, z: pavilion.z }
@@ -243,7 +248,15 @@ if (typeof window !== 'undefined') {
     let color: [number, number, number] | undefined;
     if (detail.color === 'gold') color = [1, 0.85, 0.3];
     else if (detail.color === 'green') color = [0.5, 1, 0.7];
+    else if (detail.color === 'dust') color = [0.9, 0.87, 0.8];
+    else if (detail.color === 'snow') color = [0.95, 0.98, 1];
+    else if (detail.color === 'petal') color = [1, 0.74, 0.86];
     else if (detail.kind === 'hangout') color = [Math.random(), 0.8, 1];
+    if (detail.puff) {
+      // Small low kick at the feet — takeoff, landing and roll start.
+      spawnBurst(target.x, detail.y ?? 3.2, target.z, scaled(12, 6), 1.7, color ?? [0.9, 0.87, 0.8]);
+      return;
+    }
     spawnBurst(target.x + 0.5, 6, target.z + 0.5, scaled(36, 16), 4.2, color);
   });
 
