@@ -260,6 +260,7 @@ export const MODULE_LABELS: Record<string, string> = {
   notes: 'Notes',
   analytics: 'Analytics',
   reports: 'Reports',
+  grades: 'Grades',
   dsa: 'DSA Plan',
   settings: 'Settings',
   friends: 'Friends',

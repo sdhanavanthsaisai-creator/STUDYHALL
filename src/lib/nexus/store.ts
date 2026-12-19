@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useEffect, useState } from 'react';
 import type {
-  ChatMessage, DailyLog, EasterEggProgress, EggFlair, ExamEvent, Friend, Habit, HabitRecords, ID,
+  ChatMessage, DailyLog, EasterEggProgress, EggFlair, ExamEvent, Friend, GradeCourse, Habit, HabitRecords, ID,
   ModuleId, NexusData, Note, Project, Recurrence, Settings, Skill, StudySession, Subject,
   SubjectCategory, Subtask, Task, TaskArea, TaskPriority, TaskStatus, TimetableCategory,
   TimetableDay, TimetableEvent, TimetableSettings, UserProfile,
@@ -13,6 +13,7 @@ import { EGG_GRAND_XP, EGG_IDS, EGG_TOTAL, EGG_XP, emptyEasterEggs, withEggDefau
 import { buildSeed, buildTimetableSeed } from './seed';
 import { INK_VARS, DASHBOARD_WIDGETS_DEFAULT, POPUP_DEFAULTS } from './constants';
 import { parseTimetableImport } from './timetable';
+import { clampCredits, isGradeLetter, sanitizeGradeCourses } from './grades';
 import { GEMINI_DEFAULT_MODEL as DEFAULT_GEMINI_MODEL, RETIRED_GEMINI_MODELS } from './ai-providers';
 import { FEEL_DEFAULTS, withFeelDefaults } from './motion';
 import { WEATHER_DEFAULTS, withWeatherDefaults } from './weather-system';
@@ -69,6 +70,9 @@ export interface NexusStore extends NexusData {
   addExam: (input: { title: string; date: string; type: ExamEvent['type']; notes?: string }) => void;
   updateExam: (id: ID, patch: Partial<ExamEvent>) => void;
   deleteExam: (id: ID) => void;
+  addGradeCourse: (input: { name: string; credits: number; grade: GradeCourse['grade'] }) => void;
+  updateGradeCourse: (id: ID, patch: Partial<GradeCourse>) => void;
+  deleteGradeCourse: (id: ID) => void;
   updateDsaTopic: (id: ID, patch: Partial<NexusData['dsaTopics'][number]>) => void;
   bumpDsaProblem: (id: ID, delta: number) => void;
   addTimetableEvent: (input: Partial<TimetableEvent> & { title: string; dayId: ID; start: string; end: string; categoryId: ID }) => TimetableEvent;
@@ -133,6 +137,7 @@ const emptyState: NexusData = {
   subjects: [], skills: [], dailyLogs: {}, sessions: [], tasks: [],
   habits: [], habitRecords: {}, projects: [], notes: [], resources: [],
   exams: [],
+  grades: [],
   timetable: { ...buildTimetableSeed(), events: [] },
   dsaActive: false, dsaTopics: [], chat: [], celebrated: [], friends: [],
   streakTickedOn: null,
@@ -414,6 +419,36 @@ export const useNexus = create<NexusStore>()(
       updateExam: (id, patch) =>
         set((s) => ({ exams: s.exams.map((x) => (x.id === id ? { ...x, ...patch } : x)) })),
       deleteExam: (id) => set((s) => ({ exams: s.exams.filter((x) => x.id !== id) })),
+
+      // ── grades & CGPA ──
+      addGradeCourse: (input) => {
+        const name = input.name.trim().slice(0, 80);
+        if (!name) return;
+        const course: GradeCourse = {
+          id: `grade-${uid()}`,
+          name,
+          credits: clampCredits(input.credits),
+          grade: isGradeLetter(input.grade) ? input.grade : 'pending',
+        };
+        set((s) => ({ grades: [...(s.grades ?? []), course] }));
+      },
+      updateGradeCourse: (id, patch) =>
+        set((s) => ({
+          grades: (s.grades ?? []).map((x) => {
+            if (x.id !== id) return x;
+            const next = { ...x, ...patch };
+            if (patch.name !== undefined) {
+              const name = patch.name.trim().slice(0, 80);
+              if (!name) return x; // never save a blank course name
+              next.name = name;
+            }
+            if (patch.credits !== undefined) next.credits = clampCredits(patch.credits);
+            if (patch.grade !== undefined && !isGradeLetter(patch.grade)) next.grade = x.grade;
+            return next;
+          }),
+        })),
+      deleteGradeCourse: (id) =>
+        set((s) => ({ grades: (s.grades ?? []).filter((x) => x.id !== id) })),
 
       // ── DSA ──
       updateDsaTopic: (id, patch) =>
@@ -742,6 +777,7 @@ export const useNexus = create<NexusStore>()(
             notes: data.notes ?? cur.notes,
             resources: data.resources ?? cur.resources,
             exams: data.exams ?? cur.exams,
+            grades: data.grades !== undefined ? sanitizeGradeCourses(data.grades) : cur.grades,
             dsaActive: data.dsaActive ?? cur.dsaActive,
             dsaTopics: data.dsaTopics ?? cur.dsaTopics,
             timetable: parsedTimetable?.ok ? parsedTimetable.data : cur.timetable,
@@ -767,7 +803,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 14,
+      version: 15,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -882,6 +918,10 @@ export const useNexus = create<NexusStore>()(
           // v14 — universal Lv.1–5 building upgrades synced with the snapshot.
           s.buildingLevels = withBuildingLevels(s.buildingLevels);
         }
+        if (version < 15) {
+          // v15 — the Grades & CGPA planner. Older saves start with no courses.
+          s.grades = sanitizeGradeCourses(s.grades);
+        }
         return s;
       },
       // The one place feel settings are filled in: every load of saved data
@@ -897,6 +937,7 @@ export const useNexus = create<NexusStore>()(
           wardrobe: withWardrobeDefaults(saved.wardrobe),
           campusCelebrated: Array.isArray(saved.campusCelebrated) ? saved.campusCelebrated : [],
           buildingLevels: withBuildingLevels(saved.buildingLevels),
+          grades: sanitizeGradeCourses(saved.grades),
         } as NexusStore;
       },
       partialize: (s) => {

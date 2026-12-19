@@ -123,6 +123,8 @@ export const MODULE_NAV: ModuleNavEntry[] = [
     blurb: 'Charts that answer \u201chow am I actually doing this month?\u201d' },
   { id: 'reports', label: 'Reports', shortLabel: 'Reports', group: 'progress',
     blurb: 'A weekly or monthly summary you can copy, download or print.' },
+  { id: 'grades', label: 'Grades', shortLabel: 'Grades', group: 'progress',
+    blurb: 'Add each course with its credits and grade \u2014 your CGPA updates as you type.' },
   { id: 'dsa', label: 'DSA Plan', shortLabel: 'DSA', group: 'progress',
     blurb: 'Practice problems per topic \u2014 off until you turn it on in Settings \u2192 DSA tracking.' },
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', group: 'progress',

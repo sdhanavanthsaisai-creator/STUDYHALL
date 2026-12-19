@@ -1,6 +1,6 @@
 import type {
   DailyLog, StudySession, Task, Habit, HabitRecords, Skill, Project,
-  Note, Resource, ExamEvent, DsaTopic, NexusData, TimetableData, TimetableEvent,
+  Note, Resource, ExamEvent, DsaTopic, GradeCourse, NexusData, TimetableData, TimetableEvent,
   TimetableStatus,
 } from './types';
 import {
@@ -283,6 +283,16 @@ export function buildSeed(): NexusData {
     { id: uid(), title: 'CSA workshop test', date: dateKey(addDays(now, -5)), type: 'exam', notes: 'Done — scored 82%.' },
   ];
 
+  // ── Grades (first-run sample semester) ─────────────────────────────────────
+  const grades: GradeCourse[] = [
+    { id: 'grade-maths', name: 'Maths — Calculus', credits: 4, grade: 'A+' },
+    { id: 'grade-cprog', name: 'C Programming', credits: 4, grade: 'O' },
+    { id: 'grade-chem', name: 'Chemistry', credits: 3, grade: 'A' },
+    { id: 'grade-cs', name: 'Intro to Computer Science', credits: 4, grade: 'A+' },
+    { id: 'grade-chinese', name: 'Chinese — HSK 1', credits: 2, grade: 'B+' },
+    { id: 'grade-yoga', name: 'Yoga', credits: 1, grade: 'pending' },
+  ];
+
   // ── DSA (locked) ───────────────────────────────────────────────────────────
   const dsaTopics: DsaTopic[] = DSA_TOPICS_SEED.map((d, i) => ({
     id: `dsa-${i + 1}`, name: d.name, difficulty: d.difficulty,
@@ -319,6 +329,7 @@ export function buildSeed(): NexusData {
     notes,
     resources,
     exams,
+    grades,
     timetable: buildTimetableSeed(),
     dsaActive: false,
     dsaTopics,

@@ -15,7 +15,7 @@ export type ThemeId =
 export type ModuleId =
   | 'dashboard' | 'tracker' | 'sessions' | 'tasks' | 'habits' | 'analytics'
   | 'roadmap' | 'dsa' | 'calendar' | 'timetable' | 'notes' | 'reports' | 'settings'
-  | 'friends';
+  | 'friends' | 'grades';
 
 /**
  * Which surface the workspace opens in. `app` is the classic module shell and the
@@ -148,6 +148,17 @@ export interface ExamEvent {
   date: string; // yyyy-MM-dd
   type: 'exam' | 'assignment' | 'project' | 'personal' | 'dsa';
   notes: string;
+}
+
+// ─── Grades & CGPA ────────────────────────────────────────────────────────────
+/** Letter grade on the 10-point scale; `pending` = not graded yet. */
+export type GradeLetter = 'O' | 'A+' | 'A' | 'B+' | 'B' | 'C' | 'P' | 'F' | 'pending';
+
+export interface GradeCourse {
+  id: ID;
+  name: string;
+  credits: number;
+  grade: GradeLetter;
 }
 
 export interface Note {
@@ -358,6 +369,8 @@ export interface NexusData {
   notes: Note[];
   resources: Resource[];
   exams: ExamEvent[];
+  /** Courses with credits and grades — drives the CGPA planner. */
+  grades: GradeCourse[];
   timetable: TimetableData;
   dsaActive: boolean;
   dsaTopics: DsaTopic[];

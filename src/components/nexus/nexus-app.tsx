@@ -31,6 +31,7 @@ import CalendarModule from './modules/calendar';
 import TimetableModule from './modules/timetable';
 import NotesModule from './modules/notes';
 import ReportsModule from './modules/reports';
+import GradesModule from './modules/grades';
 import FriendsModule from './modules/friends';
 import SettingsModule from './modules/settings';
 import PopupHost from './popup-host';
@@ -68,6 +69,7 @@ const MODULES: Record<ModuleId, ComponentType> = {
   timetable: TimetableModule,
   notes: NotesModule,
   reports: ReportsModule,
+  grades: GradesModule,
   friends: FriendsModule,
   settings: SettingsModule,
 };
