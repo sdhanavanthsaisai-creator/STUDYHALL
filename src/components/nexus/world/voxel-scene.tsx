@@ -18,7 +18,6 @@ import { useIsland, pomoRemainingMs } from '@/lib/nexus/island-store';
 import { useNexus } from '@/lib/nexus/store';
 import { pad2 } from '@/lib/nexus/utils';
 import { pickLanternLights, type WorldShaderPreset } from './shader-preset';
-import { worldDeviceProfile } from './device-profile';
 import type { WeatherDef } from '@/lib/nexus/weather-system';
 
 const GLOW_TYPES = new Set<VoxelTextureId>(['lantern', 'crystal', 'portal', 'gold', 'emerald', 'copper']);
@@ -655,27 +654,22 @@ export function SnowCaps({ world, active, realistic = false }: {
     });
     return out;
   }, [world]);
-  const device = worldDeviceProfile();
-  const light = device.compact || device.touch;
-  const max = light ? 1400 : 3200;
-  const stride = Math.max(1, Math.ceil(caps.length / max));
-  const count = Math.max(1, Math.ceil(caps.length / stride));
+  // One instance per exposed top block: every roof, torii beam, lantern and
+  // canopy gets a cap. No sampling, so no surface is left sparse.
+  const count = Math.max(1, caps.length);
 
   useEffect(() => {
     const mesh = ref.current;
     if (!mesh || !active) return;
     const m = new THREE.Matrix4();
-    let i = 0;
-    for (let c = 0; c < caps.length && i < count; c += stride) {
-      const s = caps[c]!;
+    caps.forEach((s, i) => {
       m.makeScale(1, 0.14, 1);
       m.setPosition(s.x + 0.5, s.y + 1.07, s.z + 0.5);
       mesh.setMatrixAt(i, m);
-      i += 1;
-    }
-    mesh.count = i;
+    });
+    mesh.count = caps.length;
     mesh.instanceMatrix.needsUpdate = true;
-  }, [caps, active, stride, count]);
+  }, [caps, active]);
 
   if (!active || caps.length === 0) return null;
   return (
