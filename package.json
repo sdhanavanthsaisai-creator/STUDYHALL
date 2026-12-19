@@ -54,6 +54,7 @@
     "@radix-ui/react-tooltip": "^1.2.7",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
     "@reactuses/core": "^6.0.5",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",

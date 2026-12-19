@@ -42,6 +42,7 @@ import TouchGestureLayer from './TouchGestureLayer';
 import SeatInteraction from './SeatInteraction';
 import ReservedAdBanners from './ReservedAdBanners';
 import { PhotoCaptureBridge } from './WorldPhoto';
+import { RealisticBloom } from './RealisticBloom';
 
 /**
  * Adaptive resolution: watch a rolling average of real frame times and gently
@@ -441,6 +442,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         onError={() => markWebglFailed()}
       >
         <ShaderAtmosphere realistic={realistic} exposure={tuning.exposure} />
+        <RealisticBloom realistic={realistic} light={device.compact || device.touch} />
         <CampusSky
           phase={pomoPhase}
           season={islandLook.season}
