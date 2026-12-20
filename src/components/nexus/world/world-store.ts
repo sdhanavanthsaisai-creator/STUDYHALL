@@ -11,6 +11,7 @@ import type { BuildingId } from '@/lib/nexus/campus-evolution';
 import type { DecorationType } from '@/lib/nexus/sanctuary-expansion';
 import { useNexus, useUI } from '@/lib/nexus/store';
 import type { WorldShaderPreset } from './shader-preset';
+import { resetInput } from './input-bus';
 
 /** Non-reactive player transform — the canvas reads/writes this every frame. */
 export const playerRef = { x: 0.5, y: 2.5, z: 10.5, yaw: Math.PI, moving: false, vy: 0, rolling: false, rollingSince: 0, seated: false, seatId: null as string | null };
@@ -48,6 +49,8 @@ export const CAMERA_LABELS: Record<CameraMode, string> = {
 /** What interacting with each campus building opens (renderer-agnostic). */
 export function interactBuilding(id: BuildingId): void {
   const world = useWorldUI.getState();
+  // Pause movement input cleanly while the topic overlay opens.
+  resetInput();
   switch (id) {
     case 'sanctum':
       // The real BYOK AI Coach drawer — the Sanctum Mentor persona leads.
@@ -135,6 +138,9 @@ export interface WorldUIState {
   hangoutTick: { at: number; kind: string; x: number; z: number } | null;
   /** Full Sanctuary Map modal visibility. */
   mapOpen: boolean;
+  /** Clock Tower (Focus Timer) panel visibility. */
+  towerOpen: boolean;
+  setTowerOpen: (v: boolean) => void;
   /** One-shot Fast Travel request consumed by the player controller. */
   fastTravel: { x: number; z: number; tick: number } | null;
   setMapOpen: (v: boolean) => void;
@@ -208,10 +214,13 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   resetTick: 0,
   hangoutTick: null,
   mapOpen: false,
+  towerOpen: false,
   fastTravel: null,
+  setTowerOpen: (v) => set((s) => (s.towerOpen === v ? s : { towerOpen: v })),
   setMapOpen: (v) => set((s) => ({
     mapOpen: v,
     ...(v ? {
+      towerOpen: false,
       openBuilding: null,
       buildMode: false,
       buildItem: null,
@@ -226,11 +235,12 @@ export const useWorldUI = create<WorldUIState>((set) => ({
     walkPath: null,
   })),
   clearFastTravel: (tick) => set((s) => (s.fastTravel?.tick === tick ? { fastTravel: null } : s)),
-  setOpenBuilding: (b) => set({
+  setOpenBuilding: (b) => set((s) => ({
     openBuilding: b,
-    nearBuilding: b,
-    ...(b ? { buildMode: false, buildItem: null, focusPickerOpen: false, walkPath: null } : {}),
-  }),
+    // Keep the last proximity state when an overlay closes so the prompt returns at once.
+    nearBuilding: b ?? s.nearBuilding,
+    ...(b ? { buildMode: false, buildItem: null, focusPickerOpen: false, walkPath: null, towerOpen: false } : {}),
+  })),
   setNearBuilding: (b) => set((s) => (s.nearBuilding === b ? s : { nearBuilding: b })),
   setNearSeat: (id) => set((s) => (s.nearSeatId === id ? s : { nearSeatId: id })),
   sit: (seatId) => set({
@@ -243,6 +253,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
     openBuilding: null,
     focusPickerOpen: false,
     mapOpen: false,
+    towerOpen: false,
   }),
   standUp: () => set((s) => (s.seatedSeatId ? { seatedSeatId: null } : s)),
   setFocusPickerOpen: (v) => set((s) => ({
@@ -260,7 +271,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
   setLookSensitivity: (v) => set({
     lookSensitivity: Number.isFinite(v) ? Math.min(2, Math.max(0.4, Math.round(v * 10) / 10)) : 1,
   }),
-  setSettingsPanel: (panel) => set((s) => ({ settingsPanel: panel, ...(panel ? { openBuilding: null, mapOpen: false, emoteOpen: false } : {}) })),
+  setSettingsPanel: (panel) => set((s) => ({ settingsPanel: panel, ...(panel ? { openBuilding: null, mapOpen: false, emoteOpen: false, towerOpen: false } : {}) })),
   cycleCamera: (dir = 1) => set((s) => {
     const i = CAMERA_ORDER.indexOf(s.camera);
     const next = CAMERA_ORDER[(i + dir + CAMERA_ORDER.length) % CAMERA_ORDER.length];
@@ -283,7 +294,7 @@ export const useWorldUI = create<WorldUIState>((set) => ({
     buildHint: '',
     openBuilding: v ? null : s.openBuilding,
     walkPath: v ? null : s.walkPath,
-    ...(v ? { mapOpen: false, focusPickerOpen: false } : {}),
+    ...(v ? { mapOpen: false, focusPickerOpen: false, towerOpen: false } : {}),
   })),
   setBuildItem: (t) => set({ buildItem: t, movingDecorationId: null, buildHint: '' }),
   beginMoveDecoration: (id, rotation) => set({ movingDecorationId: id, buildItem: null, buildRotation: rotation, buildHint: '' }),

@@ -24,7 +24,7 @@ import { CharacterAvatar } from './BedrockSkinAvatar';
 import { useEquippedSkin } from '@/lib/nexus/skin-catalog';
 import { useIsland } from '@/lib/nexus/island-store';
 import { resolveAvatarConfig } from '@/lib/nexus/wardrobe-catalog';
-import { useNexus } from '@/lib/nexus/store';
+import { useNexus, useUI } from '@/lib/nexus/store';
 
 // Physics constants (units: blocks, seconds).
 const GRAVITY = 24;
@@ -301,7 +301,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
       if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       // Build Mode, interior overlays and the iso Sim map own the keyboard: no walking.
       const ui = useWorldUI.getState();
-      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen || ui.mapOpen || ui.focusPickerOpen || ui.settingsPanel) return;
+      if (ui.buildMode || ui.openBuilding || ui.camera === 'iso' || ui.emoteOpen || ui.mapOpen || ui.focusPickerOpen || ui.settingsPanel || ui.towerOpen || useUI.getState().aiOpen) return;
       const k = e.key.toLowerCase();
       if (k === ' ') {
         e.preventDefault();
@@ -334,7 +334,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     const ui = useWorldUI.getState();
     const walkPath = ui.walkPath;
     const seatedSeat = ui.seatedSeatId ? seatById(ui.seatedSeatId) : null;
-    const frozen = ui.openBuilding !== null || ui.buildMode || ui.mapOpen || ui.focusPickerOpen || ui.settingsPanel !== null || seatedSeat !== null;
+    const frozen = ui.openBuilding !== null || ui.buildMode || ui.mapOpen || ui.focusPickerOpen || ui.settingsPanel !== null || ui.towerOpen || seatedSeat !== null || useUI.getState().aiOpen;
 
     // Seated on an interactive seat: hold the studying pose until the player stands.
     if (seatedSeat) {
@@ -674,7 +674,8 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
 
     // Proximity prompts + portal warp.
     {
-      const near = frozen ? null : nearestBuilding(p.x, p.z);
+      const current = !frozen && lastNear.current !== 'none' ? (lastNear.current as ReturnType<typeof nearestBuilding>) : null;
+      const near = frozen ? null : nearestBuilding(p.x, p.z, current);
       const nearKey = near ?? 'none';
       if (nearKey !== lastNear.current) {
         lastNear.current = nearKey;

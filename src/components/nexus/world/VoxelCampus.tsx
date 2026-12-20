@@ -18,7 +18,9 @@ import { useIsland } from '@/lib/nexus/island-store';
 import { clickTone } from '@/lib/nexus/feedback';
 import { economyFlags } from '@/lib/nexus/wardrobe-catalog';
 import { findPath, generateWorld, setActiveWorld, type WorldGeometry, type WorldLayoutOptions } from './voxel-world';
-import { AnalyticsHologram, CampusLights, CampusSky, ClockBillboard, ShrinePlaques, SnowCaps, SpiritTree, Water, WorldBlocks } from './voxel-scene';
+import { AnalyticsHologram, CampusLights, CampusSky, ClockBillboard, ShrinePlaques, SnowCaps, SpiritTree, Water, WindClock, WorldBlocks } from './voxel-scene';
+import AmbientEffects from './AmbientEffects';
+import { computeStreak } from '@/lib/nexus/utils';
 import { FireworksAndBursts, Fireflies, SakuraPetals, StreakFlame, WalkMarker } from './voxel-effects';
 import { BuildGhost } from './BuildGhost';
 import SanctuaryBuilder from './SanctuaryBuilder';
@@ -36,6 +38,7 @@ import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { resolveWorldShaderTuning } from './shader-preset';
 import SakuraRoadEffects from './SakuraRoadEffects';
 import { WeatherParticles } from './WeatherParticles';
+import RainEffects, { rainEffectsActive } from './RainEffects';
 import { BuildingLevelCrests, SettingsShrineOrnaments } from './BuildingShowcase';
 import { useResolvedWeather } from './use-weather';
 import TouchGestureLayer from './TouchGestureLayer';
@@ -43,6 +46,35 @@ import SeatInteraction from './SeatInteraction';
 import ReservedAdBanners from './ReservedAdBanners';
 import { PhotoCaptureBridge } from './WorldPhoto';
 import { RealisticBloom } from './RealisticBloom';
+
+/**
+ * Warm ground ring + lantern glow on the steps of the nearest building door.
+ * It marks the 5 m topic-access zone. With motion calmed the glow stays steady.
+ */
+function ProximityDoorGlow({ animate }: { animate: boolean }) {
+  const nearBuilding = useWorldUI((s) => s.nearBuilding);
+  const hidden = useWorldUI((s) => s.openBuilding !== null || s.mapOpen || s.hudHidden);
+  const ringRef = useRef<THREE.Mesh>(null);
+  const lightRef = useRef<THREE.PointLight>(null);
+  useFrame((state) => {
+    if (!nearBuilding || hidden) return;
+    const pulse = animate ? 0.5 + 0.5 * Math.sin(state.clock.elapsedTime * 2.2) : 0.5;
+    const mat = ringRef.current?.material as THREE.MeshBasicMaterial | undefined;
+    if (mat) mat.opacity = 0.2 + pulse * 0.22;
+    if (lightRef.current) lightRef.current.intensity = 0.55 + pulse * 0.5;
+  });
+  if (!nearBuilding || hidden) return null;
+  const b = BUILDINGS[nearBuilding];
+  return (
+    <group position={[b.door.x, b.ground + 0.08, b.door.z]}>
+      <mesh ref={ringRef} rotation-x={-Math.PI / 2}>
+        <ringGeometry args={[1.3, 1.7, 40]} />
+        <meshBasicMaterial color="#ffd89a" transparent opacity={0.35} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </mesh>
+      <pointLight ref={lightRef} position={[0, 0.9, 0]} color="#ffcf8a" intensity={0.8} distance={5} decay={2} />
+    </group>
+  );
+}
 
 /**
  * Adaptive resolution: watch a rolling average of real frame times and gently
@@ -165,6 +197,9 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
   const markWebglFailed = useWorldUI((s) => s.markWebglFailed);
   const setSetting = useNexus((s) => s.setSetting);
   const pressSounds = useNexus((s) => s.settings.pressSounds);
+  const dailyLogs = useNexus((s) => s.dailyLogs);
+  const streak = useMemo(() => computeStreak(dailyLogs).current, [dailyLogs]);
+  const nearBuilding = useWorldUI((s) => s.nearBuilding);
   const shaderMode = useWorldUI((s) => s.shader);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
   const motionLevel = useEffectiveMotion();
@@ -180,6 +215,13 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
   const [hidden, setHidden] = useState(false);
   const weather = useResolvedWeather();
   const weatherDef = weather.def;
+  // Rain effects follow the same calm rules as WeatherParticles.
+  const calmFx = reduce3d || motionLevel === 'off';
+  const rainFx = rainEffectsActive(weather.preset, calmFx);
+  // Snow landing rings only when 3D motion is on.
+  const snowFx = weather.preset === 'winter_snow' && !calmFx && tuning.animate;
+  // Water energy: fast storm scroll in rain, calm surface in golden sunset.
+  const waterEnergy = weather.preset === 'lofi_rain' ? 1 : weather.preset === 'golden_sunset' ? 0.12 : weather.preset === 'misty_morning' ? 0.25 : 0.55;
   const lanternGlow = Math.min(1, Math.max(islandLook.lanternGlow, weatherDef.lanternGlow));
   const mapOpen = useWorldUI((s) => s.mapOpen);
   const overlayOpen = useWorldUI((s) => s.openBuilding !== null || s.hangoutOpen || s.inviteOpen || s.shopOpen || s.mapOpen);
@@ -469,9 +511,11 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
           lanternGlow={lanternGlow}
           realistic={realistic}
           highDetail={tuning.highDetailMaterials}
+          wet={rainFx ? 1 : 0}
+          wind={tuning.animate}
         />
         <SnowCaps world={world} active={weather.preset === 'winter_snow'} realistic={realistic} />
-        <Water realistic={realistic} animate={tuning.animate} />
+        <Water realistic={realistic} animate={tuning.animate} energy={waterEnergy} />
         <ClockBillboard />
         <ShrinePlaques />
         <ReservedAdBanners />
@@ -485,10 +529,33 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         <AnalyticsHologram bars={campus.analyticsBars} />
         <StreakFlame level={campus.streakFlameLevel} />
         <SpiritTree bloom={groupFocus} season={islandLook.season} lanternGlow={lanternGlow} realistic={realistic} />
-        <Fireflies intensity={groupFocus || weather.preset === 'starlit_night' ? 1 : 0} />
+        <Fireflies intensity={groupFocus || islandLook.phase === 'night' || weather.preset === 'starlit_night' ? 1 : 0} />
         <WeatherParticles preset={weather.preset} />
+        <RainEffects
+          active={rainFx}
+          snow={snowFx}
+          light={device.compact || device.touch}
+          animate={tuning.animate}
+          lanterns={world.lanterns}
+          lanternGlow={lanternGlow}
+        />
+        <WindClock animate={tuning.animate} />
+        <AmbientEffects
+          preset={weather.preset}
+          phase={islandLook.phase}
+          season={islandLook.season}
+          light={device.compact || device.touch}
+          animate={tuning.animate}
+          lanternGlow={lanternGlow}
+          breakActive={isBreak}
+          focusActive={selfFocusing}
+          streak={streak}
+          pressSounds={pressSounds}
+          nearBuilding={nearBuilding}
+        />
         <FireworksAndBursts active={isBreak} />
         <PhotoCaptureBridge />
+        <ProximityDoorGlow animate={tuning.animate} />
         <VoxelPlayer
           world={world}
           onNearBuilding={setNearBuilding}

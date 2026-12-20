@@ -40,6 +40,39 @@ function getWaterTexture(): THREE.CanvasTexture {
 // ─── One instanced draw call per block type ───────────────────────────────────
 
 const SEASONAL_BLOCKS = new Set<VoxelTextureId>(['leaves', 'sakura', 'grass_top', 'grass_side']);
+/** Paved surfaces that turn darker and shinier while it rains. */
+const WET_BLOCKS = new Set<VoxelTextureId>(['paving', 'cobble', 'curb']);
+
+// Shared wind clock for the gentle sway on grass tips and tree canopies.
+export const windUniform = { value: 0 };
+
+export function WindClock({ animate }: { animate: boolean }) {
+  useFrame(({ clock }) => {
+    windUniform.value = animate ? clock.elapsedTime : 0;
+  });
+  return null;
+}
+
+/** Lean the top vertices of each block a little, in a slow wind wave. */
+function applyWind<T extends THREE.MeshLambertMaterial | THREE.MeshStandardMaterial>(mat: T, strength: number): T {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windUniform;
+    shader.vertexShader = 'uniform float uWindTime;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        float windPhase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.29;
+      #else
+        float windPhase = 0.0;
+      #endif
+      float windTop = smoothstep(-0.15, 0.5, position.y);
+      transformed.x += sin(uWindTime * 1.7 + windPhase) * ${strength.toFixed(3)} * windTop;
+      transformed.z += cos(uWindTime * 1.3 + windPhase * 1.4) * ${(strength * 0.6).toFixed(3)} * windTop;`,
+    );
+  };
+  mat.customProgramCacheKey = () => `wind-${strength}`;
+  return mat;
+}
 
 function materialFor(
   t: VoxelTextureId,
@@ -47,7 +80,10 @@ function materialFor(
   lanternGlow: number,
   realistic: boolean,
   highDetail: boolean,
+  wet = 0,
+  wind = false,
 ): THREE.Material {
+  const wetness = wet > 0 && WET_BLOCKS.has(t) ? Math.min(1, wet) : 0;
   if (t === 'lantern') {
     // Lanterns sit dim and warm by day, then shine bright at evening and night.
     const color = new THREE.Color(LANTERN_DAY_COLOR).lerp(new THREE.Color(LANTERN_NIGHT_COLOR), lanternGlow);
@@ -62,7 +98,8 @@ function materialFor(
   }
   const map = SEASONAL_BLOCKS.has(t) ? seasonVoxelTexture(t, season) : voxelTexture(t);
   if (t === 'leaves' || t === 'sakura') {
-    return new THREE.MeshLambertMaterial({ map, transparent: true, alphaTest: 0.45 });
+    const mat = new THREE.MeshLambertMaterial({ map, transparent: true, alphaTest: 0.45 });
+    return wind ? applyWind(mat, t === 'sakura' ? 0.075 : 0.055) : mat;
   }
   if (GLOW_TYPES.has(t)) {
     // Unlit "emissive" blocks: portal pads, tier-3/4 accents.
@@ -71,19 +108,27 @@ function materialFor(
   }
   if (realistic && highDetail) {
     // Desktop Realistic keeps textures crisp while adding sun/moon highlights.
-    return new THREE.MeshStandardMaterial({ map, roughness: 0.88, metalness: 0.02 });
+    const mat = new THREE.MeshStandardMaterial({
+      map,
+      roughness: 0.88 - 0.5 * wetness,
+      metalness: 0.02 + 0.08 * wetness,
+    });
+    if (wetness > 0) mat.color.multiplyScalar(1 - 0.26 * wetness);
+    return wind && t === 'grass_top' ? applyWind(mat, 0.04) : mat;
   }
-  return new THREE.MeshLambertMaterial({ map });
+  const lambert = new THREE.MeshLambertMaterial({ map });
+  if (wetness > 0) lambert.color.multiplyScalar(1 - 0.24 * wetness);
+  return wind && t === 'grass_top' ? applyWind(lambert, 0.04) : lambert;
 }
 
-export function BlockField({ blocks, tex, season, lanternGlow, realistic = false, highDetail = false }: {
+export function BlockField({ blocks, tex, season, lanternGlow, realistic = false, highDetail = false, wet = 0, wind = false }: {
   blocks: VoxelBlock[]; tex: VoxelTextureId; season: VoxelSeason; lanternGlow: number;
-  realistic?: boolean; highDetail?: boolean;
+  realistic?: boolean; highDetail?: boolean; wet?: number; wind?: boolean;
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const material = useMemo(
-    () => materialFor(tex, season, lanternGlow, realistic, highDetail),
-    [tex, season, lanternGlow, realistic, highDetail],
+    () => materialFor(tex, season, lanternGlow, realistic, highDetail, wet, wind),
+    [tex, season, lanternGlow, realistic, highDetail, wet, wind],
   );
   const count = Math.max(1, blocks.length);
 
@@ -218,9 +263,9 @@ export function LanternGlow({ lanterns, torches, glow, realistic = false }: {
 }
 
 /** All static blocks of the world, batched by texture. */
-export function WorldBlocks({ world, season, lanternGlow, realistic = false, highDetail = false }: {
+export function WorldBlocks({ world, season, lanternGlow, realistic = false, highDetail = false, wet = 0, wind = false }: {
   world: WorldGeometry; season: VoxelSeason; lanternGlow: number;
-  realistic?: boolean; highDetail?: boolean;
+  realistic?: boolean; highDetail?: boolean; wet?: number; wind?: boolean;
 }) {
   const fields = useMemo(() => {
     const out: { tex: VoxelTextureId; blocks: VoxelBlock[] }[] = [];
@@ -230,7 +275,7 @@ export function WorldBlocks({ world, season, lanternGlow, realistic = false, hig
   return (
     <>
       {fields.map((f) => (
-        <BlockField key={f.tex} tex={f.tex} blocks={f.blocks} season={season} lanternGlow={lanternGlow} realistic={realistic} highDetail={highDetail} />
+        <BlockField key={f.tex} tex={f.tex} blocks={f.blocks} season={season} lanternGlow={lanternGlow} realistic={realistic} highDetail={highDetail} wet={wet} wind={wind} />
       ))}
       <TorchField points={world.torches} lanternGlow={lanternGlow} realistic={realistic} />
       <LanternGlow lanterns={world.lanterns} torches={world.torches} glow={lanternGlow} realistic={realistic} />
@@ -240,16 +285,18 @@ export function WorldBlocks({ world, season, lanternGlow, realistic = false, hig
 
 // ─── Water ────────────────────────────────────────────────────────────────────
 
-export function Water({ realistic = false, animate = true }: { realistic?: boolean; animate?: boolean }) {
+export function Water({ realistic = false, animate = true, energy = 0.5 }: { realistic?: boolean; animate?: boolean; energy?: number }) {
   const mat = useRef<THREE.MeshBasicMaterial>(null);
   const standardMat = useRef<THREE.MeshStandardMaterial>(null);
+  const e = Math.max(0.08, Math.min(1, energy));
   useFrame((_, dt) => {
     if (animate) {
       const tex = getWaterTexture();
-      tex.offset.y += dt * 0.015;
-      tex.offset.x += Math.sin(performance.now() / 6000) * dt * 0.006;
+      // Stronger wind moves the water texture faster and rolls the shimmer more.
+      tex.offset.y += dt * (0.012 + 0.085 * e);
+      tex.offset.x += Math.sin(performance.now() / (6200 - 2600 * e)) * dt * (0.005 + 0.014 * e);
     }
-    const wave = animate ? Math.sin(performance.now() / 2400) * 0.05 : 0;
+    const wave = animate ? Math.sin((performance.now() * (0.0004 + 0.00018 * e))) * (0.025 + 0.075 * e) : 0;
     if (mat.current) mat.current.opacity = 0.52 + wave;
     if (standardMat.current) standardMat.current.opacity = 0.58 + wave * 0.7;
   });

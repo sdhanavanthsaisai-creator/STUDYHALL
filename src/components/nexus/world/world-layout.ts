@@ -108,8 +108,11 @@ export const SKY_BRIDGE = { from: { x: 34, z: -38 }, to: { x: 48, z: -48 }, y: 1
 /** Expansion: Starlight Amphitheater (30h) — stage + rising seat arcs. */
 export const AMPHITHEATER = { x: -44, z: -26, radius: 6 };
 
-/** Within this many blocks of a door the interact prompt appears. */
-export const INTERACT_RADIUS = 3.2;
+/** Building topic access: enter the prompt at 5.0 m from the door, leave at 5.6 m. */
+export const PROXIMITY_RADIUS = 5.0;
+export const PROXIMITY_EXIT_RADIUS = 5.6;
+/** Legacy name kept for callers that only need the enter radius. */
+export const INTERACT_RADIUS = PROXIMITY_RADIUS;
 /** Standing on the portal pad for this long triggers the warp. */
 export const PORTAL_RADIUS = 1.6;
 
@@ -119,16 +122,25 @@ export function dist2(ax: number, az: number, bx: number, bz: number): number {
   return dx * dx + dz * dz;
 }
 
-/** The building whose door the player is nearest to (null beyond radius). */
-export function nearestBuilding(x: number, z: number): BuildingId | null {
+/**
+ * The single closest building door the player is near (null when out of range).
+ * Hysteresis: enter at <= 5.0 m from the door anchor, keep the current building
+ * until 5.6 m, then leave. This stops prompt flicker on the edge.
+ */
+export function nearestBuilding(x: number, z: number, current: BuildingId | null = null): BuildingId | null {
   let best: BuildingId | null = null;
-  let bestD = INTERACT_RADIUS * INTERACT_RADIUS;
+  let bestD = Infinity;
   for (const id of BUILDING_IDS) {
     const b = BUILDINGS[id];
-    const d = dist2(x, z, b.door.x, b.door.z);
+    const d = Math.hypot(x - b.door.x, z - b.door.z); // horizontal XZ distance
     if (d < bestD) { bestD = d; best = id; }
   }
-  return best;
+  if (best && bestD <= PROXIMITY_RADIUS) return best;
+  if (current) {
+    const cur = BUILDINGS[current];
+    if (Math.hypot(x - cur.door.x, z - cur.door.z) < PROXIMITY_EXIT_RADIUS) return current;
+  }
+  return null;
 }
 
 // ─── Road network ─────────────────────────────────────────────────────────────
