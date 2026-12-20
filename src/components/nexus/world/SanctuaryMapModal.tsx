@@ -8,7 +8,7 @@
 // Fast Travel to its entrance. Esc, the backdrop and the × button all close it.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
-import { Footprints, Lock, Map as MapIcon, Navigation, X } from 'lucide-react';
+import { Footprints, Lock, Map as MapIcon, Navigation, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useNexus } from '@/lib/nexus/store';
 import { useIsland } from '@/lib/nexus/island-store';
 import { useSanctuary } from '@/lib/nexus/sanctuary-store';
@@ -27,6 +27,8 @@ import { playerRef, useWorldUI } from './world-store';
 
 const MAP_SIZE = 1000;
 const MAP_PAD = 6;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 3;
 const SPAN = WORLD_HALF * 2 + MAP_PAD * 2;
 const MAP_MIN = -WORLD_HALF - MAP_PAD;
 
@@ -107,8 +109,17 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
 
   const [selected, setSelected] = useState<BuildingId | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  const [zoomUi, setZoomUi] = useState(1);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  // Map zoom + pan. The transform is applied to the canvas element itself, so
+  // eventToWorld (which reads the transformed bounding box) stays accurate.
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const dragRef = useRef<{ id: number; sx: number; sy: number; px: number; py: number; moved: boolean } | null>(null);
+  const pinchRef = useRef<{ dist: number; zoom: number; mx: number; my: number; px: number; py: number } | null>(null);
+  const pinchUsedRef = useRef(false);
 
   const unlockedSet = useMemo(() => new Set<string>(unlockedTerraces), [unlockedTerraces]);
   const isBreak = pomoPhase === 'break' || pomoPhase === 'longBreak';
@@ -132,20 +143,59 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
     }
   }, [sessionCount, classCount, openTaskCount, noteCount, coins, pomoPhase, isBreak]);
 
+  // ── Zoom / pan helpers ────────────────────────────────────────────────────
+  const clampPan = useCallback((z: number, px: number, py: number) => {
+    const c = canvasRef.current;
+    const w = c?.clientWidth ?? 0;
+    const h = c?.clientHeight ?? 0;
+    const mx = ((z - 1) / 2) * w;
+    const my = ((z - 1) / 2) * h;
+    return { x: Math.max(-mx, Math.min(mx, px)), y: Math.max(-my, Math.min(my, py)) };
+  }, []);
+
+  const applyTransform = useCallback((z: number, panX: number, panY: number) => {
+    const zz = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+    const p = clampPan(zz, panX, panY);
+    zoomRef.current = zz;
+    panRef.current = p;
+    const c = canvasRef.current;
+    if (c) c.style.transform = `translate(${p.x}px, ${p.y}px) scale(${zz})`;
+    setZoomUi(zz);
+  }, [clampPan]);
+
+  const zoomBy = useCallback((factor: number) => {
+    const current = zoomRef.current;
+    const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, current * factor));
+    if (Math.abs(next - current) < 0.001) return;
+    const ratio = next / current;
+    applyTransform(next, panRef.current.x * ratio, panRef.current.y * ratio);
+  }, [applyTransform]);
+
+  /** Back to the full-island view and clear any half-finished gesture. */
+  const resetView = useCallback(() => {
+    pointersRef.current.clear();
+    dragRef.current = null;
+    pinchRef.current = null;
+    pinchUsedRef.current = false;
+    applyTransform(1, 0, 0);
+  }, [applyTransform]);
+
   const close = useCallback(() => {
+    resetView();
     setMapOpen(false);
     setHint(null);
     clickTone('wood');
-  }, [setMapOpen]);
+  }, [resetView, setMapOpen]);
 
   const walkTo = useCallback((x: number, z: number) => {
     const world = getActiveWorld();
     const route = world ? findPath(world, playerRef.x, playerRef.z, x, z) : null;
     setWalkPath(route && route.length > 0 ? route : [{ x, z }]);
+    resetView();
     setMapOpen(false);
     setHint(null);
     clickTone('glass');
-  }, [setMapOpen, setWalkPath]);
+  }, [resetView, setMapOpen, setWalkPath]);
 
   const walkToShrine = useCallback((id: BuildingId) => {
     const door = BUILDINGS[id].door;
@@ -157,10 +207,11 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
     useWorldUI.getState().setWalkPath(null);
     useWorldUI.getState().fastTravelTo(door.x, door.z);
     useWorldUI.getState().resetView();
+    resetView();
     setMapOpen(false);
     setHint(null);
     clickTone('glass');
-  }, [setMapOpen]);
+  }, [resetView, setMapOpen]);
 
   // Modal lifecycle: Esc closes, background scroll locks, focus moves to ×.
   useEffect(() => {
@@ -171,6 +222,7 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        resetView();
         setMapOpen(false);
         setHint(null);
         clickTone('wood');
@@ -183,7 +235,7 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
       window.removeEventListener('keydown', onKey, true);
       window.clearTimeout(focusTimer);
     };
-  }, [mapOpen, setMapOpen]);
+  }, [mapOpen, resetView, setMapOpen]);
 
   const eventToWorld = (e: MouseEvent<HTMLCanvasElement> | PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -192,7 +244,20 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
     return { x: m2w(px), z: m2w(pz) };
   };
 
-  const onCanvasClick = (e: MouseEvent<HTMLCanvasElement>) => {
+  // Desktop mouse wheel zooms the map.
+  useEffect(() => {
+    if (!mapOpen) return;
+    const c = canvasRef.current;
+    if (!c) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15);
+    };
+    c.addEventListener('wheel', onWheel, { passive: false });
+    return () => c.removeEventListener('wheel', onWheel);
+  }, [mapOpen, zoomBy]);
+
+  const tapAtWorld = (e: PointerEvent<HTMLCanvasElement>) => {
     const { x, z } = eventToWorld(e);
     if (Math.abs(x) > WORLD_HALF + 2 || Math.abs(z) > WORLD_HALF + 2) {
       setHint('Pick a stone road or a shrine inside the island.');
@@ -213,10 +278,83 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
     walkTo(road.x, road.z);
   };
 
+  const onCanvasDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture */ }
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const count = pointersRef.current.size;
+    if (count === 1) {
+      dragRef.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, px: panRef.current.x, py: panRef.current.y, moved: false };
+      pinchRef.current = null;
+      pinchUsedRef.current = false;
+    } else if (count === 2) {
+      const [a, b] = Array.from(pointersRef.current.values());
+      pinchRef.current = {
+        dist: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)),
+        zoom: zoomRef.current,
+        mx: (a!.x + b!.x) / 2,
+        my: (a!.y + b!.y) / 2,
+        px: panRef.current.x,
+        py: panRef.current.y,
+      };
+      pinchUsedRef.current = true;
+      if (dragRef.current) dragRef.current.moved = true;
+    }
+  };
+
   const onCanvasMove = (e: PointerEvent<HTMLCanvasElement>) => {
-    const { x, z } = eventToWorld(e);
-    const hit = findShrineAt(x, z) !== null || nearestPavedPoint(x, z) !== null;
-    e.currentTarget.style.cursor = hit ? 'pointer' : 'default';
+    const prev = pointersRef.current.get(e.pointerId);
+    if (prev) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      // Two fingers: pinch to zoom and drag the midpoint to pan.
+      if (pointersRef.current.size >= 2 && pinchRef.current) {
+        const [a, b] = Array.from(pointersRef.current.values());
+        const dist = Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y));
+        const pin = pinchRef.current;
+        const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, pin.zoom * (dist / pin.dist)));
+        const ratio = z / pin.zoom;
+        const mx = (a!.x + b!.x) / 2;
+        const my = (a!.y + b!.y) / 2;
+        applyTransform(z, pin.px * ratio + (mx - pin.mx), pin.py * ratio + (my - pin.my));
+        return;
+      }
+      // One finger: drag to pan while zoomed in.
+      const d = dragRef.current;
+      if (d && d.id === e.pointerId) {
+        const dx = e.clientX - d.sx;
+        const dy = e.clientY - d.sy;
+        if (!d.moved && Math.hypot(dx, dy) > 8) d.moved = true;
+        if (d.moved) {
+          if (zoomRef.current > 1) applyTransform(zoomRef.current, d.px + dx, d.py + dy);
+          return;
+        }
+      }
+    }
+    if (e.pointerType === 'mouse') {
+      const { x, z } = eventToWorld(e);
+      const hit = findShrineAt(x, z) !== null || nearestPavedPoint(x, z) !== null;
+      e.currentTarget.style.cursor = zoomRef.current > 1 ? 'grab' : hit ? 'pointer' : 'default';
+    }
+  };
+
+  const onCanvasUp = (e: PointerEvent<HTMLCanvasElement>) => {
+    const tracked = pointersRef.current.has(e.pointerId);
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) pinchRef.current = null;
+    const d = dragRef.current;
+    const isTap = e.type === 'pointerup' && tracked && d && d.id === e.pointerId && !d.moved && !pinchUsedRef.current;
+    if (d && d.id === e.pointerId) dragRef.current = null;
+    if (isTap) tapAtWorld(e);
+    if (pointersRef.current.size === 1) {
+      // A finger left after a pinch or drag only pans; it never taps.
+      const rest = Array.from(pointersRef.current.entries())[0]!;
+      dragRef.current = { id: rest[0], sx: rest[1].x, sy: rest[1].y, px: panRef.current.x, py: panRef.current.y, moved: true };
+    }
+    if (pointersRef.current.size === 0) pinchUsedRef.current = false;
+  };
+
+  const onCanvasLeave = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (!pointersRef.current.has(e.pointerId)) e.currentTarget.style.cursor = zoomRef.current > 1 ? 'grab' : 'pointer';
   };
 
   // Live canvas rendering (throttled to ~20 fps; player arrow animates live).
@@ -552,7 +690,7 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
             <div className="min-w-0">
               <h2 id="sanctuary-map-title" className="text-sm font-bold sm:text-base">Sanctuary Map</h2>
               <p className="truncate text-[10px] text-muted-foreground sm:text-[11px]">
-                Tap a stone road to walk · pick a shrine to walk or fast travel
+                Tap a road to walk · pinch or + / − to zoom · drag to pan
               </p>
             </div>
           </div>
@@ -571,17 +709,57 @@ export default function SanctuaryMapModal({ peers = [] }: { peers?: StudyRoomApi
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_21rem] md:overflow-hidden">
           <div className="relative flex min-h-0 items-center justify-center bg-black/15 p-2 sm:p-3">
             <div className="relative aspect-square w-full max-w-[min(100%,64vh)] md:max-w-none">
-              <canvas
-                ref={canvasRef}
-                width={MAP_SIZE}
-                height={MAP_SIZE}
-                data-testid="sanctuary-map-canvas"
-                onClick={onCanvasClick}
-                onPointerMove={onCanvasMove}
-                role="img"
-                aria-label="Interactive Sanctuary map. Pick a shrine or a stone road."
-                className="h-full w-full rounded-2xl border border-foreground/10"
-              />
+              <div className="h-full w-full overflow-hidden rounded-2xl border border-foreground/10">
+                <canvas
+                  ref={canvasRef}
+                  width={MAP_SIZE}
+                  height={MAP_SIZE}
+                  data-testid="sanctuary-map-canvas"
+                  onPointerDown={onCanvasDown}
+                  onPointerMove={onCanvasMove}
+                  onPointerUp={onCanvasUp}
+                  onPointerCancel={onCanvasUp}
+                  onPointerLeave={onCanvasLeave}
+                  role="img"
+                  aria-label="Interactive Sanctuary map. Pick a shrine or a stone road, pinch or use the zoom buttons to zoom."
+                  className="h-full w-full touch-none [transform-origin:center_center] select-none will-change-transform"
+                  style={{ cursor: zoomUi > 1 ? 'grab' : 'pointer' }}
+                />
+              </div>
+              {/* Zoom controls — work with touch and mouse. */}
+              <div className="absolute bottom-3 right-3 flex flex-col gap-1.5" data-testid="map-zoom-controls">
+                <button
+                  type="button"
+                  data-testid="map-zoom-in"
+                  aria-label="Zoom in map"
+                  disabled={zoomUi >= MAX_ZOOM - 0.001}
+                  onClick={() => { zoomBy(1.4); clickTone('wood'); }}
+                  className="grid h-11 w-11 place-items-center rounded-full border border-foreground/15 bg-background/85 text-foreground shadow-lg backdrop-blur transition-colors hover:bg-background disabled:opacity-40"
+                >
+                  <ZoomIn className="h-5 w-5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="map-zoom-out"
+                  aria-label="Zoom out map"
+                  disabled={zoomUi <= MIN_ZOOM + 0.001}
+                  onClick={() => { zoomBy(1 / 1.4); clickTone('wood'); }}
+                  className="grid h-11 w-11 place-items-center rounded-full border border-foreground/15 bg-background/85 text-foreground shadow-lg backdrop-blur transition-colors hover:bg-background disabled:opacity-40"
+                >
+                  <ZoomOut className="h-5 w-5" aria-hidden="true" />
+                </button>
+                {zoomUi > 1.001 && (
+                  <button
+                    type="button"
+                    data-testid="map-zoom-reset"
+                    aria-label="Reset map zoom"
+                    onClick={() => { resetView(); clickTone('wood'); }}
+                    className="grid h-11 w-11 place-items-center rounded-full border border-foreground/15 bg-background/85 text-foreground shadow-lg backdrop-blur transition-colors hover:bg-background"
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
               <div className="pointer-events-none absolute left-3 top-3 hidden items-center gap-2.5 rounded-full bg-black/50 px-2.5 py-1.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-white/90 backdrop-blur-sm sm:flex">
                 <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-white" />You</span>
                 <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-emerald-300" />Friends</span>
