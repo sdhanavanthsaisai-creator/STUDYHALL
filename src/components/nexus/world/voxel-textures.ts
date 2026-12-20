@@ -354,14 +354,15 @@ const SEASON_DRAWERS: Record<VoxelSeason, Partial<Record<VoxelTextureId, Draw>>>
     grass_top: seasonalGrassTop(['#9a9448', '#a8a052', '#87813c', '#b3aa5c']),
     grass_side: seasonalGrassSide(['#9a9448', '#a8a052']),
     leaves: foliageDraw(['#c9782c', '#d98a30', '#b86424', '#e8a23a'], 9),
-    // Amber / red maple canopy on every sakura tree.
-    sakura: foliageDraw(['#d9772a', '#e8902f', '#c45a22', '#f2b044'], 9, 2),
+    // Cherry trees keep their blossom-pink canopy in autumn; maple leaves turn amber.
+    sakura: foliageDraw(['#e57fa9', '#f29ec3', '#cd6a95', '#f8b6d3', '#fde0ee'], 9, 2),
   },
   winter: {
     grass_top: seasonalGrassTop(['#dbe6f2', '#edf4fb', '#c9d9ea', '#bccfe3'], 0.55),
     grass_side: seasonalGrassSide(['#dbe6f2', '#c9d9ea']),
     leaves: foliageDraw(['#cfdfee', '#eaf3fb', '#a9c2d6', '#6f92a8'], 8),
-    sakura: foliageDraw(['#e3eef8', '#f6fbff', '#bed4e6', '#88a9bf'], 9, 2),
+    // Cherry trees stay pink in winter too; snow caps sit on top of the blossoms.
+    sakura: foliageDraw(['#e88bb3', '#f4a8ca', '#d2729c', '#fbc3dc', '#fde6f1'], 9, 2),
   },
 };
 

@@ -98,7 +98,7 @@ function applyRendererPreset(gl: THREE.WebGLRenderer, realistic: boolean, exposu
   gl.toneMapping = THREE.ACESFilmicToneMapping;
   gl.toneMappingExposure = realistic ? exposure : 1;
   gl.shadowMap.enabled = realistic;
-  gl.shadowMap.type = realistic ? THREE.PCFSoftShadowMap : prev.type;
+  gl.shadowMap.type = realistic ? THREE.PCFShadowMap : prev.type;
   if (realistic) gl.shadowMap.needsUpdate = true;
   return () => {
     gl.toneMapping = prev.toneMapping;

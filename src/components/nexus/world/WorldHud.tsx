@@ -984,7 +984,7 @@ function GameSettingsPanel() {
 
   if (!panel) return null;
 
-  const chip = 'min-h-11 rounded-full px-3 text-[11px] font-semibold transition-colors sm:min-h-9';
+  const chip = 'min-h-11 rounded-full px-3 text-[11px] font-semibold transition-colors';
 
   return (
     <div
@@ -1102,7 +1102,7 @@ function GameSettingsPanel() {
                     setSetting({ weatherMode: 'custom', customWeather: p });
                     clickTone('wood');
                   }}
-                  className={`min-h-11 rounded-full px-3 text-[11px] font-medium transition-colors sm:min-h-8 ${on ? CHIP_ON : CHIP_OFF}`}
+                  className={`min-h-11 rounded-full px-3 text-[11px] font-medium transition-colors ${on ? CHIP_ON : CHIP_OFF}`}
                 >
                   {WEATHER_PRESETS[p].label}
                 </button>
