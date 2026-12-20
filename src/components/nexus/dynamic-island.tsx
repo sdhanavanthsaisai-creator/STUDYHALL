@@ -27,24 +27,10 @@ import {
 
 const SPRING = { type: 'spring', stiffness: 300, damping: 28 } as const;
 
-// ─── Layout anchors ──────────────────────────────────────────────────────────
-// Both are external stores with stable subscribe/snapshot identities: an inline
-// closure here would resubscribe on every render and could miss a breakpoint
-// change entirely.
-const DESKTOP_QUERY = '(min-width: 768px)';
+// ─── Layout anchor ───────────────────────────────────────────────────────────
+// The topbar slot is an external store with stable subscribe/snapshot
+// identities: an inline closure here would resubscribe on every render.
 const SLOT_ID = 'island-slot';
-
-const subscribeDesktop = (onChange: () => void) => {
-  if (typeof window === 'undefined') return () => {};
-  const mq = window.matchMedia(DESKTOP_QUERY);
-  mq.addEventListener('change', onChange);
-  window.addEventListener('resize', onChange);
-  return () => {
-    mq.removeEventListener('change', onChange);
-    window.removeEventListener('resize', onChange);
-  };
-};
-const desktopSnapshot = () => typeof window !== 'undefined' && window.matchMedia(DESKTOP_QUERY).matches;
 
 /** The topbar commits after this component, so poll briefly for its slot. */
 const subscribeSlot = (onChange: () => void) => {
@@ -138,8 +124,8 @@ export default function DynamicIsland() {
   const pomo = useIsland((s) => s.pomo);
   const timer = useUI((s) => s.timer);
 
-  // Where the pill can live: the topbar slot on md+, otherwise its own layer.
-  const desktop = useSyncExternalStore(subscribeDesktop, desktopSnapshot, () => false);
+  // Where the pill can live: the topbar slot at every width, otherwise its own
+  // fixed layer as a fallback.
   const slot = useSyncExternalStore(subscribeSlot, slotSnapshot, () => null);
 
   // Reconcile timestamp-based clocks when the tab becomes visible again —
@@ -174,9 +160,9 @@ export default function DynamicIsland() {
 
   if (!mounted) return null; // hydration guard (persisted island/pomo state)
 
-  // From md up the compact pill lives inside the topbar's centre slot (a normal
-  // flex child), so it shares layout with the header controls and can never
-  // paint over them. Below md it keeps its own fixed capsule.
+  // The compact pill lives inside the topbar's centre slot (a normal flex
+  // child), so it shares layout with the header controls and can never paint
+  // over the streak pill. The fixed layer is only a fallback if no slot exists.
   const fixedLayer = (
     <div className="pointer-events-none fixed inset-x-0 top-2.5 z-[60] flex flex-col items-center max-md:top-[calc(env(safe-area-inset-top,0px)+0.4rem)]">
       <CompactPill musicPlaying={musicPlaying} />
@@ -196,7 +182,7 @@ export default function DynamicIsland() {
         <div className="pointer-events-none fixed inset-x-0 top-2.5 z-[60] flex flex-col items-center max-md:top-[calc(env(safe-area-inset-top,0px)+0.4rem)]">
           <ExpandedPanel musicPlaying={musicPlaying} onMusicChange={setMusicPlaying} />
         </div>
-      ) : desktop && slot ? (
+      ) : slot ? (
         createPortal(<CompactPill musicPlaying={musicPlaying} />, slot)
       ) : (
         fixedLayer
@@ -248,22 +234,21 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
 
   return (
     <>
-      {/* Phones: compact tappable capsule, horizontally scrollable metric strip.
-          Shows two metrics at once (timer state + focus minutes), swipe for
-          Pomodoro, habit score and the lo-fi mini player.
-          Left offset 4rem clears the menu button. The width leaves 9.5rem for
-          that offset plus the streak pill, the 8 px gap and the header padding,
-          so the capsule never reaches the pill, at 320 px and up. */}
+      {/* Phones: a very short tappable capsule that shows only the live status
+          (focus minutes, free timer, Pomodoro or alert). It sits in the header
+          slot between the menu button and the streak pill, so it never overlaps
+          either. Tap it to open the full panel with all metrics and music. */}
       <motion.div
+        data-testid="island-compact-pill"
         layoutId="island-pod"
         animate={pulse}
         whileTap={{ scale: 0.97 }}
         transition={SPRING}
-        className="island-shell pointer-events-auto ml-[4rem] flex h-11 w-[min(288px,calc(100vw-9.5rem))] cursor-pointer items-center self-start overflow-hidden rounded-full pl-3 pr-1 text-foreground whitespace-nowrap md:hidden"
+        className="island-shell pointer-events-auto flex h-10 max-w-full min-w-0 cursor-pointer items-center overflow-hidden rounded-full pl-3 pr-2 text-foreground whitespace-nowrap md:hidden"
       >
         <button
           type="button"
-          className="pointer-events-auto flex h-full max-w-[58%] shrink-0 cursor-pointer items-center gap-2 overflow-hidden pr-1"
+          className="pointer-events-auto flex h-full min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden"
           onClick={() => useIsland.getState().expand()}
           aria-label="Open Dynamic Island"
         >
@@ -274,7 +259,7 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
                   alert.tone === 'success' ? 'bg-foreground' : alert.tone === 'warning' ? 'bg-foreground/55' : 'bg-[var(--primary)]'
                 }`}
               />
-              <span className="truncate text-xs font-medium">{alert.title}</span>
+              <span className="max-w-[7.5rem] truncate text-xs font-medium">{alert.title}</span>
             </>
           ) : timerActive ? (
             <>
@@ -283,8 +268,6 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
                   timer.running ? 'island-live-dot animate-pulse bg-[var(--primary)]' : 'bg-white/40'
                 }`}
               />
-              {/* No subject label here: at 320 px the clock needs the room, and
-                  the expanded island and the timer view still name it. */}
               <span className="shrink-0 font-mono text-[11px] tabular-nums">{secondsToClock(timerElapsedMs(timer) / 1000)}</span>
             </>
           ) : pomoActive ? (
@@ -295,7 +278,7 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
                 }`}
               />
               <span className="shrink-0 font-mono text-[11px] tabular-nums">{fmtMs(pomoLeft)}</span>
-              <span className="text-[10px] text-white/55">
+              <span className="truncate text-[10px] text-white/55">
                 {pomo.phase === 'focus' ? 'Focus' : pomo.phase === 'longBreak' ? 'Long break' : 'Break'}
               </span>
             </>
@@ -306,40 +289,7 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
             </>
           )}
         </button>
-        {/* Metric strip — swipeable */}
-        <div
-          className="island-metric-strip flex min-w-0 flex-1 snap-x snap-mandatory items-center gap-1.5 overflow-x-auto overscroll-contain px-1"
-          role="group"
-          aria-label="Live metrics — swipe for more"
-        >
-          <MetricChip label="focus" value={minutesToHM(todayMin)} first />
-          <MetricChip label="pomo" value={pomoActive ? fmtMs(pomoLeft) : 'idle'} />
-          <MetricChip label="habits" value={habitScore} />
-          <div className="shrink-0 snap-start">
-            <button
-              type="button"
-              onClick={() => {
-                if (musicPlaying) lofiEngine.pause();
-                else {
-                  lofiEngine.unlock();
-                  lofiEngine.play();
-                }
-              }}
-              aria-label={musicPlaying ? 'Pause lo-fi music' : 'Play lo-fi music'}
-              className="flex h-8 min-w-16 snap-start items-center justify-center gap-1.5 rounded-full bg-white/[0.08] px-2.5 text-[10px] text-white/85 ring-1 ring-white/10 transition active:scale-95"
-            >
-              {musicPlaying ? (
-                <span className="island-eq flex h-3.5 shrink-0 items-center gap-[2px]" aria-hidden="true">
-                  <span /><span /><span /><span />
-                </span>
-              ) : (
-                <Music className="h-3 w-3 shrink-0" aria-hidden="true" />
-              )}
-              <span className="font-mono tabular-nums">{musicPlaying ? 'on' : 'lo-fi'}</span>
-            </button>
-          </div>
-        </div>
-        <ChevronDown className="mx-1 h-4 w-4 shrink-0 text-white/40" aria-hidden="true" />
+        <ChevronDown className="ml-1 h-4 w-4 shrink-0 text-white/40" aria-hidden="true" />
       </motion.div>
 
       {/* Desktop: original glass pill. Keep it out of the mobile shared-layout
@@ -418,23 +368,6 @@ function CompactPill({ musicPlaying }: { musicPlaying: boolean }) {
       </motion.button>
     </>
   );
-}
-
-/** One metric in the mobile swipe strip. */
-function MetricChip({ label, value, first = false }: { label: string; value: string; first?: boolean }) {
-  return (
-    <span
-      className={cnxChip(first)}
-      role="status"
-      aria-label={`${label}: ${value}`}
-    >
-      <span className="text-[9px] uppercase tracking-[0.08em] text-white/45">{label}</span>
-      <span className="font-mono text-[11px] font-semibold tabular-nums text-white/95">{value}</span>
-    </span>
-  );
-}
-function cnxChip(first: boolean) {
-  return `flex h-8 w-[calc(100%+8px)] shrink-0 snap-start items-center justify-center gap-1.5 rounded-full bg-white/[0.06] px-2.5 ring-1 ring-white/10 ${first ? 'ring-white/20' : ''}`;
 }
 
 // ─── Expanded panel ───────────────────────────────────────────────────────────

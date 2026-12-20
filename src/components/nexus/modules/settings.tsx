@@ -820,7 +820,7 @@ export default function SettingsModule() {
         title={moduleMeta('settings').label}
         subtitle={moduleMeta('settings').blurb}
       />
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <PersonalizationCard />
         <ProfileCard />
         <AccountCard />

@@ -19,7 +19,7 @@ import { cumulativeFocusHours } from '@/lib/nexus/campus-evolution';
 import { computeStreak } from '@/lib/nexus/utils';
 import { skinFaceDataUrl } from '@/lib/nexus/mcpack-parser';
 import { useWorldUI } from '@/components/nexus/world/world-store';
-import type { CompanionMood } from '@/components/nexus/world/CharacterRig';
+import { EMOTES, type AvatarEmoteId, type CompanionMood } from '@/components/nexus/world/CharacterRig';
 
 const CharacterStageCanvas = dynamic(() => import('@/components/nexus/world/CharacterStageCanvas'), {
   ssr: false,
@@ -171,17 +171,39 @@ export default function ProfileCharacterStage({
   const rotationRef = useRef(0);
   const drag = useRef<{ x: number; yaw: number } | null>(null);
   const [wave, setWave] = useState<{ id: string; start: number } | null>(null);
+  const [userEmote, setUserEmote] = useState<{ id: AvatarEmoteId; start: number } | null>(null);
+  const [emoteActive, setEmoteActive] = useState<AvatarEmoteId | null>(null);
+  const emoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emoteUntil = useRef(0);
 
-  // Gentle periodic hand wave when full motion is allowed.
+  // Gentle periodic hand wave when full motion is allowed and the user is not
+  // playing an emote of their own.
   useEffect(() => {
     if (!animate || companionMood) return;
     let interval = 0;
     const t = window.setTimeout(() => {
+      if (performance.now() < emoteUntil.current) return;
       setWave({ id: 'wave', start: performance.now() });
-      interval = window.setInterval(() => setWave({ id: 'wave', start: performance.now() }), 7000);
+      interval = window.setInterval(() => {
+        if (performance.now() < emoteUntil.current) return;
+        setWave({ id: 'wave', start: performance.now() });
+      }, 7000);
     }, 900);
     return () => { window.clearTimeout(t); window.clearInterval(interval); };
   }, [animate, companionMood]);
+
+  useEffect(() => () => { if (emoteTimer.current) clearTimeout(emoteTimer.current); }, []);
+
+  const playEmote = (id: AvatarEmoteId) => {
+    const def = EMOTES.find((e) => e.id === id);
+    const duration = def?.durationMs ?? 2600;
+    const now = performance.now();
+    emoteUntil.current = now + duration;
+    setUserEmote({ id, start: now });
+    setEmoteActive(id);
+    if (emoteTimer.current) clearTimeout(emoteTimer.current);
+    emoteTimer.current = setTimeout(() => setEmoteActive(null), duration);
+  };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (!animate) return;
@@ -240,7 +262,7 @@ export default function ProfileCharacterStage({
           <CharacterStageCanvas
             config={effectiveConfig}
             skin={effectiveSkin}
-            emote={wave}
+            emote={userEmote ?? wave}
             companionMood={companionMood}
             rotationRef={rotationRef}
           />
@@ -251,6 +273,32 @@ export default function ProfileCharacterStage({
           {animate ? 'Live 3D · drag to turn' : 'Static portrait'}
         </span>
       </div>
+      {animate && !companionMood && (
+        <div
+          data-testid="profile-emote-bar"
+          className="slim-scroll flex gap-1.5 overflow-x-auto border-t border-foreground/10 px-3 py-2"
+          role="group"
+          aria-label="Character emotes"
+        >
+          {EMOTES.map((e) => (
+            <button
+              key={e.id}
+              type="button"
+              data-testid={`profile-emote-${e.id}`}
+              aria-pressed={emoteActive === e.id}
+              onClick={() => playEmote(e.id)}
+              className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[10px] font-semibold transition-colors ${
+                emoteActive === e.id
+                  ? 'border-foreground/40 bg-foreground/15'
+                  : 'border-foreground/12 bg-foreground/[0.04] hover:bg-foreground/10'
+              }`}
+            >
+              <span aria-hidden="true">{e.icon}</span>
+              {e.label}
+            </button>
+          ))}
+        </div>
+      )}
       {showMeta && (
         <div className="space-y-2 border-t border-foreground/10 p-3">
           <div className="flex items-start justify-between gap-2">

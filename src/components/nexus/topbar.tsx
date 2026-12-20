@@ -112,17 +112,17 @@ export default function Topbar() {
         <p className="hidden truncate text-[11px] text-muted-foreground sm:block">{fmtDayFull(todayKey())} · {profile.university}</p>
       </div>
 
-      {/* Centre slot: from md up the Dynamic Island portals its compact pill in
-          here, so the two share one flex row and cannot overlap. Below md the
-          island renders its own fixed capsule, and this slot stays collapsed. */}
+      {/* Centre slot: the Dynamic Island portals its compact pill in here at
+          every width, so the two share one flex row and can never overlap the
+          streak pill or the game button. */}
       <div
         id="island-slot"
-        className="hidden min-w-0 flex-1 items-center justify-center px-2 md:flex"
+        className="flex min-w-0 flex-1 items-center justify-center px-1 md:px-2"
       />
 
       {/* Streak pill — the primary streak animation (flame, digits, ring).
-          On phones the row is menu, island, pill: the island needs the width,
-          and search and voice are in the nav sheet and the ⌘K palette. */}
+          On phones the row is menu, island, pill: the island is a short
+          capsule and search and voice live in the nav sheet and ⌘K palette. */}
       <div className="ml-auto flex shrink-0">
         <StreakPopover />
       </div>
