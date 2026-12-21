@@ -15,7 +15,6 @@ Claim the files or folders you will edit *before* making changes.
 
 | Agent | Task | Locked Files / Folders | Started | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| *(empty)* | — | — | — | — |
 
 ## Shared Contracts & Fragile Areas
 *(Optional: list files that require extra care before editing, e.g., database schemas, auth config, `.env.example`, package manifests, global styles.)*
@@ -28,6 +27,14 @@ If you need to edit a file locked by another agent, or spotted a conflict, stop 
 ## Handoff Log (Newest First)
 Leave brief, clear notes for the other agent whenever you finish a task.
 
+- **[2026-12-21] Buffy**
+  - **Changed:** `src/components/nexus/nexus-app.tsx`, `src/components/nexus/world/useMobileLandscape.ts`, `src/components/nexus/world/WeatherControlPill.tsx` — startup now defaults to App Mode unless the URL explicitly requests Game Mode (`/world` or `?mode=game`, marked by `markGameModeUrl()` before a click-driven switch); exiting removes the marker. The weather picker now measures viewport space, flips above the pill, clamps horizontally, adds safe scroll/reposition handlers and z-index 100.
+  - **Shared impact:** New exported helper `markGameModeUrl()` in `useMobileLandscape.ts`; `workspaceMode === 'game'` is now URL-gated on boot in `NexusApp` even if saved/cloud state says `game`.
+  - **Next / Heads-up for other AI:** Enter Game Mode only through `enterGameModeWithLandscape` (or set `?mode=game` / navigate to `/world`). Do not rely on persisted `workspaceMode: 'game'` surviving a fresh open.
+- **[2026-12-20] Buffy**
+  - **Changed:** `src/components/nexus/world/{CameraRig.tsx,WorldHud.tsx,EmoteSystem.tsx,BedrockSkinAvatar.tsx,CharacterRig.tsx,CharacterStageCanvas.tsx,voxel-player.tsx,voxel-avatars.tsx,WardrobeShopModal.tsx,SanctuaryShowcaseModal.tsx}`, removed `AnimeAvatar.tsx`, `src/components/nexus/{ProfileCharacterStage.tsx,AiCompanionStage.tsx,modules/friends.tsx}`, `src/lib/nexus/{skin-catalog.ts,wardrobe-catalog.ts,store.ts,types.ts}` — closer 3rd-person camera, Emote button beside Jump/Roll with compact anchored emote tray, Original Avatar removed with default bundled skin fallback and persist migration v16.
+  - **Shared impact:** `AvatarPose` now lives in `CharacterRig.tsx`; `CharacterAvatar` no longer takes `config`; `EmoteDef.short` added; `defaultSkinId()` added to `wardrobe-catalog.ts`; `equipSkin(null)` equips the default skin; persist version 16.
+  - **Next / Heads-up for other AI:** Do not re-add procedural avatar fields to wardrobe UI; use `resolveAvatarSkin`/`useEquippedSkin` for display.
 - **[YYYY-MM-DD HH:MM] [Agent Name]**
   - **Changed:** *(files/modules touched)*
   - **Shared impact:** *(new/changed types, APIs, routes, props, env vars, or "None")*

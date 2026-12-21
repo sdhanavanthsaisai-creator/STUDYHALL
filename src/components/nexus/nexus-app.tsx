@@ -88,6 +88,13 @@ function BootScreen() {
   );
 }
 
+function urlExplicitlyRequestsGame(): boolean {
+  if (typeof window === 'undefined') return false;
+  const url = new URL(window.location.href);
+  return url.pathname === '/world' || url.pathname.startsWith('/world/')
+    || url.searchParams.get('mode') === 'game';
+}
+
 export default function NexusApp() {
   const hydrated = useNexus((s) => s._hydrated);
   const theme = useNexus((s) => s.settings.theme);
@@ -170,17 +177,17 @@ export default function NexusApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, [setPaletteOpen]);
 
-  // URL activation: /world or ?mode=game boots the campus; ?mode=app returns.
-  // The store stays the source of truth — the URL only nudges it on entry.
+  // URL activation: /world or ?mode=game boots the campus; everything else —
+  // including a fresh open at `/` with a saved Game Mode — lands on App Mode.
   useEffect(() => {
     const apply = () => {
       const url = new URL(window.location.href);
       const qMode = url.searchParams.get('mode');
       const onWorld = url.pathname === '/world' || url.pathname.startsWith('/world/');
       const current = useNexus.getState().settings.workspaceMode;
-      if ((qMode === 'game' || onWorld) && current !== 'game') {
-        setSetting({ workspaceMode: 'game' });
-      } else if (qMode === 'app' && current !== 'app') {
+      if (onWorld || qMode === 'game') {
+        if (current !== 'game') setSetting({ workspaceMode: 'game' });
+      } else if (current !== 'app') {
         setSetting({ workspaceMode: 'app' });
       }
     };
@@ -189,15 +196,30 @@ export default function NexusApp() {
     return () => window.removeEventListener('popstate', apply);
   }, [setSetting]);
 
-  // Leaving Game Mode while on /world returns to the home route. Only on a
-  // real game→app transition — on mount the URL-activation effect above may
-  // still be flipping the persisted mode to game, and must not be scrubbed.
+  // Re-check whenever the mode changes (click, palette, cloud restore): Game
+  // Mode only stays on when the URL asks for it.
+  useEffect(() => {
+    if (urlExplicitlyRequestsGame()) {
+      if (workspaceMode !== 'game') setSetting({ workspaceMode: 'game' });
+    } else if (workspaceMode === 'game') {
+      setSetting({ workspaceMode: 'app' });
+    }
+  }, [workspaceMode, setSetting]);
+
+  // Leaving Game Mode returns to the home route and drops the ?mode=game
+  // marker. Only on a real game→app transition — on mount the URL-activation
+  // effect above may still be settling the saved mode.
   const prevModeRef = useRef(workspaceMode);
   useEffect(() => {
     const wasGame = prevModeRef.current === 'game';
     prevModeRef.current = workspaceMode;
-    if (wasGame && workspaceMode === 'app' && window.location.pathname.startsWith('/world')) {
+    if (!wasGame || workspaceMode !== 'app') return;
+    const url = new URL(window.location.href);
+    if (url.pathname.startsWith('/world')) {
       window.history.replaceState(null, '', '/');
+    } else if (url.searchParams.get('mode') === 'game') {
+      url.searchParams.delete('mode');
+      window.history.replaceState(null, '', url);
     }
   }, [workspaceMode]);
 
@@ -208,7 +230,10 @@ export default function NexusApp() {
   // ── Game Mode: the voxel campus owns the viewport; the global overlays
   // (⌘K, AI drawer, voice, pop-ups, streak, eggs) stay mounted so every
   // feature keeps working and switching back is instant.
-  if (workspaceMode === 'game') {
+  // Game Mode renders only with an explicit URL signal (`/world`, `?mode=game`,
+  // or the marker a click writes before switching). Saved state alone never
+  // opens the campus on startup.
+  if (workspaceMode === 'game' && urlExplicitlyRequestsGame()) {
     return (
       <div className="relative h-[100dvh] overflow-hidden bg-background text-foreground">
         <GameMode />

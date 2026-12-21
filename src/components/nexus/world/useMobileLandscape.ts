@@ -129,9 +129,29 @@ export function releaseLandscapeImmersive(): void {
  * Tap handler helper: request landscape/fullscreen in the same user gesture,
  * then switch the workspace to Game Mode.
  */
+/**
+ * Mark the current URL as an explicit Game Mode entry (`?mode=game`) unless it
+ * already points at `/world`. Startup reads this marker, so a normal open of
+ * the app never resumes Game Mode from saved state alone.
+ */
+export function markGameModeUrl(): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  const onWorld = url.pathname === '/world' || url.pathname.startsWith('/world/');
+  if (!onWorld && url.searchParams.get('mode') !== 'game') {
+    url.searchParams.set('mode', 'game');
+    window.history.replaceState(window.history.state, '', url);
+  }
+}
+
+/**
+ * Tap handler helper: mark the URL, request landscape/fullscreen in the same
+ * user gesture, then switch the workspace to Game Mode.
+ */
 export function enterGameModeWithLandscape(
   setSetting: (patch: { workspaceMode: 'game' | 'app' }) => void,
 ): void {
+  markGameModeUrl();
   requestLandscapeImmersive();
   setSetting({ workspaceMode: 'game' });
 }

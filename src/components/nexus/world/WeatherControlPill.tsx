@@ -27,10 +27,40 @@ const WEATHER_ICONS: Record<WeatherPreset, WeatherIcon> = {
 };
 
 interface MenuPosition {
-  top: number;
+  top?: number;
+  bottom?: number;
   right: number;
   width: number;
   maxHeight: number;
+}
+
+const EDGE = 12;
+const GAP = 8;
+
+/**
+ * Anchor the picker to the pill, flipping above it when the lower half of the
+ * viewport is too short (phones in landscape, or the pill low in the HUD
+ * drawer) so the panel always stays on screen.
+ */
+function measureMenu(button: HTMLButtonElement): MenuPosition {
+  const rect = button.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = Math.max(200, Math.min(320, vw - EDGE * 2));
+  // Keep the panel on screen horizontally too: the pill can sit in the left
+  // column of the HUD drawer, so anchoring only to its right edge would push a
+  // 320px panel off the left side of a phone in portrait.
+  const rightMax = Math.max(EDGE, vw - width - EDGE);
+  const right = Math.min(Math.max(vw - rect.right, EDGE), rightMax);
+  const below = vh - rect.bottom - GAP - EDGE;
+  const above = rect.top - GAP - EDGE;
+  const openUp = below < 240 && above > below;
+  const available = openUp ? above : below;
+  const maxHeight = Math.max(160, Math.min(available, vh - EDGE * 2));
+  if (openUp) {
+    return { bottom: Math.max(EDGE, vh - rect.top + GAP), right, width, maxHeight };
+  }
+  return { top: Math.max(EDGE, rect.bottom + GAP), right, width, maxHeight };
 }
 
 export default function WeatherControlPill() {
@@ -46,17 +76,7 @@ export default function WeatherControlPill() {
   useEffect(() => {
     if (!open) return;
     const place = () => {
-      const rect = buttonRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const width = Math.min(320, window.innerWidth - 24);
-      const right = Math.max(12, window.innerWidth - rect.right);
-      const top = rect.bottom + 8;
-      setMenuPos({
-        top,
-        right,
-        width,
-        maxHeight: Math.max(200, window.innerHeight - top - 16),
-      });
+      if (buttonRef.current) setMenuPos(measureMenu(buttonRef.current));
     };
     place();
     const onDown = (e: PointerEvent) => {
@@ -70,10 +90,14 @@ export default function WeatherControlPill() {
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
     window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    window.visualViewport?.addEventListener('resize', place);
     return () => {
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+      window.visualViewport?.removeEventListener('resize', place);
     };
   }, [open]);
 
@@ -81,16 +105,7 @@ export default function WeatherControlPill() {
     if (open) {
       setOpen(false);
     } else {
-      const rect = buttonRef.current?.getBoundingClientRect();
-      if (rect) {
-        const top = rect.bottom + 8;
-        setMenuPos({
-          top,
-          right: Math.max(12, window.innerWidth - rect.right),
-          width: Math.min(320, window.innerWidth - 24),
-          maxHeight: Math.max(200, window.innerHeight - top - 16),
-        });
-      }
+      if (buttonRef.current) setMenuPos(measureMenu(buttonRef.current));
       setOpen(true);
     }
     clickTone('wood');
@@ -122,13 +137,14 @@ export default function WeatherControlPill() {
         transition={{ duration: 0.14 }}
         style={{
           position: 'fixed',
-          top: menuPos.top,
+          ...(menuPos.bottom !== undefined ? { bottom: menuPos.bottom } : { top: menuPos.top }),
           right: menuPos.right,
           width: menuPos.width,
           maxHeight: menuPos.maxHeight,
-          zIndex: 90,
+          zIndex: 100,
+          touchAction: 'pan-y',
         }}
-        className="glass-strong overflow-y-auto rounded-2xl border border-foreground/15 bg-background/90 p-2.5 text-left shadow-2xl"
+        className="glass-strong slim-scroll overflow-y-auto overscroll-contain rounded-2xl border border-foreground/15 bg-background/90 p-2.5 text-left shadow-2xl"
       >
         <div className="mb-1.5 flex items-center justify-between px-1">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Sanctuary weather</p>
