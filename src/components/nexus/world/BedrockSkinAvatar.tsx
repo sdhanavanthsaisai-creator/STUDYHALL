@@ -11,23 +11,23 @@
 // remapped on a canvas: right-limb texels are mirrored into the left-limb
 // slots (faces flipped, inner/outer sides swapped) exactly like the game does.
 //
-// The rig mirrors the procedural AnimeAvatar's motion system (idle breathing,
-// walk swing, seated studying with a glowing book, break cheer/sing, jump) so
-// the two avatars are drop-in replacements for each other — see CharacterAvatar.
+// The rig also runs with a lightweight neutral skin when no texture is
+// available (zero avatars, a missing custom import or a load failure), so
+// every player, peer and preview always renders a complete character.
+// Motion: idle breathing, walk swing, seated studying with a glowing book,
+// break cheer/sing, jump and the shared emote set.
 
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { AnimeAvatar, type AvatarPose } from './AnimeAvatar';
-import { armMotionScale, companionAt, emoteAt, type CompanionMood } from './CharacterRig';
-import type { AvatarConfig } from '@/lib/nexus/wardrobe-catalog';
+import { armMotionScale, companionAt, emoteAt, type AvatarPose, type CompanionMood } from './CharacterRig';
 import type { AvatarSkin } from '@/lib/nexus/skin-catalog';
 import { useNexus } from '@/lib/nexus/store';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
 export type { AvatarSkin };
 
-/** World units per skin pixel — the rig is 32px tall ≈ the AnimeAvatar's 1.86. */
+/** World units per skin pixel — the rig is 32px tall (~1.86 world units). */
 const PIXEL = 1.86 / 32;
 /** Overlay (second layer) inflation, per the campus spec: +0.04 scale. */
 const OVERLAY_SCALE = 1.04;
@@ -175,7 +175,7 @@ function SkinBox({ dims, uv, uvDims, material, position, scale }: SkinBoxProps) 
   return <mesh geometry={geometry} material={material} position={position} />;
 }
 
-// ─── Pose system (mirrors the AnimeAvatar joints 1:1) ─────────────────────────
+// ─── Pose system ──────────────────────────────────────────────────────────────
 
 interface JointTargets {
   legL: number; legR: number;
@@ -194,7 +194,8 @@ const POSE_TARGETS: Record<AvatarPose, JointTargets> = {
 };
 
 export interface BedrockSkinAvatarProps {
-  skin: AvatarSkin;
+  /** Skin to render. Null renders the lightweight neutral fallback rig. */
+  skin: AvatarSkin | null;
   /** Static pose (shop preview). Ignored while `poseRef` is provided. */
   pose?: AvatarPose;
   /** Live pose channel from the player controller. */
@@ -208,23 +209,30 @@ export interface BedrockSkinAvatarProps {
 }
 
 export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote, companionMood }: BedrockSkinAvatarProps) {
-  const texture = useSkinTexture(skin.textureUrl);
+  const texture = useSkinTexture(skin?.textureUrl ?? null);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
   const motion = useEffectiveMotion();
   // Arm / emote motion: only runs at full motion without reduce3d.
   const armAmp = armMotionScale(reduce3d, motion);
 
+  // Neutral fallback materials when there is no usable texture.
   const baseMat = useMemo(
-    () => new THREE.MeshLambertMaterial(texture ? { map: texture } : {}),
+    () => new THREE.MeshLambertMaterial(texture ? { map: texture } : { color: '#d9dde6' }),
     [texture],
   );
   const overlayMat = useMemo(
     () => new THREE.MeshLambertMaterial(
-      texture ? { map: texture, alphaTest: 0.5, side: THREE.DoubleSide } : { alphaTest: 0.5, side: THREE.DoubleSide },
+      texture
+        ? { map: texture, alphaTest: 0.5, side: THREE.DoubleSide }
+        : { color: '#b9c0cd', side: THREE.DoubleSide },
     ),
     [texture],
   );
-  useEffect(() => () => { baseMat.dispose(); overlayMat.dispose(); }, [baseMat, overlayMat]);
+  const headMat = useMemo(
+    () => new THREE.MeshLambertMaterial(texture ? { map: texture } : { color: '#e8d4bd' }),
+    [texture],
+  );
+  useEffect(() => () => { baseMat.dispose(); overlayMat.dispose(); headMat.dispose(); }, [baseMat, overlayMat, headMat]);
 
   const root = useRef<THREE.Group>(null);
   const torso = useRef<THREE.Group>(null);
@@ -241,9 +249,9 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote
   const joints = useRef<JointTargets>({ ...POSE_TARGETS.idle });
 
   // Pixel metrics — slim arms are 3px wide instead of 4px.
-  const s = skin.resolution === '128x128' || skin.resolution === '128x64' ? 2 : 1;
-  const armW = skin.armModel === 'slim' ? 3 : 4;
-  const armX = skin.armModel === 'slim' ? 0.5 : 1; // box centre offset from the shoulder pivot
+  const s = skin?.resolution === '128x128' || skin?.resolution === '128x64' ? 2 : 1;
+  const armW = skin?.armModel === 'slim' ? 3 : 4;
+  const armX = skin?.armModel === 'slim' ? 0.5 : 1; // box centre offset from the shoulder pivot
   const inflate = (d: number): number => d * OVERLAY_SCALE;
 
   useFrame((state, dt) => {
@@ -396,8 +404,6 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote
     }
   });
 
-  if (!texture) return null; // texture is a few KB — this frame gap is imperceptible
-
   return (
     <group ref={root}>
       <group scale={PIXEL}>
@@ -443,7 +449,7 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote
 
           {/* Head — neck pivot at y = 24px. */}
           <group ref={head} position={[0, 12, 0]}>
-            <SkinBox dims={[8, 8, 8]} uv={[0, 0]} uvDims={[8, 8, 8]} material={baseMat} position={[0, 4, 0]} scale={s} />
+            <SkinBox dims={[8, 8, 8]} uv={[0, 0]} uvDims={[8, 8, 8]} material={headMat} position={[0, 4, 0]} scale={s} />
             <SkinBox dims={[inflate(8), inflate(8), inflate(8)]} uv={[32, 0]} uvDims={[8, 8, 8]} material={overlayMat} position={[0, 4, 0]} scale={s} />
           </group>
         </group>
@@ -465,12 +471,10 @@ export function BedrockSkinAvatar({ skin, pose = 'idle', poseRef, walkRef, emote
   );
 }
 
-// ─── The chooser — one component, both avatar systems ─────────────────────────
+// ─── The avatar component ─────────────────────────────────────────────────────
 
 export interface CharacterAvatarProps {
-  /** Procedural wardrobe look (also the remote-peer fallback). */
-  config: AvatarConfig;
-  /** When set, a real Bedrock skin renders instead of the procedural rig. */
+  /** Equipped Bedrock skin. Null renders the neutral fallback rig. */
   skin?: AvatarSkin | null;
   pose?: AvatarPose;
   poseRef?: MutableRefObject<AvatarPose>;
@@ -482,9 +486,9 @@ export interface CharacterAvatarProps {
   castShadow?: boolean;
 }
 
-/** Renders the equipped Bedrock skin, falling back to the procedural anime
- *  avatar whenever no skin is equipped (or the texture is unavailable). */
-export function CharacterAvatar({ config, skin, pose, poseRef, walkRef, emote, companionMood, castShadow = false }: CharacterAvatarProps) {
+/** Renders the equipped Bedrock skin, or a lightweight neutral fallback rig
+ *  when no skin or texture is available. */
+export function CharacterAvatar({ skin, pose, poseRef, walkRef, emote, companionMood, castShadow = false }: CharacterAvatarProps) {
   const root = useRef<THREE.Group>(null);
   useEffect(() => {
     const group = root.current;
@@ -495,14 +499,10 @@ export function CharacterAvatar({ config, skin, pose, poseRef, walkRef, emote, c
       mesh.castShadow = castShadow;
       mesh.receiveShadow = castShadow;
     });
-  }, [castShadow, skin, config]);
+  }, [castShadow, skin]);
   return (
     <group ref={root}>
-      {skin ? (
-        <BedrockSkinAvatar skin={skin} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} companionMood={companionMood} />
-      ) : (
-        <AnimeAvatar config={config} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} companionMood={companionMood} />
-      )}
+      <BedrockSkinAvatar skin={skin ?? null} pose={pose} poseRef={poseRef} walkRef={walkRef} emote={emote} companionMood={companionMood} />
     </group>
   );
 }

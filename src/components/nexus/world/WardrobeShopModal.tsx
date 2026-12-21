@@ -1,16 +1,15 @@
 'use client';
 
 // ─── Style Boutique — the Focus-Coin wardrobe shop ─────────────────────────────
-// Spend Focus Coins earned purely from real study time on anime characters,
-// outfits, hairstyles, hair colors, accessories — and real Minecraft Bedrock
-// .mcpack skins. Left: a live rotating 3D preview (instant — procedural avatar
-// or UV-mapped Bedrock skin rig). Right: the catalog with Equip / Unlock
-// buttons and the coin balance in tabular-nums. The "My Imports" tab parses
-// .mcpack / .png files entirely in the browser and stores them on this device
-// only. The turntable stops when motion is calm, off, or reduce3d is on
-// (still fully usable).
+// Spend Focus Coins earned purely from real study time on real Minecraft
+// Bedrock .mcpack skins. Left: a live rotating 3D preview (UV-mapped Bedrock
+// skin rig, with a neutral fallback when no skin is available). Right: the
+// catalog with Equip / Unlock buttons and the coin balance in tabular-nums.
+// The "My Imports" tab parses .mcpack / .png files entirely in the browser and
+// stores them on this device only. The turntable stops when motion is calm,
+// off, or reduce3d is on (still fully usable).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -21,9 +20,7 @@ import { useNexus } from '@/lib/nexus/store';
 import { useIsland } from '@/lib/nexus/island-store';
 import { clickTone } from '@/lib/nexus/feedback';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
-import {
-  WARDROBE_ITEMS, sanitizeAvatarConfig, type AvatarConfig, type WardrobeCategory,
-} from '@/lib/nexus/wardrobe-catalog';
+import { defaultSkinId } from '@/lib/nexus/wardrobe-catalog';
 import { BUNDLED_SKINS, type BundledSkinEntry } from '@/lib/nexus/bundled-skins.generated';
 import {
   importSkinFiles, listCustomSkins, deleteCustomSkin, setCustomSkinArmModel,
@@ -35,40 +32,12 @@ import {
 } from '@/lib/nexus/skin-catalog';
 import { CharacterAvatar } from './BedrockSkinAvatar';
 
-type ShopTab = WardrobeCategory | 'skins' | 'mySkins';
+type ShopTab = 'skins' | 'mySkins';
 
 const CATEGORY_LABELS: { id: ShopTab; label: string }[] = [
   { id: 'skins', label: 'Skins' },
-  { id: 'character', label: 'Characters' },
-  { id: 'outfit', label: 'Outfits' },
-  { id: 'hair', label: 'Hairstyles' },
-  { id: 'hairColor', label: 'Colors' },
-  { id: 'accessory', label: 'Accessories' },
   { id: 'mySkins', label: 'My Imports' },
 ];
-
-/** Which config slot does an item of this category occupy? */
-function applyToConfig(base: AvatarConfig, category: WardrobeCategory, itemId: string): AvatarConfig {
-  switch (category) {
-    case 'character': return { ...base, character: itemId as AvatarConfig['character'] };
-    case 'outfit': return { ...base, outfit: itemId as AvatarConfig['outfit'] };
-    case 'hair': return { ...base, hair: itemId as AvatarConfig['hair'] };
-    case 'hairColor': return { ...base, hairColor: itemId as AvatarConfig['hairColor'] };
-    case 'accessory': return { ...base, accessory: itemId as AvatarConfig['accessory'] };
-    default: return base;
-  }
-}
-
-function isEquipped(equipped: AvatarConfig, category: WardrobeCategory, itemId: string): boolean {
-  switch (category) {
-    case 'character': return equipped.character === itemId;
-    case 'outfit': return equipped.outfit === itemId;
-    case 'hair': return equipped.hair === itemId;
-    case 'hairColor': return equipped.hairColor === itemId;
-    case 'accessory': return equipped.accessory === itemId;
-    default: return false;
-  }
-}
 
 // ─── 3D preview ────────────────────────────────────────────────────────────────
 
@@ -81,7 +50,7 @@ function PreviewAim() {
   return null;
 }
 
-function Turntable({ config, skin, spin, pose }: { config: AvatarConfig; skin: AvatarSkin | null; spin: boolean; pose: 'idle' | 'studying' }) {
+function Turntable({ skin, spin, pose }: { skin: AvatarSkin | null; spin: boolean; pose: 'idle' | 'studying' }) {
   const group = useRef<THREE.Group>(null);
   useFrame((_, dt) => {
     if (group.current && spin) group.current.rotation.y += dt * 0.55;
@@ -89,7 +58,7 @@ function Turntable({ config, skin, spin, pose }: { config: AvatarConfig; skin: A
   return (
     <group position={[0, -0.85, 0]}>
       <group ref={group}>
-        <CharacterAvatar config={config} skin={skin} pose={pose} />
+        <CharacterAvatar skin={skin} pose={pose} />
       </group>
       {/* boutique platform */}
       <mesh position={[0, 0.045, 0]} rotation-x={-Math.PI / 2}>
@@ -122,80 +91,34 @@ function SkinThumb({ url, resolution, alt }: { url: string; resolution: BundledS
   return <img src={src} alt={alt} className="h-12 w-12 shrink-0 rounded-lg border border-foreground/15" style={{ imageRendering: 'pixelated' }} />;
 }
 
-/** Tiny procedural-avatar badge for the "Original Avatar" card. */
-function ProceduralThumb() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-12 w-12 shrink-0 rounded-lg border border-foreground/15 bg-foreground/5" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" fill="#f2c9a4" />
-      <ellipse cx="9" cy="11" rx="1.4" ry="2" fill="#2b2320" />
-      <ellipse cx="15" cy="11" rx="1.4" ry="2" fill="#2b2320" />
-      <path d="M9.5 15.5q2.5 2 5 0" stroke="#2b2320" strokeWidth="1.1" fill="none" strokeLinecap="round" />
-      <path d="M4 9q3-5 8-4 5-1 8 4-1-6-8-6T4 9" fill="#2b2320" />
-    </svg>
-  );
-}
-
 // ─── The modal ────────────────────────────────────────────────────────────────
 
 export default function WardrobeShopModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const coins = useNexus((s) => s.wardrobe.coins);
-  const owned = useNexus((s) => s.wardrobe.owned);
-  const equipped = useNexus((s) => s.wardrobe.equipped);
   const skinId = useNexus((s) => s.wardrobe.skinId);
   const ownedSkins = useNexus((s) => s.wardrobe.ownedSkins);
-  const purchase = useNexus((s) => s.purchaseWardrobe);
-  const equip = useNexus((s) => s.equipWardrobe);
   const purchaseSkin = useNexus((s) => s.purchaseSkin);
   const equipSkin = useNexus((s) => s.equipSkin);
   const motionLevel = useEffectiveMotion();
   const reduce3d = useNexus((s) => s.settings.reduce3d);
 
   const [category, setCategory] = useState<ShopTab>('skins');
-  const [preview, setPreview] = useState<AvatarConfig>(() => sanitizeAvatarConfig(equipped));
   const [previewSkin, setPreviewSkin] = useState<AvatarSkin | null>(null);
   // The preview mirrors the live study state: a running focus session shows
   // the seated studying pose (with the glowing book) on the turntable.
   const pomoPhase = useIsland((s) => s.pomo.phase);
   const previewPose = pomoPhase === 'focus' ? 'studying' as const : 'idle' as const;
 
-  const items = useMemo(() => WARDROBE_ITEMS.filter((i) => i.category === category), [category]);
   const spin = motionLevel === 'full' && !reduce3d;
+  const equippedSkinId = skinId ?? defaultSkinId();
 
   // Show whatever is currently worn when the boutique opens.
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    void resolveAvatarSkin(skinId).then((resolved) => { if (alive) setPreviewSkin(resolved); });
+    void resolveAvatarSkin(equippedSkinId).then((resolved) => { if (alive) setPreviewSkin(resolved); });
     return () => { alive = false; };
-  }, [open, skinId]);
-
-  const select = (itemId: string) => {
-    const item = WARDROBE_ITEMS.find((i) => i.id === itemId);
-    if (!item) return;
-    setPreview((p) => sanitizeAvatarConfig(applyToConfig(p, item.category, item.id)));
-  };
-
-  const onCardAction = (itemId: string) => {
-    const item = WARDROBE_ITEMS.find((i) => i.id === itemId);
-    if (!item) return;
-    const isOwned = item.price === 0 || owned.includes(itemId);
-    if (isOwned) {
-      equip({ [item.category]: item.id } as Partial<AvatarConfig>);
-      setPreview((p) => sanitizeAvatarConfig(applyToConfig(p, item.category, item.id)));
-      clickTone('glass');
-      return;
-    }
-    const res = purchase(itemId);
-    if (!res.ok) {
-      toast.error('Not enough Focus Coins', { description: res.error });
-      clickTone('wood');
-      return;
-    }
-    toast.success(`${item.name} unlocked`, { description: 'Equip it any time — it is yours forever.' });
-    clickTone('success');
-    equip({ [item.category]: item.id } as Partial<AvatarConfig>);
-    setPreview((p) => sanitizeAvatarConfig(applyToConfig(p, item.category, item.id)));
-  };
+  }, [open, equippedSkinId]);
 
   // ── Bundled skin cards ──
   const skinToAvatarSkin = (entry: BundledSkinEntry): AvatarSkin => ({
@@ -266,7 +189,7 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
     await setCustomSkinArmModel(record.id, armModel);
     window.dispatchEvent(new CustomEvent(CUSTOM_SKIN_UPDATED_EVENT, { detail: record.id }));
     refreshCustom();
-    if (skinId === record.id) {
+    if (equippedSkinId === record.id) {
       setPreviewSkin((p) => (p ? { ...p, armModel } : p));
     }
     clickTone('wood');
@@ -274,8 +197,13 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
 
   const onDeleteCustom = async (record: CustomSkinRecord) => {
     await deleteCustomSkin(record.id);
-    if (skinId === record.id) equipSkin(null);
-    if (previewSkin) setPreviewSkin(null);
+    if (skinId === record.id) {
+      // Deleted equipped import: fall back to the default bundled skin.
+      equipSkin(defaultSkinId());
+      void resolveAvatarSkin(defaultSkinId()).then(setPreviewSkin);
+    } else if (previewSkin?.textureUrl.startsWith('blob:')) {
+      void resolveAvatarSkin(equippedSkinId).then(setPreviewSkin);
+    }
     refreshCustom();
     toast.success(`${record.name} removed from this device`);
   };
@@ -283,7 +211,6 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
   const switchTab = (tab: ShopTab) => {
     setCategory(tab);
     clickTone('wood');
-    if (tab !== 'skins' && tab !== 'mySkins') setPreviewSkin(null);
   };
 
   return (
@@ -333,7 +260,7 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
                   <ambientLight intensity={0.9} />
                   <directionalLight position={[3, 5, 2]} intensity={1.1} />
                   <directionalLight position={[-3, 2, -2]} intensity={0.35} color="#9db8ff" />
-                  <Turntable config={preview} skin={previewSkin} spin={spin} pose={previewPose} />
+                  <Turntable skin={previewSkin} spin={spin} pose={previewPose} />
                 </Canvas>
                 <div className="glass pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[10px] text-muted-foreground">
                   {spin ? 'Live preview · drag anywhere to look around' : 'Live preview'}
@@ -360,30 +287,9 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
                   {/* ── Bundled .mcpack skins ── */}
                   {category === 'skins' && (
                     <div className="grid grid-cols-2 gap-2">
-                      <div
-                        onMouseEnter={() => setPreviewSkin(null)}
-                        className={`glass flex items-center gap-2.5 rounded-2xl border p-2.5 transition-colors ${skinId == null ? 'border-foreground/35' : 'border-transparent'}`}
-                      >
-                        <ProceduralThumb />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-bold leading-tight">Original Avatar</p>
-                          <p className="text-[10px] leading-snug text-muted-foreground">The procedural anime student.</p>
-                          <div className="mt-1.5">
-                            <Button
-                              size="sm"
-                              variant={skinId == null ? 'secondary' : 'outline'}
-                              className="h-7 rounded-full px-2.5 text-[11px]"
-                              disabled={skinId == null}
-                              onClick={() => { equipSkin(null); setPreviewSkin(null); clickTone('glass'); }}
-                            >
-                              {skinId == null ? (<><Check className="h-3 w-3" /> Equipped</>) : 'Equip'}
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
                       {BUNDLED_SKINS.map((entry) => {
                         const isOwned = entry.unlockCostCoins === 0 || ownedSkins.includes(entry.id);
-                        const equippedNow = skinId === entry.id;
+                        const equippedNow = equippedSkinId === entry.id;
                         const previewed = previewSkin?.textureUrl === entry.textureUrl && previewSkin?.armModel === entry.armModel;
                         const affordable = coins >= entry.unlockCostCoins;
                         return (
@@ -488,7 +394,7 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
                       ) : (
                         <div className="grid grid-cols-2 gap-2">
                           {customSkins.map((record) => {
-                            const equippedNow = skinId === record.id;
+                            const equippedNow = equippedSkinId === record.id;
                             return (
                               <CustomSkinCard
                                 key={record.id}
@@ -507,62 +413,6 @@ export default function WardrobeShopModal({ open, onClose }: { open: boolean; on
                           })}
                         </div>
                       )}
-                    </div>
-                  )}
-
-                  {/* ── Existing wardrobe categories ── */}
-                  {category !== 'skins' && category !== 'mySkins' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      {items.map((item) => {
-                        const isOwned = item.price === 0 || owned.includes(item.id);
-                        const equippedNow = isEquipped(equipped, item.category, item.id);
-                        const previewed = isEquipped(preview, item.category, item.id);
-                        const affordable = coins >= item.price;
-                        return (
-                          <div
-                            key={item.id}
-                            onMouseEnter={() => select(item.id)}
-                            className={`glass flex flex-col gap-1.5 rounded-2xl border p-2.5 transition-colors ${previewed ? 'border-foreground/35' : 'border-transparent'}`}
-                          >
-                            <div className="flex items-start justify-between gap-1.5">
-                              <p className="text-xs font-bold leading-tight">{item.name}</p>
-                              {equippedNow ? (
-                                <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-foreground px-1.5 py-0.5 text-[9px] font-black uppercase text-background">
-                                  <Check className="h-2.5 w-2.5" /> Worn
-                                </span>
-                              ) : null}
-                            </div>
-                            <p className="min-h-[2rem] text-[10px] leading-snug text-muted-foreground">{item.blurb}</p>
-                            <div className="mt-auto flex items-center justify-between gap-1.5">
-                              <span className={`flex items-center gap-1 text-[11px] font-bold ${isOwned ? 'text-muted-foreground' : affordable ? 'text-amber-400' : 'text-muted-foreground/60'}`}>
-                                {isOwned ? 'Owned' : (
-                                  <>
-                                    <Coins className="h-3 w-3" />
-                                    <span className="font-mono tabular-nums">{item.price}</span>
-                                  </>
-                                )}
-                              </span>
-                              <Button
-                                size="sm"
-                                variant={equippedNow ? 'secondary' : isOwned ? 'outline' : 'default'}
-                                className="h-7 rounded-full px-2.5 text-[11px]"
-                                disabled={equippedNow}
-                                onClick={() => onCardAction(item.id)}
-                              >
-                                {equippedNow ? 'Equipped' : isOwned ? (
-                                  <>
-                                    <Check className="h-3 w-3" /> Equip
-                                  </>
-                                ) : (
-                                  <>
-                                    <Lock className="h-3 w-3" /> Unlock
-                                  </>
-                                )}
-                              </Button>
-                            </div>
-                          </div>
-                        );
-                      })}
                     </div>
                   )}
                 </div>

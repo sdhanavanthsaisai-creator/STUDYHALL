@@ -1,10 +1,10 @@
 'use client';
 
 // ─── Remote peers in the campus ───────────────────────────────────────────────
-// Smoothly interpolated stylized anime avatars for everyone in the study room,
-// each wearing their broadcast wardrobe (character, outfit, hair, color,
-// accessory) and showing their live study pose. Canvas-sprite nameplates
-// ("Dhanavanth • Focusing") keep labels crisp with zero DOM inside the canvas.
+// Smoothly interpolated avatars for everyone in the study room, each wearing
+// their broadcast Bedrock skin (or the default bundled skin) and showing their
+// live study pose. Canvas-sprite nameplates ("Dhanavanth • Focusing") keep
+// labels crisp with zero DOM inside the canvas.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -13,8 +13,8 @@ import type { WorldPresence } from '@/lib/nexus/world-multiplayer';
 import type { WorldGeometry } from './voxel-world';
 import { groundHeightAt } from './voxel-world';
 import { CharacterAvatar } from './BedrockSkinAvatar';
-import type { AvatarPose } from './AnimeAvatar';
-import { sanitizeAvatarConfig } from '@/lib/nexus/wardrobe-catalog';
+import type { AvatarPose } from './CharacterRig';
+import { defaultSkinId } from '@/lib/nexus/wardrobe-catalog';
 import { bundledToAvatarSkin, bundledSkinById } from '@/lib/nexus/skin-catalog';
 
 const STATUS_COLORS: Record<WorldPresence['status'], string> = {
@@ -76,21 +76,12 @@ function RemoteAvatar({ peer, world, realistic = false }: { peer: WorldPresence;
   const tex = useMemo(() => nameplateTexture(peer.display_name, peer.status), [peer.display_name, peer.status]);
   useEffect(() => () => tex.dispose(), [tex]);
 
-  // Cosmetics arrive sanitized from presence; clamp again for the renderer.
-  const config = useMemo(
-    () => sanitizeAvatarConfig({
-      character: peer.characterId as never,
-      outfit: peer.outfitId as never,
-      hair: peer.hairId as never,
-      hairColor: peer.hairColorId as never,
-      accessory: peer.accessoryId as never,
-    }),
-    [peer.characterId, peer.outfitId, peer.hairId, peer.hairColorId, peer.accessoryId],
-  );
-
   // Peers only ever broadcast bundled catalog skin ids — anything else
-  // (custom imports) falls back to their procedural avatar.
-  const skin = useMemo(() => bundledToAvatarSkin(bundledSkinById(peer.skinId)), [peer.skinId]);
+  // (custom imports) falls back to the default bundled skin.
+  const skin = useMemo(
+    () => bundledToAvatarSkin(bundledSkinById(peer.skinId ?? defaultSkinId())),
+    [peer.skinId],
+  );
 
   useFrame((_, dt) => {
     const g = group.current;
@@ -127,7 +118,7 @@ function RemoteAvatar({ peer, world, realistic = false }: { peer: WorldPresence;
 
   return (
     <group ref={group}>
-      <CharacterAvatar config={config} skin={skin} poseRef={poseRef} walkRef={walkRef} emote={emote} castShadow={realistic} />
+      <CharacterAvatar skin={skin} poseRef={poseRef} walkRef={walkRef} emote={emote} castShadow={realistic} />
       <sprite ref={sprite} position={[0, 2.35, 0]} scale={[2.6, 0.65, 1]}>
         <spriteMaterial map={tex} transparent depthTest={false} />
       </sprite>

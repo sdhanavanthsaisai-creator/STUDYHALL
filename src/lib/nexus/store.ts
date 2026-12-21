@@ -7,7 +7,7 @@ import type {
   ChatMessage, DailyLog, EasterEggProgress, EggFlair, ExamEvent, Friend, GradeCourse, Habit, HabitRecords, ID,
   ModuleId, NexusData, Note, Project, Recurrence, Settings, Skill, StudySession, Subject,
   SubjectCategory, Subtask, Task, TaskArea, TaskPriority, TaskStatus, TimetableCategory,
-  TimetableDay, TimetableEvent, TimetableSettings, UserProfile,
+  TimetableDay, TimetableEvent, TimetableSettings, UserProfile, WardrobeState,
 } from './types';
 import { EGG_GRAND_XP, EGG_IDS, EGG_TOTAL, EGG_XP, emptyEasterEggs, withEggDefaults } from './easter-eggs';
 import { buildSeed, buildTimetableSeed } from './seed';
@@ -22,7 +22,7 @@ import { personaFor, type BuildingId } from './campus-evolution';
 import { withBuildingLevels } from './building-upgrades';
 import {
   emptyWardrobe, sanitizeAvatarConfig, sessionClaimKey, starterOutfitFor, streakClaimKey,
-  STREAK_BONUS_AT, wardrobePrice, withWardrobeDefaults, bundledSkinPrice, type AvatarConfig,
+  STREAK_BONUS_AT, wardrobePrice, withWardrobeDefaults, bundledSkinPrice, defaultSkinId, type AvatarConfig,
 } from './wardrobe-catalog';
 
 const STORAGE_KEY = 'nexusos-data-v1';
@@ -110,7 +110,7 @@ export interface NexusStore extends NexusData {
   equipWardrobe: (patch: Partial<AvatarConfig>) => void;
   /** Unlock a bundled .mcpack skin with Focus Coins (idempotent). */
   purchaseSkin: (skinId: string) => { ok: boolean; error?: string };
-  /** Equip a Bedrock skin (bundled or `custom:` import) or null for the anime avatar. */
+  /** Equip a Bedrock skin (bundled or `custom:` import). Null selects the default bundled skin. */
   equipSkin: (skinId: string | null) => void;
   /** Mint everything the current data legitimately earns (runs after hydration, imports, cloud restores). */
   reconcileWardrobe: () => void;
@@ -146,6 +146,13 @@ const emptyState: NexusData = {
   campusCelebrated: [],
   buildingLevels: withBuildingLevels(null),
 };
+
+/** Give a wardrobe with no equipped skin the default bundled skin. */
+function withDefaultSkin(w: WardrobeState): WardrobeState {
+  if (w.skinId) return w;
+  const fallback = defaultSkinId();
+  return fallback ? { ...w, skinId: fallback } : w;
+}
 
 export const useNexus = create<NexusStore>()(
   persist(
@@ -677,7 +684,8 @@ export const useNexus = create<NexusStore>()(
       equipSkin: (skinId) => {
         const w = get().wardrobe;
         if (skinId == null || skinId === '') {
-          set({ wardrobe: { ...w, skinId: null } }); // back to the procedural avatar
+          // Never leave the avatar empty: use the default bundled skin.
+          set({ wardrobe: { ...w, skinId: defaultSkinId() } });
           return;
         }
         if (skinId.startsWith('custom:')) {
@@ -786,7 +794,7 @@ export const useNexus = create<NexusStore>()(
             streakTickedOn: typeof data.streakTickedOn === 'string' ? data.streakTickedOn : cur.streakTickedOn ?? null,
             friends: Array.isArray(data.friends) ? data.friends : cur.friends,
             easterEggs: withEggDefaults(data.easterEggs ?? cur.easterEggs),
-            wardrobe: withWardrobeDefaults(data.wardrobe ?? cur.wardrobe),
+            wardrobe: withDefaultSkin(withWardrobeDefaults(data.wardrobe ?? cur.wardrobe)),
             campusCelebrated: Array.isArray(data.campusCelebrated) ? data.campusCelebrated : cur.campusCelebrated,
             buildingLevels: withBuildingLevels(data.buildingLevels ?? cur.buildingLevels),
           });
@@ -803,7 +811,7 @@ export const useNexus = create<NexusStore>()(
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      version: 15,
+      version: 16,
       migrate: (persisted, version) => {
         const s = persisted as NexusStore;
         if (version < 2) {
@@ -922,6 +930,11 @@ export const useNexus = create<NexusStore>()(
           // v15 — the Grades & CGPA planner. Older saves start with no courses.
           s.grades = sanitizeGradeCourses(s.grades);
         }
+        if (version < 16) {
+          // v16 — the procedural Original Avatar is removed. A save without a
+          // skin migrates to the first free bundled skin.
+          s.wardrobe = withDefaultSkin(withWardrobeDefaults(s.wardrobe));
+        }
         return s;
       },
       // The one place feel settings are filled in: every load of saved data
@@ -934,7 +947,7 @@ export const useNexus = create<NexusStore>()(
           ...saved,
           settings: withWeatherDefaults(withFeelDefaults({ ...current.settings, ...(saved.settings ?? {}) })),
           easterEggs: withEggDefaults(saved.easterEggs),
-          wardrobe: withWardrobeDefaults(saved.wardrobe),
+          wardrobe: withDefaultSkin(withWardrobeDefaults(saved.wardrobe)),
           campusCelebrated: Array.isArray(saved.campusCelebrated) ? saved.campusCelebrated : [],
           buildingLevels: withBuildingLevels(saved.buildingLevels),
           grades: sanitizeGradeCourses(saved.grades),

@@ -834,6 +834,24 @@ function TouchArc({
         ? `Open ${nearMeta.prompt}`
         : 'Interact';
   const contextEnabled = Boolean(seatedSeat || nearSeat || nearMeta);
+  const emoteOpen = useWorldUI((s) => s.emoteOpen);
+  const activeEmote = useWorldUI((s) => s.emote);
+  const [emoteNow, setEmoteNow] = useState(() => performance.now());
+  const emoteActive = Boolean(activeEmote && emoteNow - activeEmote.start < 4000);
+
+  useEffect(() => {
+    if (!activeEmote) return;
+    const id = window.setInterval(() => setEmoteNow(performance.now()), 250);
+    return () => window.clearInterval(id);
+  }, [activeEmote]);
+
+  const toggleEmote = () => {
+    const ui = useWorldUI.getState();
+    const next = !ui.emoteOpen;
+    ui.setEmoteOpen(next);
+    if (next) haptics.emote();
+    clickTone('wood');
+  };
 
   const runContextAction = () => {
     const world = useWorldUI.getState();
@@ -880,6 +898,21 @@ function TouchArc({
         <span className="text-[8px] font-bold uppercase tracking-wide">{contextLabel}</span>
       </button>
       )}
+
+      {/* Emote — grouped beside Roll and Jump, opens the picker above */}
+      <button
+        type="button"
+        data-testid="touch-action-emote"
+        data-emote-toggle
+        aria-label={emoteOpen ? 'Close emote picker' : 'Open emote picker'}
+        aria-expanded={emoteOpen}
+        onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture */ } toggleEmote(); }}
+        onClick={(e) => e.stopPropagation()}
+        className={`${arcBtn} bottom-[70px] right-[64px] h-12 w-12 ${emoteOpen || emoteActive ? 'animate-pulse border-emerald-400/70 bg-emerald-400/20 text-emerald-300' : 'text-foreground'}`}
+      >
+        <Smile className="h-4 w-4" aria-hidden="true" />
+        <span className="text-[8px] font-bold uppercase tracking-wide">Emote</span>
+      </button>
 
       {/* Roll / Dash — above Jump */}
       <button
@@ -1176,7 +1209,6 @@ export default function WorldHud({
   const buildMode = useWorldUI((s) => s.buildMode);
   const setBuildMode = useWorldUI((s) => s.setBuildMode);
   const rotateBuildItem = useWorldUI((s) => s.rotateBuildItem);
-  const setEmoteOpen = useWorldUI((s) => s.setEmoteOpen);
   const resetView = useWorldUI((s) => s.resetView);
   const setShopOpen = useWorldUI((s) => s.setShopOpen);
   const setInviteOpen = useWorldUI((s) => s.setInviteOpen);
@@ -1634,7 +1666,6 @@ export default function WorldHud({
               <div className="grid grid-cols-2 gap-1">
                 <DrawerButton testId="hud-boutique" icon={<Shirt className="h-4 w-4" />} label="Boutique" onClick={() => { setMenuOpen(false); setShopOpen(true); clickTone('wood'); }} />
                 <DrawerButton testId="hud-invite" icon={<Users className="h-4 w-4" />} label={peers.length > 0 ? `${peers.length + 1} here` : 'Invite'} onClick={() => { setMenuOpen(false); setInviteOpen(true); clickTone('wood'); }} />
-                <DrawerButton testId="hud-emotes" icon={<Smile className="h-4 w-4" />} label="Emotes" onClick={() => { setMenuOpen(false); if (!buildMode) setEmoteOpen(true); clickTone('wood'); }} />
                 <DrawerButton testId="hud-build" icon={<Hammer className="h-4 w-4" />} label="Build" active={buildMode} pressed={buildMode} onClick={() => { setMenuOpen(false); setBuildMode(!buildMode); clickTone('wood'); }} />
                 <DrawerButton testId="hud-focus-subject" icon={<Focus className="h-4 w-4" />} label="Focus subject" onClick={() => { setMenuOpen(false); setFocusPickerOpen(true); clickTone('wood'); }} />
                 <DrawerButton testId="hud-reset-view" icon={buildMode || cameraMode === 'iso' ? <LocateFixed className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />} label={buildMode || cameraMode === 'iso' ? 'Center' : 'Reset view'} onClick={() => { setMenuOpen(false); resetView(); clickTone('wood'); }} />
@@ -1677,10 +1708,11 @@ export default function WorldHud({
         </AnimatePresence>
       </div>
 
-      {/* Mobile touch controls: floating left joystick + curved right thumb arc */}
-      {isTouch && touchUiVisible && (
+      {/* Action cluster: floating left joystick on touch, plus the right thumb
+          arc (Emote / Roll / Jump / context) on both desktop and mobile. */}
+      {touchUiVisible && (
         <>
-          {!buildMode && <DynamicThumbstick />}
+          {isTouch && !buildMode && <DynamicThumbstick />}
           <TouchArc
             nearSeat={nearSeat}
             seatedSeat={seatedSeat}

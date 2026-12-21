@@ -12,7 +12,6 @@ import type { StudyRoomApi } from '@/lib/nexus/world-multiplayer';
 import {
   UPGRADE_BUILDING_IDS, buildingLevelDef, buildingUpgradeName, buildingLevelsSum, withBuildingLevels,
 } from '@/lib/nexus/building-upgrades';
-import { sanitizeAvatarConfig } from '@/lib/nexus/wardrobe-catalog';
 import { useNexus } from '@/lib/nexus/store';
 import ProfileCharacterStage, { equippedCharacterLabel } from '@/components/nexus/ProfileCharacterStage';
 import { cn } from '@/lib/utils';
@@ -40,7 +39,6 @@ export default function SanctuaryShowcaseModal({
   const upgraded = UPGRADE_BUILDING_IDS
     .map((id) => ({ id, level: levels[id] }))
     .sort((a, b) => b.level - a.level);
-  const config = sanitizeAvatarConfig(peer.equippedAvatarConfig);
   const hours = Number.isFinite(peer.totalFocusHours) ? peer.totalFocusHours as number : 0;
   const plots = Number.isFinite(peer.unlockedPlotsCount) ? peer.unlockedPlotsCount as number : 1;
 
@@ -58,7 +56,7 @@ export default function SanctuaryShowcaseModal({
           <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Sanctuary Showcase</p>
             <h3 className="mt-0.5 truncate text-lg font-black tracking-tight">{peer.display_name || 'Friend'}</h3>
-            <p className="truncate text-[11px] text-muted-foreground">{equippedCharacterLabel(config, peer.skinId)}</p>
+            <p className="truncate text-[11px] text-muted-foreground">{equippedCharacterLabel(peer.skinId)}</p>
           </div>
           <button
             type="button"
@@ -72,7 +70,6 @@ export default function SanctuaryShowcaseModal({
 
         <div className="mt-3">
           <ProfileCharacterStage
-            config={config}
             skinId={peer.skinId ?? null}
             showMeta={false}
             className="!border-foreground/10"

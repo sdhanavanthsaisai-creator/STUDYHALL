@@ -207,6 +207,12 @@ export const streakClaimKey = (milestoneDays: number): string => `st:${milestone
 
 const SKIN_PRICE_BY_ID = new Map(BUNDLED_SKINS.map((s) => [s.id, s.unlockCostCoins]));
 
+/** First free bundled skin — the fallback avatar when none is equipped. */
+export function defaultSkinId(): string | null {
+  const free = BUNDLED_SKINS.find((s) => s.unlockCostCoins === 0) ?? BUNDLED_SKINS[0];
+  return free?.id ?? null;
+}
+
 /** Focus-Coin price of a bundled skin (null = not a bundled skin id). */
 export function bundledSkinPrice(id: string): number | null {
   return SKIN_PRICE_BY_ID.get(id) ?? null;

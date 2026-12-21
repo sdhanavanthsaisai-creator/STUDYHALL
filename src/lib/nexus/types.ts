@@ -335,9 +335,10 @@ export interface WardrobeState {
   /** True once the persona-adaptive starter outfit has been applied. */
   personaStyled: boolean;
   /**
-   * Equipped Bedrock skin: a bundled catalog id, a `custom:<id>` device-local
-   * import, or null for the procedural anime avatar. The id is a tiny opaque
-   * string — textures never ride the snapshot.
+   * Equipped Bedrock skin: a bundled catalog id or a `custom:<id>` device-local
+   * import. Null means no skin was saved yet and resolves to the default
+   * bundled skin. The id is a tiny opaque string — textures never ride the
+   * snapshot.
    */
   skinId: string | null;
   /** Bundled skin ids unlocked with Focus Coins (free skins are implicit). */

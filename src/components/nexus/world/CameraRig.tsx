@@ -21,7 +21,15 @@ import { playerRef, useWorldUI, viewRef, type CameraMode } from './world-store';
 import { useNexus } from '@/lib/nexus/store';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 
-const FOV: Record<CameraMode, number> = { follow: 62, first: 68, ots: 52, iso: 46, orbit: 50 };
+const FOV: Record<CameraMode, number> = { follow: 60, first: 68, ots: 52, iso: 46, orbit: 50 };
+
+/** Third-person zoom bounds and the closer default distance. */
+const FOLLOW_DEFAULT = 4.6;
+const FOLLOW_MIN = 1.6;
+const FOLLOW_MAX = 12;
+const ORBIT_DEFAULT = 7.0;
+const ORBIT_MIN = 4;
+const ORBIT_MAX = 14;
 
 /** March from the look target toward the wanted camera spot; stop before solid. */
 function pushIn(world: WorldGeometry, tx: number, ty: number, tz: number, dx: number, dy: number, dz: number): THREE.Vector3 {
@@ -53,8 +61,8 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
   const pos = useRef(new THREE.Vector3(4, 8, 14));
   const look = useRef(new THREE.Vector3(0, 3, 0));
   const orbitAngle = useRef(0.6);
-  const followDist = useRef(5.8);
-  const orbitDist = useRef(8.5);
+  const followDist = useRef(FOLLOW_DEFAULT);
+  const orbitDist = useRef(ORBIT_DEFAULT);
   const bobPhase = useRef(0);
   // Free-panning Sim map state (Build Mode + iso overview): pan, zoom, 360° yaw.
   const map = useRef({ x: 0, z: 0, dist: 30, yaw: Math.PI });
@@ -75,8 +83,8 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
   // Reset View / Center on Character: snap zoom + map back to the player.
   useEffect(() => {
     if (resetTick === 0) return;
-    followDist.current = 5.8;
-    orbitDist.current = 8.5;
+    followDist.current = FOLLOW_DEFAULT;
+    orbitDist.current = ORBIT_DEFAULT;
     map.current.x = playerRef.x;
     map.current.z = playerRef.z;
     map.current.dist = 30;
@@ -178,8 +186,8 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       inputBus.mapRotateDX = 0;
     } else {
       if (wheel !== 0 || pinch !== 0) {
-        followDist.current = THREE.MathUtils.clamp(followDist.current + wheel * 0.008 + pinch * 0.012, 2.2, 18);
-        orbitDist.current = THREE.MathUtils.clamp(orbitDist.current + wheel * 0.006, 5, 18);
+        followDist.current = THREE.MathUtils.clamp(followDist.current + wheel * 0.008 + pinch * 0.012, FOLLOW_MIN, FOLLOW_MAX);
+        orbitDist.current = THREE.MathUtils.clamp(orbitDist.current + wheel * 0.006, ORBIT_MIN, ORBIT_MAX);
       }
       viewRef.orbitYaw -= twist;
       inputBus.mapDX = 0;
@@ -251,15 +259,15 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       // ── Over-the-shoulder: tight, offset right so the outfit reads. ──
       const rx = Math.cos(yaw);
       const rz = -Math.sin(yaw);
-      const back = 3.1;
-      const dy = 2.05 + Math.sin(pitch) * 2.2;
+      const back = 2.5;
+      const dy = 1.85 + Math.sin(pitch) * 2.0;
       const raw = new THREE.Vector3(
-        focus.x - Math.sin(yaw) * back * Math.cos(pitch) + rx * 0.95,
+        focus.x - Math.sin(yaw) * back * Math.cos(pitch) + rx * 0.72,
         focus.y + dy,
-        focus.z - Math.cos(yaw) * back * Math.cos(pitch) + rz * 0.95,
+        focus.z - Math.cos(yaw) * back * Math.cos(pitch) + rz * 0.72,
       );
-      wantPos = pushIn(world, focus.x, focus.y + 1.5, focus.z, raw.x - focus.x, raw.y - (focus.y + 1.5), raw.z - (focus.z));
-      wantLook = new THREE.Vector3(focus.x + rx * 0.25, focus.y + 1.5, focus.z + rz * 0.25);
+      wantPos = pushIn(world, focus.x, focus.y + 1.55, focus.z, raw.x - focus.x, raw.y - (focus.y + 1.55), raw.z - (focus.z));
+      wantLook = new THREE.Vector3(focus.x + rx * 0.2, focus.y + 1.55, focus.z + rz * 0.2);
       damping = 10;
     } else if (mode === 'orbit') {
       // ── Cinematic orbit / photo mode: slow circle, HUD hides itself. ──
@@ -275,17 +283,18 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       damping = 6;
     } else {
       // ── Third-person follow: full 360° orbit, polar 10°–75° (15°–80° from
-      //    vertical), wheel / pinch zoom 2.2–18 around the character. ──
-      const presetDist = cameraPreset === 'wide' ? followDist.current + 4.2
-        : cameraPreset === 'close' ? Math.max(2.2, followDist.current - 2.4)
+      //    vertical), default distance 4.6 with wheel / pinch zoom 1.6–12. ──
+      const presetDist = cameraPreset === 'wide' ? followDist.current + 3.4
+        : cameraPreset === 'close' ? Math.max(FOLLOW_MIN, followDist.current - 1.9)
         : followDist.current;
       const dist = presetDist;
       const elev = THREE.MathUtils.clamp(viewRef.orbitPitch, 0.17, 1.32);
       const az = yaw + viewRef.orbitYaw;
       const dx = -Math.sin(az) * Math.cos(elev) * dist;
       const dz = -Math.cos(az) * Math.cos(elev) * dist;
-      const dy = Math.sin(elev) * dist + 0.25;
-      const ty = focus.y + 1.3;
+      const dy = Math.sin(elev) * dist + 0.95;
+      // Aim just above the torso, near the head, so the character reads clearly.
+      const ty = focus.y + 1.5;
       const pushed = pushIn(world, focus.x, ty, focus.z, dx, dy, dz);
       // Keep the camera above the terrain even after push-in.
       pushed.y = Math.max(pushed.y, focus.y + 0.35);
@@ -312,7 +321,11 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
     // when full motion is allowed (calm / reduce3d keeps a fixed lens).
     const rollKick = !reduce3d && motion === 'full' && playerRef.rolling
       && mode === 'follow' && !openBuilding && !buildMode ? 4.5 : 0;
-    const wantFov = FOV[buildMode ? 'iso' : openBuilding ? 'ots' : mode] + rollKick;
+    // Narrow portrait phones get a slightly wider lens so the closer camera
+    // still frames the whole character with the path ahead visible.
+    const narrow = state.size.width / Math.max(1, state.size.height) < 0.85;
+    const narrowKick = narrow && mode === 'follow' && !buildMode && !openBuilding ? 9 : 0;
+    const wantFov = FOV[buildMode ? 'iso' : openBuilding ? 'ots' : mode] + rollKick + narrowKick;
     if (Math.abs(cam.fov - wantFov) > 0.1) {
       cam.fov = cam.fov + (wantFov - cam.fov) * Math.min(1, dt * 6);
       cam.updateProjectionMatrix();

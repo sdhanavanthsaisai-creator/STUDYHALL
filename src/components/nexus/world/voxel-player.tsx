@@ -4,7 +4,7 @@
 // Voxel avatar physics: gravity, jump, sprint, axis-separated AABB collision
 // against the block world with 1-block auto step-up, minimap auto-walk and the
 // shared `playerRef`/`viewRef` exports the camera rig, minimap and multiplayer
-// broadcasts read. The on-screen character is the stylized anime rig whose pose
+// broadcasts read. The on-screen character is the Bedrock skin rig whose pose
 // reacts to study state: seated with a glowing book while a Pomodoro focus
 // runs, singing during the break hangout, walking/jumping as you move.
 
@@ -19,11 +19,10 @@ import { seatById } from './seat-layout';
 import { cameraRelativeMove, rigCameraYaw } from './movement';
 import { groundPuff } from './voxel-effects';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
-import type { AvatarPose } from './AnimeAvatar';
+import type { AvatarPose } from './CharacterRig';
 import { CharacterAvatar } from './BedrockSkinAvatar';
 import { useEquippedSkin } from '@/lib/nexus/skin-catalog';
 import { useIsland } from '@/lib/nexus/island-store';
-import { resolveAvatarConfig } from '@/lib/nexus/wardrobe-catalog';
 import { useNexus, useUI } from '@/lib/nexus/store';
 
 // Physics constants (units: blocks, seconds).
@@ -135,8 +134,6 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
   const motion = useEffectiveMotion();
   const allowRollTilt = motion === 'full' && !reduce3d;
 
-  const wardrobeEquipped = useNexus((s) => s.wardrobe.equipped);
-  const avatarConfig = useMemo(() => resolveAvatarConfig(wardrobeEquipped), [wardrobeEquipped]);
   const equippedSkin = useEquippedSkin();
   const keyIntensity = 5.6 + lanternGlow * 2.6;
   const rimIntensity = 4.2 + lanternGlow * 2.4;
@@ -730,7 +727,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
         <group ref={rollPivotRef} position={[0, COM_Y, 0]}>
           <group ref={avatarWrapRef} position={[0, -COM_Y, 0]}>
             {cameraMode !== 'first' && (
-              <CharacterAvatar config={avatarConfig} skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} castShadow={realistic} />
+              <CharacterAvatar skin={equippedSkin} poseRef={poseRef} walkRef={walkPhase} emote={emote} castShadow={realistic} />
             )}
           </group>
         </group>

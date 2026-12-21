@@ -1,9 +1,10 @@
 'use client';
 
 // ─── Character rig helpers: articulated arm targets + 8 emotes ───────────────
-// Shared by both avatars (procedural anime rig and Bedrock .mcpack rig). Every
+// Shared by the Bedrock .mcpack rig and its neutral fallback avatar. Every
 // value is a target angle; avatars blend toward it inside useFrame only.
 
+export type AvatarPose = 'idle' | 'walking' | 'studying' | 'seated' | 'singing' | 'jump';
 export type AvatarEmoteId = 'wave' | 'cheer' | 'bow' | 'write' | 'dance' | 'clap' | 'heart' | 'stretch';
 export type CompanionMood = 'idle' | 'thinking' | 'talking' | 'celebrating';
 
@@ -11,6 +12,8 @@ export interface EmoteDef {
   id: AvatarEmoteId;
   hotkey: '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8';
   label: string;
+  /** Short menu label. */
+  short: string;
   icon: string;
   durationMs: number;
   looping: boolean;
@@ -18,14 +21,14 @@ export interface EmoteDef {
 }
 
 export const EMOTES: EmoteDef[] = [
-  { id: 'wave', hotkey: '1', label: 'Friendly Wave', icon: '👋', durationMs: 2600, looping: false, accent: 'blue' },
-  { id: 'cheer', hotkey: '2', label: 'Victory Cheer', icon: '🏆', durationMs: 2400, looping: false, accent: 'gold' },
-  { id: 'bow', hotkey: '3', label: 'Deep Focus Bow', icon: '🙇', durationMs: 2600, looping: false, accent: 'green' },
-  { id: 'write', hotkey: '4', label: 'Study Grind', icon: '✍️', durationMs: 3200, looping: false, accent: 'blue' },
-  { id: 'dance', hotkey: '5', label: 'Dance Groove', icon: '💃', durationMs: 3600, looping: true, accent: 'pink' },
-  { id: 'clap', hotkey: '6', label: 'Applause', icon: '👏', durationMs: 2800, looping: false, accent: 'gold' },
-  { id: 'heart', hotkey: '7', label: 'Heart Hands', icon: '💖', durationMs: 3000, looping: false, accent: 'pink' },
-  { id: 'stretch', hotkey: '8', label: 'Tired Stretch', icon: '🥱', durationMs: 3200, looping: false, accent: 'green' },
+  { id: 'wave', hotkey: '1', label: 'Friendly Wave', short: 'Wave', icon: '👋', durationMs: 2600, looping: false, accent: 'blue' },
+  { id: 'cheer', hotkey: '2', label: 'Victory Cheer', short: 'Cheer', icon: '🏆', durationMs: 2400, looping: false, accent: 'gold' },
+  { id: 'bow', hotkey: '3', label: 'Deep Focus Bow', short: 'Bow', icon: '🙇', durationMs: 2600, looping: false, accent: 'green' },
+  { id: 'write', hotkey: '4', label: 'Study Grind', short: 'Study', icon: '✍️', durationMs: 3200, looping: false, accent: 'blue' },
+  { id: 'dance', hotkey: '5', label: 'Dance Groove', short: 'Dance', icon: '💃', durationMs: 3600, looping: true, accent: 'pink' },
+  { id: 'clap', hotkey: '6', label: 'Applause', short: 'Clap', icon: '👏', durationMs: 2800, looping: false, accent: 'gold' },
+  { id: 'heart', hotkey: '7', label: 'Heart Hands', short: 'Heart', icon: '💖', durationMs: 3000, looping: false, accent: 'pink' },
+  { id: 'stretch', hotkey: '8', label: 'Tired Stretch', short: 'Stretch', icon: '🥱', durationMs: 3200, looping: false, accent: 'green' },
 ];
 
 export const EMOTE_IDS: AvatarEmoteId[] = EMOTES.map((e) => e.id);

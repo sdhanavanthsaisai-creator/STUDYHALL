@@ -188,7 +188,7 @@ export default function FriendsModule() {
                 <article key={friend.id} className="glass rounded-2xl p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 items-start gap-3">
-                      <ProfileCharacterStage compact config={friend.avatarConfig} skinId={friend.skinId} />
+                      <ProfileCharacterStage compact skinId={friend.skinId} />
                       <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className={cn('h-2 w-2 shrink-0 rounded-full', status.dot, friend.status === 'focusing' && !settings.reduce3d && 'animate-pulse-glow')} aria-hidden="true" />

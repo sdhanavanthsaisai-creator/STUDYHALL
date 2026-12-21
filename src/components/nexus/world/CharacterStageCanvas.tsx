@@ -2,19 +2,17 @@
 
 // ─── Shared 3D character stage canvas ─────────────────────────────────────────
 // Used by the Profile showcase and the AI companion. It wraps the existing
-// CharacterAvatar rigs (anime + Bedrock .mcpack skin) with a small turntable,
+// CharacterAvatar rig (Bedrock .mcpack skin or neutral fallback) with a small turntable,
 // a glowing study scroll and lightweight sparkle/confetti accents. Lazy-loaded
 // by its callers through next/dynamic so app pages do not ship Three.js upfront.
 
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { AvatarConfig } from '@/lib/nexus/wardrobe-catalog';
 import { CharacterAvatar, type AvatarSkin } from './BedrockSkinAvatar';
 import type { CompanionMood } from './CharacterRig';
 
 export interface CharacterStageCanvasProps {
-  config: AvatarConfig;
   skin?: AvatarSkin | null;
   emote?: { id: string; start: number } | null;
   companionMood?: CompanionMood | null;
@@ -122,9 +120,9 @@ function CelebrationBurst() {
 }
 
 function StageRig({
-  config, skin, emote, companionMood, rotationRef,
+  skin, emote, companionMood, rotationRef,
 }: {
-  config: AvatarConfig; skin?: AvatarSkin | null;
+  skin?: AvatarSkin | null;
   emote?: { id: string; start: number } | null;
   companionMood?: CompanionMood | null;
   rotationRef?: MutableRefObject<number>;
@@ -137,7 +135,7 @@ function StageRig({
   });
   return (
     <group ref={group} position={[0, -1.0, 0]}>
-      <CharacterAvatar config={config} skin={skin} pose="idle" emote={emote} companionMood={companionMood} />
+      <CharacterAvatar skin={skin} pose="idle" emote={emote} companionMood={companionMood} />
       {companionMood && companionMood !== 'idle' && <ScrollAndSparkles mood={companionMood} />}
       {companionMood === 'celebrating' && <CelebrationBurst />}
     </group>
@@ -145,7 +143,7 @@ function StageRig({
 }
 
 export default function CharacterStageCanvas({
-  config, skin, emote, companionMood, rotationRef, cameraZ = 4.4, lookY = 0.22,
+  skin, emote, companionMood, rotationRef, cameraZ = 4.4, lookY = 0.22,
 }: CharacterStageCanvasProps) {
   return (
     <Canvas
@@ -160,7 +158,6 @@ export default function CharacterStageCanvas({
       <directionalLight position={[3, 5, 4]} intensity={1.15} />
       <directionalLight position={[-3, 2, -2]} intensity={0.35} color="#9db8ff" />
       <StageRig
-        config={config}
         skin={skin}
         emote={emote}
         companionMood={companionMood}

@@ -1,12 +1,14 @@
 'use client';
 
-// ─── Emote wheel (desktop + phone) ────────────────────────────────────────────
-// Opens from the HUD Emotes button, the E key in open space, or a 420ms
-// long-press on the player character. Press 1–8, click a slice, or slide to a
-// slice and release. Esc closes without playing.
+// ─── Emote picker (desktop + phone) ───────────────────────────────────────────
+// A compact floating tray anchored above the Emote button in the bottom-right
+// action cluster. Opens from the Emote button, the E key in open space, the G
+// key anywhere, or a 420ms long-press on the player character. Pick an option
+// (or press 1–8) to play it and close the tray. Outside click, Escape, or the
+// Emote button again dismisses it without playing.
 
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useNexus } from '@/lib/nexus/store';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import { clickTone } from '@/lib/nexus/feedback';
@@ -14,46 +16,48 @@ import { haptics as hapticFeedback } from '@/lib/nexus/haptics';
 import { EMOTES, type AvatarEmoteId } from './CharacterRig';
 import { playerRef, useWorldUI } from './world-store';
 import { worldBurst } from './voxel-effects';
-import { useIsTouchDevice } from './useMobileLandscape';
-
-const RADIUS = 112; // px from the wheel centre (desktop)
 
 export default function EmoteWheel() {
   const emoteOpen = useWorldUI((s) => s.emoteOpen);
   const setEmoteOpen = useWorldUI((s) => s.setEmoteOpen);
   const playEmote = useWorldUI((s) => s.playEmote);
+  const emote = useWorldUI((s) => s.emote);
   const pressSounds = useNexus((s) => s.settings.pressSounds);
-  const haptics = useNexus((s) => s.settings.haptics);
   const reduce3d = useNexus((s) => s.settings.reduce3d);
-  const motion = useEffectiveMotion();
-  const allowBurst = motion === 'full' && !reduce3d;
-  const isTouch = useIsTouchDevice();
-  const [armed, setArmed] = useState<AvatarEmoteId | null>(null);
-  const wheelRef = useRef<HTMLDivElement>(null);
+  const motionLevel = useEffectiveMotion();
+  const allowBurst = motionLevel === 'full' && !reduce3d;
+  const trayRef = useRef<HTMLDivElement>(null);
   const lastPlay = useRef(0);
+  const [now, setNow] = useState(() => performance.now());
+
+  // Refresh the active-emote highlight while the tray is open.
+  useEffect(() => {
+    if (!emoteOpen) return;
+    const id = window.setInterval(() => setNow(performance.now()), 200);
+    return () => window.clearInterval(id);
+  }, [emoteOpen]);
 
   const trigger = (id: AvatarEmoteId) => {
     // A tap fires pointerup + click; play once.
-    const now = performance.now();
-    if (now - lastPlay.current < 250) return;
-    lastPlay.current = now;
+    const t = performance.now();
+    if (t - lastPlay.current < 250) return;
+    lastPlay.current = t;
     const def = EMOTES.find((e) => e.id === id);
-    setArmed(null);
-    playEmote(id);
+    playEmote(id); // also closes the tray
+    setNow(t);
     if (pressSounds) clickTone(def?.accent === 'gold' ? 'success' : 'glass');
     hapticFeedback.emote();
     // Particle accent: gold / green bursts on the standard effects layer.
     // No decorative burst when 3D motion is calmed or stopped.
-    if (allowBurst) {
+    if (allowBurst && motionLevel === 'full' && !reduce3d) {
       worldBurst(playerRef.x, playerRef.z, def?.accent === 'gold' ? 'gold' : def?.accent === 'green' ? 'green' : undefined);
     }
   };
 
-  const close = () => {
-    setArmed(null);
-    setEmoteOpen(false);
-  };
+  const close = () => setEmoteOpen(false);
 
+  // Escape closes; 1–8 play. Outside pointerdown dismisses without stealing
+  // the Emote button's own toggle (marked with data-emote-toggle).
   useEffect(() => {
     if (!emoteOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -62,6 +66,7 @@ export default function EmoteWheel() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         close();
         if (pressSounds) clickTone('wood');
         return;
@@ -72,98 +77,83 @@ export default function EmoteWheel() {
         trigger(def.id);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (trayRef.current?.contains(target)) return;
+      if (target.closest('[data-emote-toggle]')) return; // the button toggles itself
+      close();
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+    };
     // trigger/close read stable store actions and settings each call.
-  }, [emoteOpen, setEmoteOpen, pressSounds, haptics, allowBurst]);
+  }, [emoteOpen, pressSounds, allowBurst, motionLevel, reduce3d]);
 
-  if (!emoteOpen) return null;
-
-  const hitTest = (clientX: number, clientY: number): AvatarEmoteId | null => {
-    const rect = wheelRef.current?.getBoundingClientRect();
-    if (!rect) return null;
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
-    if (Math.hypot(dx, dy) < 28) return null;
-    // Slice index: 0 is the top, increasing clockwise.
-    const angle = Math.atan2(dy, dx) + Math.PI / 2;
-    const norm = ((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-    const idx = Math.round(norm / (Math.PI / 4)) % EMOTES.length;
-    return EMOTES[idx]?.id ?? null;
-  };
+  const activeId = emote && now - emote.start >= 0 && now - emote.start < 4000 ? emote.id : null;
+  const activeDef = activeId ? EMOTES.find((e) => e.id === activeId) : null;
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-background/45 p-4 backdrop-blur-[2px]"
-      data-hud
-      role="dialog"
-      aria-label="Emote wheel"
-      onClick={(e) => { if (e.target === e.currentTarget) close(); }}
-    >
-      <div className="glass-strong relative rounded-3xl border border-foreground/12 p-3">
-        <div className="mb-1 flex items-center justify-between gap-3 px-1">
-          <p className="text-xs font-bold">Emotes</p>
-          <button
-            type="button"
-            onClick={close}
-            className="grid h-9 w-9 place-items-center rounded-full border border-foreground/15"
-            aria-label="Close emote wheel"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <p className="mb-2 px-1 text-[10px] text-muted-foreground">
-          {isTouch ? 'Tap a slice to play the emote.' : (
-            <>
-              Press <span className="kbd">1</span>–<span className="kbd">8</span> or click a slice. <span className="kbd">Esc</span> closes.
-            </>
-          )}
-        </p>
-        <div
-          ref={wheelRef}
-          className="relative mx-auto h-[17rem] w-[17rem] touch-none select-none sm:h-[19rem] sm:w-[19rem]"
-          onPointerMove={(e) => {
-            if (e.pointerType === 'touch' && e.buttons !== 1) return;
-            setArmed(hitTest(e.clientX, e.clientY));
-          }}
-          onPointerUp={(e) => {
-            const id = hitTest(e.clientX, e.clientY) ?? armed;
-            if (id) trigger(id);
-            setArmed(null);
-          }}
+    <AnimatePresence>
+      {emoteOpen && (
+        <motion.div
+          key="emote-tray"
+          ref={trayRef}
+          data-hud
+          data-testid="emote-menu"
+          role="dialog"
+          aria-label="Emote picker"
+          initial={{ opacity: 0, y: 10, scale: 0.94 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 10, scale: 0.94 }}
+          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+          style={{ transformOrigin: 'bottom right' }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="glass-strong pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom,0px)+10.6rem)] right-[calc(env(safe-area-inset-right,0px)+0.55rem)] z-[70] w-[min(15.5rem,calc(100vw-1.5rem))] touch-none select-none rounded-3xl border border-foreground/15 p-2 shadow-2xl"
         >
-          <div className="pointer-events-none absolute left-1/2 top-1/2 grid h-20 w-20 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-foreground/12 bg-background/60 text-center">
-            <span className="text-[10px] font-semibold text-muted-foreground">
-              {armed ? EMOTES.find((m) => m.id === armed)?.label : 'Pick emote'}
+          <div className="flex items-center justify-between gap-2 px-1.5 pb-1.5">
+            <p className="text-[11px] font-black uppercase tracking-[0.14em] text-muted-foreground">
+              {activeDef ? `Playing · ${activeDef.short}` : 'Emotes'}
+            </p>
+            <span className="hidden text-[9px] text-muted-foreground sm:inline">
+              <span className="kbd">1</span>–<span className="kbd">8</span> · <span className="kbd">Esc</span>
             </span>
           </div>
-          {EMOTES.map((em, i) => {
-            const angle = (i / EMOTES.length) * Math.PI * 2 - Math.PI / 2;
-            const x = Math.cos(angle) * RADIUS;
-            const y = Math.sin(angle) * RADIUS;
-            const active = armed === em.id;
-            return (
-              <button
-                key={em.id}
-                type="button"
-                onClick={() => trigger(em.id)}
-                onPointerEnter={(e) => { if (e.pointerType === 'mouse') setArmed(em.id); }}
-                className={`absolute left-1/2 top-1/2 grid h-16 w-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-center transition-transform ${active ? 'scale-110 border-emerald-400/70 bg-emerald-400/20' : 'border-foreground/15 bg-background/70 hover:bg-foreground/10'}`}
-                // Inline position beats the global [data-press] relative rule.
-                style={{ position: 'absolute', marginLeft: x, marginTop: y }}
-                aria-label={`${em.label} (${em.hotkey})`}
-                aria-pressed={active}
-              >
-                <span className="text-lg leading-none" aria-hidden="true">{em.icon}</span>
-                <span className="mt-0.5 block max-w-[3.6rem] truncate text-[9px] font-semibold leading-tight">{em.label}</span>
-                <span className="absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-foreground text-[9px] font-bold text-background">{em.hotkey}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {EMOTES.map((em) => {
+              const active = activeId === em.id;
+              return (
+                <button
+                  key={em.id}
+                  type="button"
+                  data-testid={`emote-option-${em.id}`}
+                  onClick={(e) => { e.stopPropagation(); trigger(em.id); }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className={`relative grid min-h-[3.6rem] place-items-center gap-0.5 rounded-2xl border px-1 py-1.5 text-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/60 ${
+                    active
+                      ? 'scale-[1.03] border-emerald-400/70 bg-emerald-400/20'
+                      : 'border-foreground/12 bg-background/60 hover:border-foreground/30 hover:bg-foreground/10'
+                  }`}
+                  aria-label={`${em.label} (${em.hotkey})`}
+                  aria-pressed={active}
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">{em.icon}</span>
+                  <span className="block max-w-full truncate text-[9px] font-bold leading-tight">{em.short}</span>
+                  <span className="absolute right-1 top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-foreground/80 text-[8px] font-bold text-background">
+                    {em.hotkey}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
