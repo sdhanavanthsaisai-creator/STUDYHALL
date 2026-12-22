@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { MoveAnimState, RemotePlayer, RemoteTarget } from '@/lib/multiplayer';
+import { shortestAngle, type MoveAnimState, type RemotePlayer, type RemoteTarget } from '@/lib/multiplayer';
 import type { WorldGeometry } from './voxel-world';
 import { groundHeightAt } from './voxel-world';
 import { CharacterAvatar } from './BedrockSkinAvatar';
@@ -63,7 +63,6 @@ function RemoteAvatar({
   const rollStartedAt = useRef(-1);
   const poseRef = useRef<AvatarPose>('idle');
   const walkRef = useRef(0);
-  const lastAnim = useRef<MoveAnimState>('idle');
 
   // Only bundled catalog skin ids ever arrive over the wire; anything else
   // falls back to the default bundled skin.
@@ -95,10 +94,7 @@ function RemoteAvatar({
     cur.x += (target.x - cur.x) * posK;
     cur.y += (target.y - cur.y) * posK;
     cur.z += (target.z - cur.z) * posK;
-    let d = target.rotY - cur.rotY;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    cur.rotY += d * rotK;
+    cur.rotY += shortestAngle(target.rotY - cur.rotY) * rotK;
 
     const floorY = groundHeightAt(world, cur.x, cur.z) + 1;
     g.position.set(cur.x, Math.max(cur.y, floorY), cur.z);
@@ -106,24 +102,20 @@ function RemoteAvatar({
 
     // Movement pose + walk cycle from the broadcast anim state.
     const anim = target.animState;
-    if (anim !== lastAnim.current) {
-      lastAnim.current = anim;
-      if (anim !== 'roll') rollStartedAt.current = -1;
-    }
     poseRef.current = poseForAnim(anim);
     if (anim === 'walk') walkRef.current += dt * 9;
     else if (anim === 'run' || anim === 'roll') walkRef.current += dt * 13;
     else walkRef.current *= 0.8;
 
-    // Roll: a tucked forward somersault around the centre of mass.
-    if (tilt.current) {
-      if (anim === 'roll') {
-        if (rollStartedAt.current < 0) rollStartedAt.current = performance.now();
-        const p = Math.min(1, (performance.now() - rollStartedAt.current) / ROLL_MS);
-        tilt.current.rotation.x = p * Math.PI * 2;
-      } else {
-        tilt.current.rotation.x = 0;
-      }
+    // Roll: a tucked forward somersault around the centre of mass. The timer
+    // starts on the first frame that sees `roll` and clears on any other state.
+    if (anim === 'roll') {
+      if (rollStartedAt.current < 0) rollStartedAt.current = performance.now();
+      const p = Math.min(1, (performance.now() - rollStartedAt.current) / ROLL_MS);
+      if (tilt.current) tilt.current.rotation.x = p * Math.PI * 2;
+    } else {
+      rollStartedAt.current = -1;
+      if (tilt.current) tilt.current.rotation.x = 0;
     }
   });
 
@@ -168,4 +160,3 @@ export function RemotePlayers({
   );
 }
 
-export default RemotePlayers;

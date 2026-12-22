@@ -32,7 +32,7 @@ const SPAWN_FALLBACK = { x: 0.5, y: 2.5, z: 10.5, rotY: Math.PI };
 
 const MOVE_INTERVAL_MS = 100; // 10 Hz cap for outgoing position broadcasts
 const MOVE_EPSILON = 0.02;    // units / radians — smaller changes are not sent
-const TRACK_MIN_MS = 6500;    // one track per 6.5 s max (well under 5 / 30 s)
+const TRACK_MIN_MS = 8000;    // one track per 8 s max → at most 4 per 30 s (limit is 5)
 const REANNOUNCE_MIN_MS = 1000;
 
 const ANIM_STATES: readonly MoveAnimState[] = ['idle', 'walk', 'run', 'jump', 'roll'];
@@ -113,11 +113,37 @@ function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-function shortestAngle(d: number): number {
+/** Wrap an angle difference into [-π, π]. */
+export function shortestAngle(d: number): number {
   let a = d;
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
   return a;
+}
+
+/** Presence tracks only need to differ in name or skin — never in position. */
+function metaKey(p: { name: string; skinId?: string }): string {
+  return `${p.name}\u0000${p.skinId ?? ''}`;
+}
+
+/** Rounded `player_state` payload, shared by live updates and re-announce. */
+function transformPayload(
+  id: string,
+  t: { x: number; y: number; z: number; rotY: number; animState: MoveAnimState },
+): Record<string, unknown> {
+  return {
+    id,
+    x: round3(t.x),
+    y: round3(t.y),
+    z: round3(t.z),
+    rotY: round3(shortestAngle(t.rotY)),
+    anim: t.animState,
+  };
+}
+
+/** Fire-and-forget broadcast; a closing channel must not cause an unhandled rejection. */
+function sendEvent(channel: RealtimeChannel, event: string, payload: Record<string, unknown>): void {
+  void channel.send({ type: 'broadcast', event, payload }).catch(() => {});
 }
 
 function defaultPlayerName(): string {
@@ -266,8 +292,9 @@ export function useMultiplayerRoom(
   const lastSentStateRef = useRef<{ x: number; y: number; z: number; rotY: number; animState: MoveAnimState } | null>(null);
   const lastReannounceAtRef = useRef(0);
   const lastTrackAtRef = useRef(0);
-  const lastTrackedRef = useRef('');
-  const pendingTrackRef = useRef<number | null>(null);
+  const lastTrackedMetaRef = useRef('');
+  const trackTimerRef = useRef<number | null>(null);
+  const removalRef = useRef<Promise<unknown> | null>(null);
   const metaRef = useRef<LocalPlayerMeta>(localPlayerMeta);
 
   const buildPresence = useCallback((): PresencePayload => {
@@ -284,29 +311,37 @@ export function useMultiplayerRoom(
     };
   }, [localId]);
 
-  /** Send the presence payload now if the 6.5 s guard allows it. */
-  const sendTrack = useCallback(() => {
-    const ch = channelRef.current;
-    if (!ch || !connectedRef.current) return;
-    if (Date.now() - lastTrackAtRef.current < TRACK_MIN_MS) return;
-    const payload = buildPresence();
-    lastTrackAtRef.current = Date.now();
-    lastTrackedRef.current = JSON.stringify(payload);
-    void ch.track(payload);
-  }, [buildPresence]);
-
-  /** Queue one trailing track when the name or skin changed (rate-limit safe). */
+  /**
+   * One presence track, now or as soon as the 8 s guard allows. Called on
+   * subscribe and on name/skin changes only — never on movement. A change that
+   * lands inside the guard window leaves one trailing timer that re-checks the
+   * guard when it fires, so an early timer can never drop the update.
+   */
   const requestTrack = useCallback(() => {
-    const ch = channelRef.current;
-    if (!ch || !connectedRef.current) return;
-    if (JSON.stringify(buildPresence()) === lastTrackedRef.current) return;
-    if (pendingTrackRef.current != null) window.clearTimeout(pendingTrackRef.current);
-    const wait = Math.max(0, TRACK_MIN_MS - (Date.now() - lastTrackAtRef.current));
-    pendingTrackRef.current = window.setTimeout(() => {
-      pendingTrackRef.current = null;
-      sendTrack();
-    }, wait);
-  }, [buildPresence, sendTrack]);
+    if (!channelRef.current || !connectedRef.current) return;
+    if (metaKey(buildPresence()) === lastTrackedMetaRef.current) return;
+    if (trackTimerRef.current != null) window.clearTimeout(trackTimerRef.current);
+    const fire = () => {
+      trackTimerRef.current = null;
+      const ch = channelRef.current;
+      if (!ch || !connectedRef.current) return;
+      const wait = TRACK_MIN_MS - (Date.now() - lastTrackAtRef.current);
+      if (wait > 0) {
+        trackTimerRef.current = window.setTimeout(fire, wait);
+        return;
+      }
+      const payload = buildPresence();
+      const key = metaKey(payload);
+      if (key === lastTrackedMetaRef.current) return; // changed back while waiting
+      lastTrackAtRef.current = Date.now();
+      lastTrackedMetaRef.current = key;
+      void ch.track(payload).catch(() => {});
+    };
+    trackTimerRef.current = window.setTimeout(
+      fire,
+      Math.max(0, TRACK_MIN_MS - (Date.now() - lastTrackAtRef.current)),
+    );
+  }, [buildPresence]);
 
   // Keep the latest local meta reachable from channel handlers.
   useEffect(() => {
@@ -343,18 +378,7 @@ export function useMultiplayerRoom(
       lastSentStateRef.current = {
         x: latest.x, y: latest.y, z: latest.z, rotY: latest.rotY, animState: latest.animState,
       };
-      void ch.send({
-        type: 'broadcast',
-        event: 'player_state',
-        payload: {
-          id: localId,
-          x: round3(latest.x),
-          y: round3(latest.y),
-          z: round3(latest.z),
-          rotY: round3(shortestAngle(latest.rotY)),
-          anim: latest.animState,
-        },
-      });
+      sendEvent(ch, 'player_state', transformPayload(localId, latest));
     },
     [localId],
   );
@@ -364,16 +388,15 @@ export function useMultiplayerRoom(
       const ch = channelRef.current;
       const clean = sanitizeEmoteId(emoteId);
       if (!ch || !connectedRef.current || !clean) return;
-      void ch.send({
-        type: 'broadcast',
-        event: 'player_emote',
-        payload: { id: localId, emote: clean, at: Date.now() },
-      });
+      sendEvent(ch, 'player_emote', { id: localId, emote: clean, at: Date.now() });
     },
     [localId],
   );
 
-  // Join / leave the shared room channel.
+  // Join / leave the shared room channel. `client.channel(topic)` reuses an
+  // existing channel with the same topic, and `removeChannel()` is async. So a
+  // new effect run waits for the previous removal before it creates and
+  // subscribes the next channel (Strict Mode remount, fast room switch).
   useEffect(() => {
     targets.clear();
     lastSentAtRef.current = 0;
@@ -381,178 +404,187 @@ export function useMultiplayerRoom(
     lastReannounceAtRef.current = 0;
     connectedRef.current = false;
 
-    if (!code) return () => {};
-    if (typeof window === 'undefined') return () => {};
-
+    if (!code || typeof window === 'undefined') return;
     const client = getSupabaseClient();
-    if (!client) return () => {};
+    if (!client) return;
     lastTrackAtRef.current = 0;
-    lastTrackedRef.current = '';
+    lastTrackedMetaRef.current = '';
 
     let disposed = false;
+    let activeChannel: RealtimeChannel | null = null;
+
     const updatePlayers = (fn: (prev: RemotePlayer[]) => RemotePlayer[]) => {
       setPlayersState((state) => ({ code, list: fn(state.code === code ? state.list : NO_PLAYERS) }));
     };
-    const channel = client.channel(`world-room:${code}`, {
-      config: {
-        broadcast: { self: false, ack: false },
-        presence: { key: localId },
-      },
-    });
-    channelRef.current = channel;
 
-    const reannounce = (force = false) => {
-      if (!connectedRef.current || disposed) return;
-      const now = performance.now();
-      if (!force && now - lastReannounceAtRef.current < REANNOUNCE_MIN_MS) return;
-      lastReannounceAtRef.current = now;
-      const cur = localLatestRef.current;
-      void channel.send({
-        type: 'broadcast',
-        event: 'player_state',
-        payload: {
-          id: localId, x: round3(cur.x), y: round3(cur.y), z: round3(cur.z),
-          rotY: round3(shortestAngle(cur.rotY)), anim: cur.animState,
+    const start = () => {
+      if (disposed) return;
+      const channel = client.channel(`world-room:${code}`, {
+        config: {
+          broadcast: { self: false, ack: false },
+          presence: { key: localId },
         },
       });
-    };
+      activeChannel = channel;
+      channelRef.current = channel;
 
-    const seedTarget = (id: string, p: ParsedPresence) => {
-      if (!targets.has(id)) {
-        targets.set(id, {
-          x: p.x, y: p.y, z: p.z, rotY: p.rotY, animState: 'idle', updatedAt: Date.now(),
-        });
-      }
-    };
+      const reannounce = (force = false) => {
+        if (!connectedRef.current || disposed) return;
+        const now = performance.now();
+        if (!force && now - lastReannounceAtRef.current < REANNOUNCE_MIN_MS) return;
+        lastReannounceAtRef.current = now;
+        sendEvent(channel, 'player_state', transformPayload(localId, localLatestRef.current));
+      };
 
-    const onSync = () => {
-      if (disposed) return;
-      const state = channel.presenceState<Record<string, unknown>>();
-      const next: RemotePlayer[] = [];
-      Object.entries(state).forEach(([key, metas]) => {
-        if (key === localId) return;
-        const raw = Array.isArray(metas) ? metas[metas.length - 1] : metas;
-        const p = readPresence(raw, key);
-        if (!p) return;
-        next.push({ id: key, name: p.name, skinId: p.skinId, emote: null });
-        seedTarget(key, p);
-      });
-      // Prune targets for players that are no longer present.
-      const present = new Set(next.map((p) => p.id));
-      targets.forEach((_, id) => {
-        if (!present.has(id)) targets.delete(id);
-      });
-      updatePlayers((prev) => {
-        const emotes = new Map(prev.map((p) => [p.id, p.emote]));
-        return next.map((p) => ({ ...p, emote: emotes.get(p.id) ?? null }));
-      });
-    };
-
-    const onJoin = (payload: { key?: string; newPresences?: unknown[] }) => {
-      if (disposed) return;
-      const key = typeof payload?.key === 'string' ? payload.key : '';
-      if (!key || key === localId) return;
-      const list = Array.isArray(payload.newPresences) ? payload.newPresences : [];
-      const p = readPresence(list[list.length - 1], key);
-      if (!p) return;
-      seedTarget(key, p);
-      updatePlayers((prev) => {
-        const existing = prev.find((x) => x.id === key);
-        if (existing) {
-          return prev.map((x) => (x.id === key ? { ...x, name: p.name, skinId: p.skinId } : x));
+      const seedTarget = (id: string, p: ParsedPresence) => {
+        if (!targets.has(id)) {
+          targets.set(id, {
+            x: p.x, y: p.y, z: p.z, rotY: p.rotY, animState: 'idle', updatedAt: Date.now(),
+          });
         }
-        return [...prev, { id: key, name: p.name, skinId: p.skinId, emote: null }];
-      });
-      // A newcomer only has our spawn from presence — send our live position
-      // once over broadcast so they do not see us at the spawn point.
-      reannounce();
-    };
+      };
 
-    const onLeave = (payload: { key?: string }) => {
-      if (disposed) return;
-      const key = typeof payload?.key === 'string' ? payload.key : '';
-      if (!key || key === localId) return;
-      targets.delete(key); // prune at once
-      updatePlayers((prev) => (prev.some((p) => p.id === key) ? prev.filter((p) => p.id !== key) : prev));
-    };
-
-    const onState = (payload: unknown) => {
-      if (disposed) return;
-      const p = payload as Partial<{ id: string; x: number; y: number; z: number; rotY: number; anim: string }> | null;
-      if (!p) return;
-      const id = typeof p.id === 'string' ? p.id : '';
-      if (!id || id === localId) return;
-      const x = finite(p.x);
-      const y = finite(p.y);
-      const z = finite(p.z);
-      if (x == null || y == null || z == null) return;
-      const rotY = finite(p.rotY) ?? 0;
-      const animState = ANIM_STATES.includes(p.anim as MoveAnimState) ? (p.anim as MoveAnimState) : 'idle';
-      // Mutate the target map only — no React render per frame.
-      const existing = targets.get(id);
-      if (existing) {
-        existing.x = clamp(x, -200, 200);
-        existing.y = clamp(y, -20, 120);
-        existing.z = clamp(z, -200, 200);
-        existing.rotY = rotY;
-        existing.animState = animState;
-        existing.updatedAt = Date.now();
-      } else {
-        targets.set(id, {
-          x: clamp(x, -200, 200), y: clamp(y, -20, 120), z: clamp(z, -200, 200),
-          rotY, animState, updatedAt: Date.now(),
-        });
-      }
-    };
-
-    const onEmote = (payload: unknown) => {
-      if (disposed) return;
-      const p = payload as Partial<{ id: string; emote: unknown }> | null;
-      if (!p) return;
-      const id = typeof p.id === 'string' ? p.id : '';
-      const emote = sanitizeEmoteId(p.emote);
-      if (!id || id === localId || !emote) return;
-      const start = performance.now();
-      updatePlayers((prev) => {
-        if (!prev.some((x) => x.id === id)) return prev;
-        return prev.map((x) => (x.id === id ? { ...x, emote: { id: emote, start } } : x));
-      });
-    };
-
-    channel
-      .on('presence', { event: 'sync' }, onSync)
-      .on('presence', { event: 'join' }, onJoin)
-      .on('presence', { event: 'leave' }, onLeave)
-      .on('broadcast', { event: 'player_state' }, ({ payload }) => onState(payload))
-      .on('broadcast', { event: 'player_emote' }, ({ payload }) => onEmote(payload))
-      .subscribe((status) => {
+      const onSync = () => {
         if (disposed) return;
-        if (status === 'SUBSCRIBED') {
-          connectedRef.current = true;
-          setConnState({ code, status: 'connected' });
-          lastTrackedRef.current = '';
-          requestTrack();
-          reannounce(true);
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          connectedRef.current = false;
-          setConnState({ code, status: 'error' });
-        } else if (status === 'CLOSED') {
-          connectedRef.current = false;
+        const state = channel.presenceState<Record<string, unknown>>();
+        const next: RemotePlayer[] = [];
+        Object.entries(state).forEach(([key, metas]) => {
+          if (key === localId) return;
+          const raw = Array.isArray(metas) ? metas[metas.length - 1] : metas;
+          const p = readPresence(raw, key);
+          if (!p) return;
+          next.push({ id: key, name: p.name, skinId: p.skinId, emote: null });
+          seedTarget(key, p);
+        });
+        // Prune targets for players that are no longer present.
+        const present = new Set(next.map((p) => p.id));
+        targets.forEach((_, id) => {
+          if (!present.has(id)) targets.delete(id);
+        });
+        updatePlayers((prev) => {
+          const emotes = new Map(prev.map((p) => [p.id, p.emote]));
+          return next.map((p) => ({ ...p, emote: emotes.get(p.id) ?? null }));
+        });
+      };
+
+      const onJoin = (payload: { key?: string; newPresences?: unknown[] }) => {
+        if (disposed) return;
+        const key = typeof payload?.key === 'string' ? payload.key : '';
+        if (!key || key === localId) return;
+        const list = Array.isArray(payload.newPresences) ? payload.newPresences : [];
+        const p = readPresence(list[list.length - 1], key);
+        if (!p) return;
+        seedTarget(key, p);
+        updatePlayers((prev) => {
+          const existing = prev.find((x) => x.id === key);
+          if (existing) {
+            return prev.map((x) => (x.id === key ? { ...x, name: p.name, skinId: p.skinId } : x));
+          }
+          return [...prev, { id: key, name: p.name, skinId: p.skinId, emote: null }];
+        });
+        // A newcomer only has our spawn from presence — send our live position
+        // once over broadcast so they do not see us at the spawn point.
+        reannounce();
+      };
+
+      const onLeave = (payload: { key?: string }) => {
+        if (disposed) return;
+        const key = typeof payload?.key === 'string' ? payload.key : '';
+        if (!key || key === localId) return;
+        targets.delete(key); // prune at once
+        updatePlayers((prev) => (prev.some((p) => p.id === key) ? prev.filter((p) => p.id !== key) : prev));
+      };
+
+      const onState = (payload: unknown) => {
+        if (disposed) return;
+        const p = payload as Partial<{ id: string; x: number; y: number; z: number; rotY: number; anim: string }> | null;
+        if (!p) return;
+        const id = typeof p.id === 'string' ? p.id : '';
+        if (!id || id === localId) return;
+        const x = finite(p.x);
+        const y = finite(p.y);
+        const z = finite(p.z);
+        if (x == null || y == null || z == null) return;
+        const rotY = finite(p.rotY) ?? 0;
+        const animState = ANIM_STATES.includes(p.anim as MoveAnimState) ? (p.anim as MoveAnimState) : 'idle';
+        // Mutate the target map only — no React render per frame.
+        const existing = targets.get(id);
+        if (existing) {
+          existing.x = clamp(x, -200, 200);
+          existing.y = clamp(y, -20, 120);
+          existing.z = clamp(z, -200, 200);
+          existing.rotY = rotY;
+          existing.animState = animState;
+          existing.updatedAt = Date.now();
+        } else {
+          targets.set(id, {
+            x: clamp(x, -200, 200), y: clamp(y, -20, 120), z: clamp(z, -200, 200),
+            rotY, animState, updatedAt: Date.now(),
+          });
         }
+      };
+
+      const onEmote = (payload: unknown) => {
+        if (disposed) return;
+        const p = payload as Partial<{ id: string; emote: unknown }> | null;
+        if (!p) return;
+        const id = typeof p.id === 'string' ? p.id : '';
+        const emote = sanitizeEmoteId(p.emote);
+        if (!id || id === localId || !emote) return;
+        const at = performance.now();
+        updatePlayers((prev) => {
+          if (!prev.some((x) => x.id === id)) return prev;
+          return prev.map((x) => (x.id === id ? { ...x, emote: { id: emote, start: at } } : x));
+        });
+      };
+
+      channel
+        .on('presence', { event: 'sync' }, onSync)
+        .on('presence', { event: 'join' }, onJoin)
+        .on('presence', { event: 'leave' }, onLeave)
+        .on('broadcast', { event: 'player_state' }, ({ payload }) => onState(payload))
+        .on('broadcast', { event: 'player_emote' }, ({ payload }) => onEmote(payload))
+        .subscribe((status) => {
+          if (disposed) return;
+          if (status === 'SUBSCRIBED') {
+            connectedRef.current = true;
+            setConnState({ code, status: 'connected' });
+            lastTrackedMetaRef.current = '';
+            requestTrack();
+            reannounce(true);
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            connectedRef.current = false;
+            setConnState({ code, status: 'error' });
+          } else if (status === 'CLOSED') {
+            connectedRef.current = false;
+          }
+        });
+    };
+
+    const pendingRemoval = removalRef.current;
+    if (pendingRemoval) {
+      void pendingRemoval.then(() => {
+        if (removalRef.current === pendingRemoval) removalRef.current = null;
+        start();
       });
+    } else {
+      start();
+    }
 
     return () => {
       disposed = true;
       connectedRef.current = false;
-      if (pendingTrackRef.current != null) {
-        window.clearTimeout(pendingTrackRef.current);
-        pendingTrackRef.current = null;
+      if (trackTimerRef.current != null) {
+        window.clearTimeout(trackTimerRef.current);
+        trackTimerRef.current = null;
       }
-      if (channelRef.current === channel) channelRef.current = null;
+      if (channelRef.current === activeChannel) channelRef.current = null;
       targets.clear();
       setPlayersState({ code: '', list: NO_PLAYERS });
       setConnState((s) => (s.code === code ? { code: '', status: 'offline' } : s));
-      void client.removeChannel(channel);
+      if (activeChannel) {
+        removalRef.current = client.removeChannel(activeChannel).catch(() => null);
+      }
     };
   }, [code, localId, requestTrack]);
 
