@@ -12,7 +12,7 @@ import { seasonVoxelTexture, voxelTexture, type VoxelSeason, type VoxelTextureId
 import type { SimPhase } from '@/lib/nexus/sim-engine';
 import { LANTERN_DAY_COLOR, LANTERN_NIGHT_COLOR, SEASON_PALETTES, skyColorFor } from './island-look';
 import type { VoxelBlock, WorldGeometry } from './voxel-world';
-import { BUILDINGS, MONUMENT, PORTAL, SPIRIT_TREE, WATER_LEVEL, WORLD_HALF } from './world-layout';
+import { BUILDINGS, MONUMENT, PLAZA_CHERRY, PORTAL, SPIRIT_TREE, WATER_LEVEL, WORLD_HALF } from './world-layout';
 import { APPROACH_GATES } from './sakura-roads';
 import { useIsland, pomoRemainingMs } from '@/lib/nexus/island-store';
 import { useNexus } from '@/lib/nexus/store';
@@ -941,6 +941,105 @@ export function SpiritTree({ bloom, season, lanternGlow = 0, realistic = false }
         ))}
       </group>
       <pointLight ref={glow} position={[0, 4.2, 0]} color="#ffd9a0" intensity={2} distance={14} decay={2} />
+    </group>
+  );
+}
+
+// ─── Plaza Cherry Tree — a big pink blossom tree in the spawn plaza ──────────
+
+const CHERRY_BLOSSOM = ['#ffc4de', '#ffa0c8', '#ffd9ea', '#ff86b8', '#ffb5d5'] as const;
+const CHERRY_CLUSTERS: { p: [number, number, number]; r: number; c: number }[] = [
+  { p: [0, 6.1, 0], r: 2.35, c: 0 },
+  { p: [1.8, 5.5, 0.6], r: 1.65, c: 1 },
+  { p: [-1.7, 5.6, -0.4], r: 1.7, c: 2 },
+  { p: [0.35, 5.45, 1.8], r: 1.5, c: 3 },
+  { p: [-0.25, 5.55, -1.8], r: 1.55, c: 4 },
+  { p: [0.85, 7.45, -0.5], r: 1.35, c: 1 },
+  { p: [-0.95, 7.15, 0.7], r: 1.3, c: 2 },
+];
+
+/**
+ * Showpiece sakura tree on the spawn plaza (opposite the Spirit Tree). It stays
+ * blossom-pink in every season, sways gently while motion is allowed, and gets
+ * soft white snow caps in winter_snow. No extra point light: the phone budget
+ * stays flat and the hanging studs carry the warmth.
+ */
+export function PlazaCherryTree({ animate = true, lanternGlow = 0, snow = false }: {
+  animate?: boolean; lanternGlow?: number; snow?: boolean;
+}) {
+  const canopy = useRef<THREE.Group>(null);
+  const studs = useRef<THREE.Group>(null);
+  const { x, z } = PLAZA_CHERRY;
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime;
+    if (canopy.current && animate) {
+      canopy.current.rotation.z = Math.sin(t * 0.65) * 0.026;
+      canopy.current.rotation.x = Math.cos(t * 0.5) * 0.014;
+    }
+    if (studs.current) {
+      const pulse = animate ? 0.85 + Math.sin(t * 2.2) * 0.15 : 1;
+      studs.current.children.forEach((child) => {
+        const mat = (child as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+        if (mat) mat.opacity = Math.min(1, 0.32 + lanternGlow * 0.62 * pulse);
+      });
+    }
+  });
+
+  return (
+    <group position={[x + 0.5, 2, z + 0.5]} name="plaza-cherry">
+      {/* trunk + roots */}
+      <mesh position={[0, 0.22, 0]} castShadow={false} receiveShadow>
+        <cylinderGeometry args={[0.95, 1.12, 0.44, 9]} />
+        <meshLambertMaterial color="#5d4128" flatShading />
+      </mesh>
+      <mesh position={[0, 2.45, 0]} castShadow={false} receiveShadow>
+        <cylinderGeometry args={[0.42, 0.78, 4.9, 9]} />
+        <meshLambertMaterial color="#6a4c2c" flatShading />
+      </mesh>
+      {/* two spreading branches */}
+      <mesh position={[0.72, 4.35, 0.2]} rotation={[0.1, 0, -0.72]}>
+        <cylinderGeometry args={[0.15, 0.3, 2.4, 7]} />
+        <meshLambertMaterial color="#6a4c2c" flatShading />
+      </mesh>
+      <mesh position={[-0.68, 4.5, -0.18]} rotation={[-0.08, 0, 0.76]}>
+        <cylinderGeometry args={[0.14, 0.28, 2.3, 7]} />
+        <meshLambertMaterial color="#6a4c2c" flatShading />
+      </mesh>
+      {/* blossom canopy */}
+      <group ref={canopy}>
+        {CHERRY_CLUSTERS.map((c, i) => (
+          <mesh key={i} position={c.p} receiveShadow>
+            <icosahedronGeometry args={[c.r, 1]} />
+            <meshLambertMaterial color={CHERRY_BLOSSOM[c.c]} flatShading />
+          </mesh>
+        ))}
+        {snow && (
+          <group position={[0, 1.25, 0]}>
+            <mesh position={[0, 0, 0]}>
+              <icosahedronGeometry args={[1.45, 1]} />
+              <meshLambertMaterial color="#f3f8ff" flatShading />
+            </mesh>
+            <mesh position={[1.85, -0.55, 0.6]}>
+              <icosahedronGeometry args={[1.0, 1]} />
+              <meshLambertMaterial color="#e8f1fb" flatShading />
+            </mesh>
+            <mesh position={[-1.75, -0.5, -0.35]}>
+              <icosahedronGeometry args={[1.05, 1]} />
+              <meshLambertMaterial color="#eef5fd" flatShading />
+            </mesh>
+          </group>
+        )}
+      </group>
+      {/* warm hanging studs */}
+      <group ref={studs}>
+        {[[1.35, 4.6, 0.7], [-1.3, 4.8, -0.5], [0.3, 4.45, -1.35], [-0.55, 4.55, 1.25]].map(([lx, ly, lz], i) => (
+          <mesh key={i} position={[lx, ly, lz]}>
+            <boxGeometry args={[0.2, 0.26, 0.2]} />
+            <meshBasicMaterial color="#ffd58a" transparent opacity={0.45} toneMapped={false} />
+          </mesh>
+        ))}
+      </group>
     </group>
   );
 }

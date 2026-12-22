@@ -18,7 +18,7 @@ import { useIsland } from '@/lib/nexus/island-store';
 import { clickTone } from '@/lib/nexus/feedback';
 import { economyFlags } from '@/lib/nexus/wardrobe-catalog';
 import { findPath, generateWorld, setActiveWorld, type WorldGeometry, type WorldLayoutOptions } from './voxel-world';
-import { AnalyticsHologram, CampusLights, CampusSky, ClockBillboard, ShrinePlaques, SnowCaps, SpiritTree, Water, WindClock, WorldBlocks } from './voxel-scene';
+import { AnalyticsHologram, CampusLights, CampusSky, ClockBillboard, PlazaCherryTree, ShrinePlaques, SnowCaps, SpiritTree, Water, WindClock, WorldBlocks } from './voxel-scene';
 import AmbientEffects from './AmbientEffects';
 import { computeStreak } from '@/lib/nexus/utils';
 import { FireworksAndBursts, Fireflies, SakuraPetals, StreakFlame, WalkMarker } from './voxel-effects';
@@ -31,6 +31,8 @@ import { CameraRig } from './CameraRig';
 import { inputBus, resetInput } from './input-bus';
 import { playerRef, useWorldUI, type WorldUIState } from './world-store';
 import type { StudyRoomApi } from '@/lib/nexus/world-multiplayer';
+import type { MultiplayerRoomApi } from '@/lib/multiplayer';
+import { RemotePlayers } from './RemotePlayers';
 import { BUILDINGS } from './world-layout';
 import { worldDeviceProfile } from './device-profile';
 import { useIslandLook } from './use-island-look';
@@ -189,7 +191,7 @@ function cachedWorld(key: string, campus: CampusState, layout: WorldLayoutOption
   return value;
 }
 
-export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi | null }) {
+export default function VoxelCampus({ multiplayer, realtime = null }: { multiplayer: StudyRoomApi | null; realtime?: MultiplayerRoomApi | null }) {
   const { world, campus } = useCampusWorld();
   const islandLook = useIslandLook();
   const device = useMemo(() => worldDeviceProfile(), []);
@@ -529,6 +531,7 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
         <AnalyticsHologram bars={campus.analyticsBars} />
         <StreakFlame level={campus.streakFlameLevel} />
         <SpiritTree bloom={groupFocus} season={islandLook.season} lanternGlow={lanternGlow} realistic={realistic} />
+        <PlazaCherryTree animate={tuning.animate} lanternGlow={lanternGlow} snow={weather.preset === 'winter_snow'} />
         <Fireflies intensity={groupFocus || islandLook.phase === 'night' || weather.preset === 'starlit_night' ? 1 : 0} />
         <WeatherParticles preset={weather.preset} />
         <RainEffects
@@ -561,11 +564,15 @@ export default function VoxelCampus({ multiplayer }: { multiplayer: StudyRoomApi
           onNearBuilding={setNearBuilding}
           onPortalWarp={onPortalWarp}
           onMoveBroadcast={multiplayer?.broadcastMove}
+          onTransformBroadcast={realtime?.broadcastTransform}
           onSeatBroadcast={multiplayer?.broadcastSeat}
           lanternGlow={lanternGlow}
           realistic={realistic}
         />
         {peers.length > 0 && <RemoteAvatars peers={peers} world={world} realistic={realistic} />}
+        {realtime && realtime.players.length > 0 && (
+          <RemotePlayers players={realtime.players} targets={realtime.targets} world={world} realistic={realistic} />
+        )}
       </Canvas>
       <TouchGestureLayer onTap={tapToWalk} />
       <SanctuaryBuilder campus={campus} />

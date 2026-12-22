@@ -51,6 +51,8 @@ import { haptics } from '@/lib/nexus/haptics';
 import { useIsTouchDevice } from './useMobileLandscape';
 import { captureWorldPhoto } from './WorldPhoto';
 import BuildingProximityPrompt from './BuildingProximityPrompt';
+import MultiplayerPanel from './MultiplayerPanel';
+import type { MultiplayerRoomApi } from '@/lib/multiplayer';
 
 import AnalyticsModule from '@/components/nexus/modules/analytics';
 import TimetableModule from '@/components/nexus/modules/timetable';
@@ -1182,11 +1184,25 @@ export default function WorldHud({
   room,
   isHost,
   onLeaveRoom,
+  realtime = null,
+  mpRoom = null,
+  mpName = '',
+  onMpNameChange,
+  onMpJoin,
+  onMpLeave,
 }: {
   multiplayer: StudyRoomApi | null;
   room: StudyRoom | null;
   isHost: boolean;
   onLeaveRoom: () => void;
+  /** Live Supabase Realtime room controller (null when unavailable). */
+  realtime?: MultiplayerRoomApi | null;
+  /** Room joined through the Multiplayer panel (null = solo). */
+  mpRoom?: string | null;
+  mpName?: string;
+  onMpNameChange?: (name: string) => void;
+  onMpJoin?: (code: string) => void;
+  onMpLeave?: () => void;
 }) {
   const nearBuilding = useWorldUI((s) => s.nearBuilding);
   const nearSeatId = useWorldUI((s) => s.nearSeatId);
@@ -1626,6 +1642,17 @@ export default function WorldHud({
             <span className="hidden xl:inline">App Mode</span>
           </button>
         </div>
+
+        {realtime && onMpNameChange && onMpJoin && onMpLeave && (
+          <MultiplayerPanel
+            controller={realtime}
+            roomCode={mpRoom}
+            playerName={mpName}
+            onNameChange={onMpNameChange}
+            onJoin={onMpJoin}
+            onLeave={onMpLeave}
+          />
+        )}
 
         {peers.length > 0 && (
           <div className="pointer-events-auto flex max-w-[200px] flex-wrap justify-end gap-1" data-testid="friend-roster" aria-label="Friends in this room">

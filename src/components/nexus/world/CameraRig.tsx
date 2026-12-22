@@ -11,10 +11,14 @@
 // Every mode eases position AND look-target, so switching never snaps.
 // respects reduce3d: head-bob and slow orbits are disabled there.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { isSolidAt, type WorldGeometry } from './voxel-world';
+import type { WorldGeometry } from './voxel-world';
+import {
+  buildCameraCollider, cachedCameraPullIn, createCameraPullCache, easeCameraPull,
+  type CameraPullCache,
+} from './camera-collision';
 import { BUILDINGS } from './world-layout';
 import { inputBus } from './input-bus';
 import { playerRef, useWorldUI, viewRef, type CameraMode } from './world-store';
@@ -31,26 +35,21 @@ const ORBIT_DEFAULT = 7.0;
 const ORBIT_MIN = 4;
 const ORBIT_MAX = 14;
 
-/** March from the look target toward the wanted camera spot; stop before solid. */
-function pushIn(world: WorldGeometry, tx: number, ty: number, tz: number, dx: number, dy: number, dz: number): THREE.Vector3 {
-  const len = Math.hypot(dx, dy, dz);
-  if (len < 0.001) return new THREE.Vector3(tx + dx, ty + dy, tz + dz);
-  const steps = Math.min(24, Math.max(4, Math.round(len / 0.4)));
-  let lastOk = new THREE.Vector3(tx, ty, tz);
-  for (let i = 1; i <= steps; i += 1) {
-    const t = i / steps;
-    const x = tx + dx * t;
-    const y = ty + dy * t;
-    const z = tz + dz * t;
-    if (isSolidAt(world, x, y, z)) break;
-    lastOk = new THREE.Vector3(x, y, z);
-  }
-  // Never sit INSIDE a wall: fall back to the target itself if fully blocked.
-  return lastOk;
-}
+/** Height above the feet for the follow/third-person look target (head/shoulder). */
+const FOLLOW_LOOK_HEIGHT = 1.5;
+/** Height above the feet for the over-the-shoulder look target. */
+const OTS_LOOK_HEIGHT = 1.55;
+
+// Scratch vectors reused by every camera mode — no per-frame allocations.
+// useFrame runs synchronously, so one shared set is safe for the single rig.
+const WANT_POS = new THREE.Vector3();
+const WANT_LOOK = new THREE.Vector3();
 
 export function CameraRig({ world }: { world: WorldGeometry }) {
   const { camera } = useThree();
+  // Packed-grid collider built once per world: camera checks never raycast
+  // scene meshes and never allocate during a frame.
+  const collider = useMemo(() => buildCameraCollider(world), [world]);
   const mode = useWorldUI((s) => s.camera);
   const cameraPreset = useWorldUI((s) => s.cameraPreset);
   const openBuilding = useWorldUI((s) => s.openBuilding);
@@ -63,6 +62,10 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
   const orbitAngle = useRef(0.6);
   const followDist = useRef(FOLLOW_DEFAULT);
   const orbitDist = useRef(ORBIT_DEFAULT);
+  // Collision pull-in: cached march result + smoothed factor per mode.
+  const pullCache = useRef<CameraPullCache>(createCameraPullCache());
+  const followPull = useRef(1);
+  const otsPull = useRef(1);
   const bobPhase = useRef(0);
   // Free-panning Sim map state (Build Mode + iso overview): pan, zoom, 360° yaw.
   const map = useRef({ x: 0, z: 0, dist: 30, yaw: Math.PI });
@@ -73,8 +76,14 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
   // Dev-only handle for automated browser checks (never in a production build).
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return;
-    const w = window as unknown as { __nexusCamera?: { followDist: { current: number } } };
-    w.__nexusCamera = { followDist };
+    const w = window as unknown as {
+      __nexusCamera?: {
+        followDist: { current: number };
+        pos: typeof pos;
+        look: typeof look;
+      };
+    };
+    w.__nexusCamera = { followDist, pos, look };
     return () => {
       if (w.__nexusCamera?.followDist === followDist) delete w.__nexusCamera;
     };
@@ -85,6 +94,8 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
     if (resetTick === 0) return;
     followDist.current = FOLLOW_DEFAULT;
     orbitDist.current = ORBIT_DEFAULT;
+    followPull.current = 1;
+    otsPull.current = 1;
     map.current.x = playerRef.x;
     map.current.z = playerRef.z;
     map.current.dist = 30;
@@ -103,6 +114,12 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
     map.current.yaw = viewRef.yaw;
     mapReady.current = true;
   }, [buildMode, mode]);
+
+  // Leaving a collision-aware mode restores its full distance for next time.
+  useEffect(() => {
+    if (mode !== 'follow') followPull.current = 1;
+    if (mode !== 'ots') otsPull.current = 1;
+  }, [mode]);
 
   // Map pan/rotate keys (WASD / arrows pan, Q/E rotate). Player ignores them in iso.
   useEffect(() => {
@@ -195,9 +212,6 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       inputBus.mapRotateDX = 0;
     }
 
-    const focus = { x: p.x, y: p.y, z: p.z };
-    let wantPos: THREE.Vector3;
-    let wantLook: THREE.Vector3;
     let damping = 8;
 
     if (mapMode) {
@@ -227,8 +241,8 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       const polar = (buildMode ? 55 : 52) * (Math.PI / 180);
       const horiz = Math.cos(polar) * m.dist;
       const vert = Math.sin(polar) * m.dist;
-      wantPos = new THREE.Vector3(m.x + Math.sin(m.yaw) * horiz, p.y + vert, m.z + Math.cos(m.yaw) * horiz);
-      wantLook = new THREE.Vector3(m.x, p.y + 1, m.z);
+      WANT_POS.set(m.x + Math.sin(m.yaw) * horiz, p.y + vert, m.z + Math.cos(m.yaw) * horiz);
+      WANT_LOOK.set(m.x, p.y + 1, m.z);
       damping = 5;
     } else if (openBuilding) {
       // ── Interior / station framing: glide to frame the door + lectern. ──
@@ -237,19 +251,19 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       const dz = b.z - b.door.z;
       const len = Math.hypot(dx, dz) || 1;
       // Stand off to the side of the doorway, looking in at the station.
-      wantPos = new THREE.Vector3(
+      WANT_POS.set(
         b.door.x + (dx / len) * 1.2 + (dz / len) * 2.6,
         b.ground + 2.9,
         b.door.z + (dz / len) * 1.2 - (dx / len) * 2.6,
       );
-      wantLook = new THREE.Vector3(b.x, b.ground + 1.6, b.z);
+      WANT_LOOK.set(b.x, b.ground + 1.6, b.z);
       damping = 3;
     } else if (mode === 'first') {
       // ── First person: eye level + head-bob (disabled with reduce3d). ──
       bobPhase.current = p.moving ? bobPhase.current + dt * 11 : bobPhase.current * 0.9;
       const bob = !reduce3d && p.moving ? Math.sin(bobPhase.current) * 0.05 : 0;
-      wantPos = new THREE.Vector3(p.x, p.y + 1.62 + bob, p.z);
-      wantLook = new THREE.Vector3(
+      WANT_POS.set(p.x, p.y + 1.62 + bob, p.z);
+      WANT_LOOK.set(
         p.x - Math.sin(yaw) * Math.cos(pitch) * 4,
         p.y + 1.62 + bob + Math.sin(pitch) * 4,
         p.z - Math.cos(yaw) * Math.cos(pitch) * 4,
@@ -260,26 +274,29 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       const rx = Math.cos(yaw);
       const rz = -Math.sin(yaw);
       const back = 2.5;
-      const dy = 1.85 + Math.sin(pitch) * 2.0;
-      const raw = new THREE.Vector3(
-        focus.x - Math.sin(yaw) * back * Math.cos(pitch) + rx * 0.72,
-        focus.y + dy,
-        focus.z - Math.cos(yaw) * back * Math.cos(pitch) + rz * 0.72,
-      );
-      wantPos = pushIn(world, focus.x, focus.y + 1.55, focus.z, raw.x - focus.x, raw.y - (focus.y + 1.55), raw.z - (focus.z));
-      wantLook = new THREE.Vector3(focus.x + rx * 0.2, focus.y + 1.55, focus.z + rz * 0.2);
+      const tx = p.x;
+      const ty = p.y + OTS_LOOK_HEIGHT;
+      const tz = p.z;
+      // Offset from the look target; collision pulls along this line only.
+      const ox = -Math.sin(yaw) * back * Math.cos(pitch) + rx * 0.72;
+      const oy = 1.85 + Math.sin(pitch) * 2.0 - OTS_LOOK_HEIGHT;
+      const oz = -Math.cos(yaw) * back * Math.cos(pitch) + rz * 0.72;
+      const targetPull = cachedCameraPullIn(collider, pullCache.current, tx, ty, tz, ox, oy, oz);
+      otsPull.current = easeCameraPull(otsPull.current, targetPull, Math.hypot(ox, oy, oz), dt);
+      WANT_POS.set(tx + ox * otsPull.current, ty + oy * otsPull.current, tz + oz * otsPull.current);
+      WANT_LOOK.set(tx + rx * 0.2, ty, tz + rz * 0.2);
       damping = 10;
     } else if (mode === 'orbit') {
       // ── Cinematic orbit / photo mode: slow circle, HUD hides itself. ──
       if (!reduce3d) orbitAngle.current += dt * 0.22;
       const near = useWorldUI.getState().nearBuilding;
       const target = near ? BUILDINGS[near] : null;
-      const cx = target ? target.x : focus.x;
-      const cz = target ? target.z : focus.z;
-      const cy = target ? target.ground + 2 : focus.y + 1.1;
+      const cx = target ? target.x : p.x;
+      const cz = target ? target.z : p.z;
+      const cy = target ? target.ground + 2 : p.y + 1.1;
       const r = orbitDist.current * (target ? 1.5 : 1);
-      wantPos = new THREE.Vector3(cx + Math.sin(orbitAngle.current) * r, cy + r * 0.52, cz + Math.cos(orbitAngle.current) * r);
-      wantLook = new THREE.Vector3(cx, cy, cz);
+      WANT_POS.set(cx + Math.sin(orbitAngle.current) * r, cy + r * 0.52, cz + Math.cos(orbitAngle.current) * r);
+      WANT_LOOK.set(cx, cy, cz);
       damping = 6;
     } else {
       // ── Third-person follow: full 360° orbit, polar 10°–75° (15°–80° from
@@ -290,22 +307,37 @@ export function CameraRig({ world }: { world: WorldGeometry }) {
       const dist = presetDist;
       const elev = THREE.MathUtils.clamp(viewRef.orbitPitch, 0.17, 1.32);
       const az = yaw + viewRef.orbitYaw;
-      const dx = -Math.sin(az) * Math.cos(elev) * dist;
-      const dz = -Math.cos(az) * Math.cos(elev) * dist;
-      const dy = Math.sin(elev) * dist + 0.95;
-      // Aim just above the torso, near the head, so the character reads clearly.
-      const ty = focus.y + 1.5;
-      const pushed = pushIn(world, focus.x, ty, focus.z, dx, dy, dz);
-      // Keep the camera above the terrain even after push-in.
-      pushed.y = Math.max(pushed.y, focus.y + 0.35);
-      wantPos = pushed;
-      wantLook = new THREE.Vector3(focus.x, ty, focus.z);
-      damping = 9;
+      const ox = -Math.sin(az) * Math.cos(elev) * dist;
+      const oz = -Math.cos(az) * Math.cos(elev) * dist;
+      const oy = Math.sin(elev) * dist + 0.95;
+      // Aim at shoulder/head height. The camera always stays on the line from
+      // this target along the pitch-defined offset, so a blocking wall only
+      // pulls it inward toward the player — collision can never lift it above
+      // the pitch/elevation height.
+      const tx = p.x;
+      const ty = p.y + FOLLOW_LOOK_HEIGHT;
+      const tz = p.z;
+      const targetPull = cachedCameraPullIn(collider, pullCache.current, tx, ty, tz, ox, oy, oz);
+      const len = Math.hypot(ox, oy, oz);
+      followPull.current = easeCameraPull(followPull.current, targetPull, len, dt);
+      WANT_POS.set(
+        tx + ox * followPull.current,
+        ty + oy * followPull.current,
+        tz + oz * followPull.current,
+      );
+      // Terrain safety net (cannot raise the camera above the pitch height).
+      const floorY = p.y + 0.35;
+      if (WANT_POS.y < floorY) WANT_POS.y = floorY;
+      WANT_LOOK.set(tx, ty, tz);
+      // Fast pull-in when a wall blocks to stop clipping; smooth ease back out.
+      const curDist = Math.hypot(pos.current.x - tx, pos.current.y - ty, pos.current.z - tz);
+      const zoomingIn = targetPull < 1 && len * followPull.current < curDist - 0.02;
+      damping = zoomingIn ? 24 : 9;
     }
 
     const k = 1 - Math.exp(-damping * dt);
-    pos.current.lerp(wantPos, k);
-    look.current.lerp(wantLook, Math.min(1, k * 1.4));
+    pos.current.lerp(WANT_POS, k);
+    look.current.lerp(WANT_LOOK, Math.min(1, k * 1.4));
     cam.position.copy(pos.current);
 
     if (mode === 'first' && !openBuilding && !buildMode) {

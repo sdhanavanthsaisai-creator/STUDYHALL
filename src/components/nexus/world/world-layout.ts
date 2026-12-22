@@ -101,6 +101,8 @@ export const SPAWN = { x: 0.5, z: 7 };
 export const LAKE = { x: 45, z: 38, radius: 9 };
 /** Campus Spirit Tree — blooms (fireflies + lanterns) when a room focuses together. */
 export const SPIRIT_TREE = { x: 7, z: -7 };
+/** Big blossom cherry tree in the spawn plaza, mirroring the Spirit Tree. */
+export const PLAZA_CHERRY = { x: -7, z: -7 };
 /** Expansion: Sakura Study Garden (5h total focus). */
 export const SAKURA_GARDEN = { x: -40, z: 22, radius: 7 };
 /** Expansion: Sky-Observatory Bridge (15h) — floating arc to a star platform. */

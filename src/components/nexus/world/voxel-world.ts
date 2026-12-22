@@ -6,7 +6,7 @@
 
 import type { BuildingId, CampusState } from '@/lib/nexus/campus-evolution';
 import {
-  AMPHITHEATER, BUILDINGS, BUILDING_IDS, FLAT_BOUND, LAKE, MONUMENT, PEDESTAL, PLAZA_HALF, PORTAL,
+  AMPHITHEATER, BUILDINGS, BUILDING_IDS, FLAT_BOUND, LAKE, MONUMENT, PEDESTAL, PLAZA_CHERRY, PLAZA_HALF, PORTAL,
   SAKURA_GARDEN, SKY_BRIDGE, WATER_LEVEL, WORLD_HALF, insideBuildingPad, inRoad,
   isCurb, isPaved, lanternPositions, sakuraRowPositions, terrainHeight,
 } from './world-layout';
@@ -554,6 +554,10 @@ function buildSanctuaryDressing(
   const clearings = APPROACH_GATES.map((g) => ({ x: g.x, z: g.z }));
   const nearClearing = (x: number, z: number) =>
     clearings.some((c) => Math.abs(c.x - x) <= 2 && Math.abs(c.z - z) <= 2);
+
+  // 0b. Big plaza cherry tree: the canopy is a rendered mesh (voxel-scene);
+  //     only its trunk footprint is solid so the player walks around it.
+  for (let y = 3; y <= 5; y += 1) solids.add(`${PLAZA_CHERRY.x},${y},${PLAZA_CHERRY.z}`);
 
   // 1. Ordered cherry-blossom alleys along the avenues, 2 blocks off the curb.
   for (const p of sakuraRowPositions()) {

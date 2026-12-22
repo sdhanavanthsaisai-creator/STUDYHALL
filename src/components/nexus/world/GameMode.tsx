@@ -24,6 +24,9 @@ import {
   joinStudyRoom, leaveStudyRoom, useStudyRoom, DEMO_ROOM,
   type PomodoroSyncEvent, type StudyRoom, type PeerPose,
 } from '@/lib/nexus/world-multiplayer';
+import {
+  loadPlayerName, normalizeRoomCode, savePlayerName, useMultiplayerRoom,
+} from '@/lib/multiplayer';
 import { useWorldUI } from './world-store';
 import { celebrationBurst } from './voxel-effects';
 import { isDemoModeActive } from '@/lib/nexus/demo-mode';
@@ -66,6 +69,32 @@ export default function GameMode() {
 
   const [room, setRoom] = useState<StudyRoom | null>(null);
   const [myUserId, setMyUserId] = useState<string | null>(null);
+
+  // ── Live world multiplayer (Supabase Realtime, one shared channel per room) ──
+  // GameMode only mounts in the browser (URL-gated), so lazy init can read localStorage.
+  const [mpName, setMpName] = useState<string>(() => loadPlayerName());
+  const [mpRoom, setMpRoom] = useState<string | null>(null);
+  const mpMeta = useMemo(() => ({ name: mpName, skinId: wardrobeSkinId }), [mpName, wardrobeSkinId]);
+  const realtime = useMultiplayerRoom(mpRoom, mpMeta);
+
+  const mpNameChange = useCallback((name: string) => {
+    setMpName(name);
+    savePlayerName(name);
+  }, []);
+  const mpJoin = useCallback((raw: string) => {
+    const clean = normalizeRoomCode(raw);
+    if (!clean) return;
+    setMpRoom(clean);
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', clean);
+    window.history.replaceState(null, '', url);
+  }, []);
+  const mpLeave = useCallback(() => {
+    setMpRoom(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState(null, '', url);
+  }, []);
   // Probe once per mount, not per render.
   const [glOk] = useState(webglAvailable);
 
@@ -254,6 +283,9 @@ export default function GameMode() {
     const url = new URL(window.location.href);
     const code = url.searchParams.get('room');
     if (!code || room) return;
+    // Live rooms (`shrine-1` style) are joined from the Multiplayer panel — only
+    // the legacy NEX-### cloud study rooms auto-join here.
+    if (!/^NEX-\d{3}$/i.test(code)) return;
     let alive = true;
     if (isDemoModeActive() && code.toUpperCase() === DEMO_ROOM.room_code) {
       void Promise.resolve().then(() => {
@@ -287,6 +319,15 @@ export default function GameMode() {
     window.history.replaceState(null, '', url);
   }, [room, setRoomCode]);
 
+  // Emotes are instant: push the local emote id the moment it starts.
+  useEffect(() => {
+    return useWorldUI.subscribe((s, prev) => {
+      if (s.emote?.start !== prev.emote?.start && s.emote?.id) {
+        realtime.broadcastEmote(s.emote.id);
+      }
+    });
+  }, [realtime.broadcastEmote]);
+
   const isHost = useMemo(
     () => room == null || myUserId == null || room.host_user_id === myUserId,
     [room, myUserId],
@@ -315,8 +356,19 @@ export default function GameMode() {
     >
       {use3D ? (
         <>
-          <VoxelCampus multiplayer={room ? multiplayer : null} />
-          <WorldHud multiplayer={room ? multiplayer : null} room={room} isHost={isHost} onLeaveRoom={leaveRoom} />
+          <VoxelCampus multiplayer={room ? multiplayer : null} realtime={realtime} />
+          <WorldHud
+            multiplayer={room ? multiplayer : null}
+            room={room}
+            isHost={isHost}
+            onLeaveRoom={leaveRoom}
+            realtime={realtime}
+            mpRoom={mpRoom}
+            mpName={mpName}
+            onMpNameChange={mpNameChange}
+            onMpJoin={mpJoin}
+            onMpLeave={mpLeave}
+          />
         </>
       ) : (
         <IsometricFallbackMap reason={fallbackReason} />

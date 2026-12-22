@@ -20,6 +20,7 @@ import { cameraRelativeMove, rigCameraYaw } from './movement';
 import { groundPuff } from './voxel-effects';
 import { useEffectiveMotion } from '@/lib/nexus/motion-runtime';
 import type { AvatarPose } from './CharacterRig';
+import type { MoveAnimState } from '@/lib/multiplayer';
 import { CharacterAvatar } from './BedrockSkinAvatar';
 import { useEquippedSkin } from '@/lib/nexus/skin-catalog';
 import { useIsland } from '@/lib/nexus/island-store';
@@ -51,6 +52,8 @@ interface PlayerProps {
   onNearBuilding: (id: ReturnType<typeof nearestBuilding>) => void;
   onPortalWarp: () => void;
   onMoveBroadcast?: (x: number, y: number, z: number, yaw: number) => void;
+  /** Live multiplayer transform — the room hook throttles to 10 Hz with a dead-band. */
+  onTransformBroadcast?: (pos: { x: number; y: number; z: number }, rotY: number, animState: MoveAnimState) => void;
   realistic?: boolean;
   /** 0 day .. 1 evening/night - brightens the character key/rim lights after dusk. */
   lanternGlow?: number;
@@ -100,7 +103,7 @@ function supportBelow(world: WorldGeometry, px: number, pz: number, fromY: numbe
 
 // ─── Controller ───────────────────────────────────────────────────────────────
 
-export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadcast, realistic = false, lanternGlow = 0, onSeatBroadcast }: PlayerProps) {
+export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadcast, onTransformBroadcast, realistic = false, lanternGlow = 0, onSeatBroadcast }: PlayerProps) {
   const cameraMode = useWorldUI((s) => s.camera);
   const emote = useWorldUI((s) => s.emote);
   const resetTick = useWorldUI((s) => s.resetTick);
@@ -385,6 +388,7 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
           lastBroadcast.current = nowMs;
           onMoveBroadcast(p.x, p.y, p.z, seatedSeat.yaw);
         }
+        onTransformBroadcast?.({ x: p.x, y: p.y, z: p.z }, seatedSeat.yaw, 'idle');
         return;
       }
     }
@@ -712,6 +716,17 @@ export function VoxelPlayer({ world, onNearBuilding, onPortalWarp, onMoveBroadca
     if (onMoveBroadcast && nowMs - lastBroadcast.current >= 100) {
       lastBroadcast.current = nowMs;
       onMoveBroadcast(p.x, p.y, p.z, yaw.current);
+    }
+
+    // Live multiplayer transform: position, facing, and the movement state
+    // (idle / walk / run / jump / roll). The room hook enforces 10 Hz + epsilon.
+    {
+      const avatarYaw = followCam ? faceYaw.current : yaw.current;
+      let animState: MoveAnimState = 'idle';
+      if (rollingNow) animState = 'roll';
+      else if (!grounded.current && v.y > 1.5) animState = 'jump';
+      else if (movingNow) animState = inputBus.sprint ? 'run' : 'walk';
+      onTransformBroadcast?.({ x: p.x, y: p.y, z: p.z }, avatarYaw, animState);
     }
   });
 
