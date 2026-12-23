@@ -63,3 +63,10 @@ server.log
 android/keystore/
 android/**/build/
 *.apk
+
+# local tool output and machine files
+.zscripts/dev.pid
+artifacts/
+screenshots/
+android/.gradle/
+android/local.properties

@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test": "bun test",
     "db:migrate": "node scripts/db-migrate.mjs",
+    "mp:check": "node scripts/mp-two-tab-check.mjs",
     "db:schema": "node scripts/db-schema.mjs",
     "db:schema:check": "node scripts/db-schema.mjs --check",
     "db:push": "prisma db push --accept-data-loss",
@@ -108,6 +109,7 @@
     "bun-types": "^1.3.4",
     "eslint": "^9",
     "eslint-config-next": "^16.1.1",
+    "playwright-core": "^1.66.0",
     "tailwindcss": "^4",
     "tw-animate-css": "^1.3.5",
     "typescript": "^5"

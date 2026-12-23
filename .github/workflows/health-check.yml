@@ -1,0 +1,23 @@
+name: Live health check
+
+# Calls the production health endpoint on a schedule so a missing table or a
+# dropped column is reported here instead of on a user screen.
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check https://nexusos-sigma.vercel.app/api/health
+        run: |
+          set -euo pipefail
+          body="$(curl -sS --max-time 30 -w '\n%{http_code}' https://nexusos-sigma.vercel.app/api/health)"
+          code="$(printf '%s' "$body" | tail -n 1)"
+          json="$(printf '%s' "$body" | sed '$d')"
+          echo "$json"
+          echo "HTTP $code"
+          test "$code" = "200"
+          node -e 'const j = JSON.parse(process.argv[1]); if (!j.ok) { console.error("health is not ok"); process.exit(1); }' "$json"

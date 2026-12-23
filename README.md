@@ -30,8 +30,10 @@ SUPABASE_DB_URL=postgres://... npm run db:migrate
 
 `supabase/migrations/*.sql` is the source of truth; `supabase/schema.sql` and `npm run db:schema` are generated from it, and `npm run db:schema:check` fails when the two drift apart.
 2. Copy `.env.example` to `.env.local` and fill in the Supabase URL, anonymous key and service-role key from Supabase → Project Settings → API. The service-role key lets the server create a profile row during sign-up.
-3. Check the deployment against the schema at any time: `GET /api/health` returns `200` when every table and column the app uses is present, and `503` with a list of findings when it is not.
-3. Install and run:
+3. Check the database matches the code at any time: open `https://nexusos-sigma.vercel.app/api/health` (or `http://localhost:3000/api/health`). It returns `200` with `"ok": true` when every table and column the app uses is present, and `503` with a list of findings when it is not.
+   - If a table is missing, paste [`supabase/apply-missing-migrations.sql`](supabase/apply-missing-migrations.sql) into the Supabase SQL Editor and press Run. The file is safe to run more than once.
+   - `.github/workflows/health-check.yml` calls the live health URL every 30 minutes and fails when it is not `200`.
+4. Install and run:
 
 ```bash
 npm install
@@ -49,6 +51,15 @@ npm run start
 
 > Note: the `build`/`start` scripts use standalone output. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are required; the app shows a setup notice instead of the sign-in screen when they are missing. `DATABASE_URL` is only for the optional Prisma examples.
 
+## Multiplayer check
+
+With the dev server running on port 3055 (`npx next dev -p 3055 -H 127.0.0.1`), run:
+
+```bash
+npm run mp:check
+```
+
+It opens two mobile touch tabs on `/world?room=shrine-1` and checks the room pre-fill, join, presence count, teleport and walk sync, the Wave emote, the copy-invite link, the portrait panel layout and leave. It reads the dev-only `window.__nexusMp` and `window.__nexusWorld` handles, so it works only against a dev server. Set `CHROME_PATH` to pick a Chromium binary and `MP_CHECK_BASE` to change the dev server URL. The JSON result goes to the system temp folder as `mp-results.json`.
 ## Project structure
 
 ```
