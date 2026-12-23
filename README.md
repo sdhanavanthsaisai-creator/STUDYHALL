@@ -2,7 +2,7 @@
 
 A fully local-first study dashboard: 12 modules (Dashboard, Daily Tracker, Sessions, Tasks, Habits, Calendar, **Timetable**, Roadmap, DSA Plan, Notes, Analytics, Reports, Settings) rendered in a monochrome "Glass OS" shell with a 3D hero and an AI study coach.
 
-Built with Next.js 16 (App Router), React 19, Zustand 5 (persisted to `localStorage`), Tailwind CSS 4, shadcn/ui, ECharts, Recharts, ECharts, and Three.js.
+Built with Next.js 16 (App Router), React 19, Zustand 5 (persisted to `localStorage`), Tailwind CSS 4, shadcn/ui, ECharts, Recharts, and Three.js.
 
 ## Highlights
 
