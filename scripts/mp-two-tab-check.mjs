@@ -82,9 +82,17 @@ async function clickTestId(page, testid) {
 }
 
 async function openPanel(page) {
-  const visible = await page.locator('[data-testid="multiplayer-panel"]').isVisible().catch(() => false);
-  if (!visible) await clickTestId(page, 'hud-multiplayer');
-  await page.locator('[data-testid="multiplayer-panel"]').waitFor({ timeout: 10000 });
+  // The HUD can swallow a click while its entrance animation is still running
+  // under software rendering, so retry the toggle until the panel shows.
+  const panel = page.locator('[data-testid="multiplayer-panel"]');
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline) {
+    if (await panel.isVisible().catch(() => false)) return;
+    await clickTestId(page, 'hud-multiplayer');
+    const shown = await panel.waitFor({ timeout: 2500 }).then(() => true).catch(() => false);
+    if (shown) return;
+  }
+  await panel.waitFor({ timeout: 5000 });
 }
 
 async function enterWorld(page) {
